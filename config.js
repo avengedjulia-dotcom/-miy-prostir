@@ -1,9 +1,6 @@
-// «Мій простір» — підключення до вашого сервера Supabase.
-// Supabase → Project Settings → API (або Data API):
-//   supabaseUrl      — поле «Project URL»
-//   supabaseAnonKey  — ключ «anon public» (його безпечно тримати тут: доступ захищають правила бази)
-// Якщо залишити порожнім — застосунок працюватиме лише на цьому пристрої.
+// «Мій простір» — підключення до Supabase
 window.MP_CONFIG = {
-  supabaseUrl: "",
-  supabaseAnonKey: ""
+  supabaseUrl: "https://gxnudcfimncihpljufri.supabase.co",
+  supabaseAnonKey: "sb_publishable_R7cMj64ZY_-nXqkGvunH5g_TWMrwV5J"
 };
+
