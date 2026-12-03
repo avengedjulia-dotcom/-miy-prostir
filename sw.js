@@ -1,7 +1,7 @@
 // Мій простір — офлайн-ресурси застосунку
 const SCOPE = self.registration.scope;
 const CACHE_PREFIX = 'mp-shell:' + SCOPE + ':';
-const CACHE = CACHE_PREFIX + '16-finance-ledger';
+const CACHE = CACHE_PREFIX + '17-finance-operations';
 const SHELL = new Set([
   './', './index.html', './config.js', './vendor/supabase.js',
   './src/stage-one.js', './src/stage-one.css', './src/productivity.js', './src/finance-ledger.js', './src/productivity.css', './manifest.webmanifest', './icon-192.png', './icon-512.png',
