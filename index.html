@@ -1467,10 +1467,9 @@ function budgetOf(key){return S.finBudgets.find(b=>b.id===key)}
 function budgetLimits(key){const b=budgetOf(key);if(b)return b.limits||{};const o={};S.finCats.forEach(c=>{if(c.type==='expense'&&c.limit)o[c.id]=c.limit});return o}
 function bstate(p){const[t1,t2,t3]=fs().th||[75,90,100];return p>t3?['over','Перевищено','#E5322D']:p>=t3?['full','Ліміт вичерпано','#FF657D']:p>=t2?['near','Майже ліміт','#FF9854']:p>=t1?['warn','Увага','#FFE36B']:['ok','У межах','#70D4AB']}
 /* --- privacy for sync --- */
-window.__finPriv=(k,x)=>{
+window.__finPriv=(k,x,privateRef)=>{
  if(x.private)return true;
  if(k==='finAccounts')return x.shared!==true;
- const privateRef=(kind,id)=>!!id&&(!find(S[kind],id)||Cloud.isPriv(kind,find(S[kind],id)));
  if(k==='finTx')return x.scope==='personal'||privateRef('finAccounts',x.accId)||
   privateRef('finAccounts',x.accTo)||privateRef('finGoals',x.goalId)||
   privateRef('finPay',x.payId)||privateRef('wish',x.wishId);
@@ -2039,14 +2038,18 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},conflict
   if(placeholder)Object.assign(placeholder,{uid:me,name});
   else S.people.push({id:uid(),name,uid:me});
  },
+ privateRef(kind,id){
+  if(!id)return false;
+  const row=find(S[kind],id);
+  return row?this.isPriv(kind,row):this.snap[kind+':'+id]?.private!==false;
+ },
  isPriv(k,x){
-  if(['trashItems','archiveItems'].includes(k))return true;
-  if(k==='log'&&x.tid){const task=find(S.tasks,x.tid);if(!task||this.isPriv('tasks',task))return true}
-  if(k.startsWith('fin'))return window.__finPriv(k,x);
-  if(k==='tasks'&&x.payId){const pay=find(S.finPay,x.payId);if(!pay||window.__finPriv('finPay',pay))return true}
-  if(k==='events'&&x.listId){const list=find(S.wishLists,x.listId);if(!list||list.private)return true}
-  if(k==='wish'&&x.listId){const list=find(S.wishLists,x.listId);if(!list||list.private)return true}
-  return !!x.private;
+  if(x.private||['trashItems','archiveItems'].includes(k))return true;
+  if(k.startsWith('fin'))return window.__finPriv(k,x,(kind,id)=>this.privateRef(kind,id));
+  if(k==='log')return this.privateRef('tasks',x.tid);
+  if(k==='tasks')return this.privateRef('finPay',x.payId);
+  if(k==='events'||k==='wish')return this.privateRef('wishLists',x.listId);
+  return false;
  },
  localRows(){
   const rows=new Map();
