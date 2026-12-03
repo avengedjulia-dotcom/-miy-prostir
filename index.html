@@ -609,6 +609,7 @@ details.more summary{cursor:pointer;font-weight:700;padding:8px 0;color:var(--in
 <script src="vendor/supabase.js"></script>
 <script src="src/stage-one.js"></script>
 <script src="src/productivity.js"></script>
+<script src="src/finance-ledger.js"></script>
 <script>
 {
 const KEY='miy-prostir-test-v1';
@@ -1407,31 +1408,29 @@ const accOf=id=>S.finAccounts.find(a=>a.id===id);
 const catOf2=id=>S.finCats.find(c=>c.id===id);
 const txBase=(t,amt)=>Math.round((amt??t.amount)*(t.rate||rateOf(t.cur)));
 /* --- core calculations (single source of truth) --- */
-function effects(t){const a=t.amount||0,out=[];
- switch(t.type){case'income':case'refund':out.push([t.accId,a]);break;case'expense':out.push([t.accId,-a]);break;case'adjust':out.push([t.accId,a]);break;
-  case'transfer':out.push([t.accId,-a-(t.fee||0)]);out.push([t.accTo,t.amountTo||a]);break;
-  case'save':case'unsave':if(t.accId&&t.accTo){out.push([t.accId,-a]);out.push([t.accTo,t.amountTo||a])}break}
- return out.filter(e=>e[0])}
-function accBal(a,upTo=today()){let b=a.init||0;for(const t of S.finTx){if(upTo&&t.date>upTo)continue;for(const[id,v]of effects(t))if(id===a.id)b+=v}return b}
+const financeLedger=window.MPFinanceLedger;
+function accBal(account,upTo=today()){
+ return financeLedger.balance(account,S.finTx,window.__mpCloud?.ledger?.movements,upTo);
+}
 const visAccs=()=>S.finAccounts.filter(a=>!a.archived);
 function scopeOk(t){const f=U.fscope||'all';if(f==='all')return true;const a=accOf(t.accId);const sc=t.scope||(a&&!a.shared?'personal':'family');return f===sc}
 function whoOk(t){return!U.fwho||t.who===U.fwho}
 /* net spend per category within [from,to]; expense + transfer fees − refunds */
 function catSpend(from,to,flt=()=>true){const m={};const add=(c,v)=>{m[c]=(m[c]||0)+v};
- for(const t of S.finTx){if(t.date<from||t.date>to||!flt(t))continue;
+ for(const t of S.finTx){if(!financeLedger.posted(t)||t.date<from||t.date>to||!flt(t))continue;
   if(t.type==='expense'){if(Array.isArray(t.splits)&&t.splits.length)t.splits.forEach(s=>add(s.catId||'e-other',txBase(t,s.amount)));else add(t.catId||'e-other',txBase(t))}
   else if(t.type==='refund')add(t.catId||'e-other',-txBase(t));
   else if(t.type==='transfer'&&t.fee)add('e-fin',txBase(t,t.fee))}
  return m}
-function totals(from,to,flt=()=>true){let inc=0,exp=0;for(const t of S.finTx){if(t.date<from||t.date>to||!flt(t))continue;if(t.type==='income')inc+=txBase(t)}const cs=catSpend(from,to,flt);for(const k in cs)exp+=cs[k];return{inc,exp,flow:inc-exp}}
-function goalSaved(g){let s=0;for(const t of S.finTx){if(t.goalId!==g.id)continue;if(t.type==='save')s+=txBase(t);else if(t.type==='unsave')s-=txBase(t)}return s}
-function virtualReserve(){let r=0;for(const t of S.finTx){if(t.type==='save'&&!t.accTo)r+=txBase(t);else if(t.type==='unsave'&&!t.accId)r-=txBase(t)}return Math.max(0,r)}
+function totals(from,to,flt=()=>true){let inc=0,exp=0;for(const t of S.finTx){if(!financeLedger.posted(t)||t.date<from||t.date>to||!flt(t))continue;if(t.type==='income')inc+=txBase(t)}const cs=catSpend(from,to,flt);for(const k in cs)exp+=cs[k];return{inc,exp,flow:inc-exp}}
+function goalSaved(g){let s=0;for(const t of S.finTx){if(!financeLedger.posted(t)||t.goalId!==g.id)continue;if(t.type==='save')s+=txBase(t);else if(t.type==='unsave')s-=txBase(t)}return s}
+function virtualReserve(){let r=0;for(const t of S.finTx){if(!financeLedger.posted(t))continue;if(t.type==='save'&&!t.accTo)r+=txBase(t);else if(t.type==='unsave'&&!t.accId)r-=txBase(t)}return Math.max(0,r)}
 function available(){return visAccs().filter(a=>a.inAvail!==false&&a.type!=='credit').reduce((s,a)=>s+Math.round(accBal(a)*rateOf(a.cur)),0)}
 function netWorth(){return S.finAccounts.filter(a=>a.inNet!==false).reduce((s,a)=>s+Math.round(accBal(a)*rateOf(a.cur)),0)}
 function period(ref){const ms=Math.min(28,Math.max(1,+fs().monthStart||1));ref=ref||today();const d=+ref.slice(8);let st=ref.slice(0,8)+pad(ms);if(d<ms)st=addMonths(st,-1,ms);const en=addDays(addMonths(st,1,ms),-1);return{from:st,to:en,key:st.slice(0,7),days:diffDays(en,st)+1}}
 function stepPay(p,d){const n=Math.max(1,+p.repN||1);switch(p.rep){case'weekly':return addDays(d,7*n);case'monthly':return addMonths(d,n,p.day||+p.start?.slice(8)||+d.slice(8));case'quarterly':return addMonths(d,3*n,p.day||+d.slice(8));case'yearly':return addMonths(d,12*n,p.day||+d.slice(8));default:return null}}
 function occurrences(p,from,to){const out=[];if(p.status==='cancelled'||p.status==='done'||!p.next)return out;let d=p.next,g=0;while(d&&d<=to&&g++<500){if(d>=from)out.push(d);d=stepPay(p,d)}return out}
-function payState(p,d){const td=today();if(S.finTx.some(t=>t.payId===p.id&&t.payDate===d))return'paid';if(d<td)return'overdue';if(diffDays(d,td)<=3)return'soon';return'planned'}
+function payState(p,d){const td=today();if(S.finTx.some(t=>financeLedger.posted(t)&&t.payId===p.id&&t.payDate===d))return'paid';if(d<td)return'overdue';if(diffDays(d,td)<=3)return'soon';return'planned'}
 const PST={planned:['Заплановано','#EAEAE5'],soon:['Скоро оплата','#FFE36B'],overdue:['Прострочено','#E5322D'],paid:['Оплачено','#70D4AB'],cancelled:['Скасовано','#C9C9C2'],waiting:['Очікує підтвердження','#7DD6F5']};
 function forecast(){const td=today(),P=period(td),avail=available(),res=virtualReserve();let oblig=0,expInc=0;const ev=[];
  for(const p of S.finPay){const acc=accOf(p.accId);if(acc&&(acc.inAvail===false||acc.type==='credit')&&p.kind!=='income')continue;const amt=Math.round((p.amount||0)*rateOf(p.cur||base()));
@@ -1750,7 +1749,7 @@ Object.assign(ACT,{
  fpseg:b=>{U.fpseg=b.dataset.v;render()},
  paynew:()=>{if(!isFin()){finOnboard();return}openModal('Запланувати платіж',`<form data-form="pay" class="fgrid">${payFields({kind:U.fpseg==='sub'?'sub':U.fpseg==='income'?'income':'pay'})}${saveBtns('Запланувати')}</form>`)},
  payedit:(b,id)=>{const p=find(S.finPay,id);p&&openModal(p.title,`<form data-form="pay" class="fgrid"><input type="hidden" name="id" value="${esc(p.id)}">${payFields(p)}<div class="actions f-wide" style="justify-content:space-between"><span class="actions">${p.status!=='cancelled'?`<button type="button" class="btn ghost sm" data-act="paycancel" data-id="${esc(p.id)}">${I.ban}Скасувати${p.kind==='sub'?' підписку':''}</button>`:`<button type="button" class="btn ghost sm" data-act="paycancel" data-id="${esc(p.id)}">Відновити</button>`}<button type="button" class="btn ghost sm" data-act="paydel" data-id="${esc(p.id)}">${I.trash}</button></span><span class="actions"><button type="button" class="btn ghost" data-act="close">Закрити</button><button class="btn pri">Зберегти</button></span></div></form>`)},
- payconfirm:(b,id)=>{const p=find(S.finPay,id),d=b.dataset.d||p?.next;if(!p)return;if(S.finTx.some(t=>t.payId===p.id&&t.payDate===d)){toast('Вже оплачено','err');return}openTx({type:p.kind==='income'?'income':'expense',amount:p.amount,accId:p.accId||undefined,catId:p.catId,payee:p.title,date:today(),payId:p.id,payDate:d,who:p.who},p.kind==='income'?'Підтвердити дохід':'Підтвердити оплату')},
+ payconfirm:(b,id)=>{const p=find(S.finPay,id),d=b.dataset.d||p?.next;if(!p)return;if(S.finTx.some(t=>financeLedger.posted(t)&&t.payId===p.id&&t.payDate===d)){toast('Вже оплачено','err');return}openTx({type:p.kind==='income'?'income':'expense',amount:p.amount,accId:p.accId||undefined,catId:p.catId,payee:p.title,date:today(),payId:p.id,payDate:d,who:p.who},p.kind==='income'?'Підтвердити дохід':'Підтвердити оплату')},
  payskip:(b,id)=>{const p=find(S.finPay,id);if(!p)return;const n=stepPay(p,p.next);if(n)p.next=n;else p.status='done';if(p.taskId){const tk=find(S.tasks,p.taskId);if(tk&&n)tk.due=n}save();render();toast(n?'Наступний раз: '+relLabel(n).toLowerCase():'Платіж закрито')},
  paycancel:(b,id)=>{const p=find(S.finPay,id);if(!p)return;p.status=p.status==='cancelled'?'active':'cancelled';if(p.taskId){const tk=find(S.tasks,p.taskId);if(tk)tk.done=p.status==='cancelled'}save();closeModal();render();toast(p.status==='cancelled'?'Скасовано':'Відновлено')},
  paydel:async(b,id)=>{const p=find(S.finPay,id);if(!p||!await ask(`Видалити «${p.title}»? Уже записані оплати залишаться в операціях.`))return;S.finPay=S.finPay.filter(x=>x!==p);if(p.taskId)S.tasks=S.tasks.filter(t=>t.id!==p.taskId);save();closeModal();render()},
@@ -1917,10 +1916,10 @@ const recordFingerprint=(data,priv)=>{
 const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const authReturnUrl=()=>new URL('./',location.href).href;
-const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
+const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
 const SYNC_TXT={local:'Лише цей пристрій',out:'Не виконано вхід',nohh:'Без родини',ok:'Синхронізовано',sync:'Синхронізація…',offline:'Офлайн — зміни збережуться',err:'Помилка синхронізації',boot:'Підключення…'};
-const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},conflicts:[],profile:null,bootId:0,timer:null,running:null,chan:null,pendingJoin:'',lastErr:'',
- storeLocal(){localStorage.setItem(this.profile||KEY,JSON.stringify(this.profile?{state:S,snap:this.snap}:S))},
+const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:null,conflicts:[],profile:null,bootId:0,timer:null,running:null,chan:null,pendingJoin:'',lastErr:'',
+ storeLocal(){localStorage.setItem(this.profile||KEY,JSON.stringify(this.profile?{state:S,snap:this.snap,ledger:this.ledger}:S))},
  set(st,err){this.state=st;if(err)this.lastErr=String(err.message||err);window.__mpHH=!!(this.hh&&this.user);window.__mpUid=this.user?this.user.id:'';
   const b=$('#syncBtn');if(b){b.innerHTML=I[{local:'cloudoff',out:'cloudoff',nohh:'users',ok:'cloud',sync:'sync',offline:'cloudoff',err:'cloudalert',boot:'sync'}[st]||'cloud'];b.dataset.st=st;b.title=SYNC_TXT[st]||'';b.setAttribute('aria-label','Акаунт і родина: '+(SYNC_TXT[st]||''))}
   const ab=$('#acctState');if(ab)ab.textContent=SYNC_TXT[st]+(st==='err'&&this.lastErr?' — '+this.lastErr:'')},
@@ -1994,6 +1993,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},conflict
   this.profile=key;
   const stored=key?lsGet(key,null):null;
   this.snap=stored?.snap||{};
+  this.ledger=CFG.financeLedger?stored?.ledger||null:null;
   this.conflicts=[];
   S=key?{...blank(),...(key.startsWith(KEY+':cloud:')?{people:[],wishLists:[]}:{}),...stored?.state}:normalize(lsGet(KEY,null));
  },
@@ -2139,12 +2139,24 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},conflict
   });
   return this.running;
  },
+ needsFinanceLedger(change){
+  return change.kind==='finTx'&&!change.deleted&&change.private&&
+   [change.data.accId,change.data.accTo].some(id=>accOf(id)?.shared===true);
+ },
+ async readFinanceSnapshot(household){
+  const {data,error}=await this.sb.rpc('mp_finance_snapshot',{p_household:household});
+  if(error)throw error;
+  if(!Array.isArray(data?.rows)||!Array.isArray(data.movements))throw new Error('Не вдалося отримати родинні залишки');
+  return data;
+ },
  async exchange(household,current){
   if(navigator.onLine===false){this.set('offline');return false}
   this.set('sync');
   try{
-   const rows=await this.readRows(household);
+   const snapshot=CFG.financeLedger?await this.readFinanceSnapshot(household):null;
+   const rows=snapshot?snapshot.rows:await this.readRows(household);
    if(!current())return false;
+   this.ledger=snapshot?{movements:snapshot.movements,asOf:Date.now()}:null;
    this.merge(rows);
    this.ensurePerson();
    this.storeLocal();
@@ -2157,6 +2169,8 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},conflict
    if(changes.length){
     // Clone before the network call so edits made while it is in flight stay pending.
     const sent=structuredClone(changes);
+    if(!CFG.financeLedger&&sent.some(change=>this.needsFinanceLedger(change)))
+     throw new Error('Приватні рухи на спільних рахунках потребують узгодженого родинного обліку на сервері');
     const{data,error}=await this.sb.rpc('mp_sync_items',{p_household:household,p_changes:sent});
     if(!current())return false;
     if(error)throw error;
@@ -3889,6 +3903,12 @@ function recordsFor(module) {
   });
  });
 }
+const previousFinanceScreen=V.fin;
+V.fin=()=>{
+ const incomplete=Cloud.hh&&!Cloud.ledger;
+ const notice=incomplete?'<p class="alert w" role="status">Родинні залишки потребують підтвердженої синхронізації. Операції інших учасників можуть бути відсутні.</p>':'';
+ return notice+previousFinanceScreen();
+};
 const adapters = Object.fromEntries(SECT.map(([id])=>[id, {
  render:V[id],search:searchSources[id]?()=>recordsFor(id):null
 }]));
