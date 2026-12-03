@@ -1387,7 +1387,8 @@ function settingsModal(){const p=S.prefs;openModal('Налаштування',`<
 
 
 /* ========== FINANCE ========== */
-const CURS={UAH:'₴',USD:'$',EUR:'€',GBP:'£',PLN:'zł'};
+const CURS={UAH:'₴',USD:'$',EUR:'€',GBP:'£',PLN:'zł',JPY:'¥',KWD:'د.ك'};
+const finAccountIcons={card:'Картка',wallet:'Гаманець',house:'Дім',star:'Зірка',coins:'Монети',landmark:'Банк'};
 const ATYPE={debit:'Дебетова картка',credit:'Кредитна картка',bank:'Банківський рахунок',cash:'Готівка',fx:'Валютний рахунок',deposit:'Депозит',savings:'Накопичувальний',family:'Спільний сімейний',invest:'Інвестиційний',ewallet:'Електронний гаманець',custom:'Інший'};
 const TXT={expense:'Витрата',income:'Дохід',transfer:'Переказ',refund:'Повернення',adjust:'Коригування',save:'Відкласти в ціль',unsave:'Взяти з цілі'};
 const PKIND={pay:'Обов’язковий платіж',sub:'Підписка',income:'Очікуваний дохід'};
@@ -1412,7 +1413,9 @@ const financeLedger=window.MPFinanceLedger;
 function accBal(account,upTo=today()){
  return financeLedger.balance(account,S.finTx,window.__mpCloud?.ledger?.movements,upTo);
 }
-const visAccs=()=>S.finAccounts.filter(a=>!a.archived);
+const sortAccounts=rows=>rows.slice().sort((a,b)=>(a.order??9999)-(b.order??9999));
+const visAccs=()=>sortAccounts(S.finAccounts.filter(a=>!a.archived));
+const accountScope=a=>!U.fscope||U.fscope==='all'||(U.fscope==='family'?a.shared===true:a.shared!==true);
 function scopeOk(t){const f=U.fscope||'all';if(f==='all')return true;const a=accOf(t.accId);const sc=t.scope||(a&&!a.shared?'personal':'family');return f===sc}
 function whoOk(t){return!U.fwho||t.who===U.fwho}
 /* net spend per category within [from,to]; expense + transfer fees − refunds */
@@ -1503,18 +1506,31 @@ const obtns=(skip,ok='Далі')=>`<div class="actions f-wide">${skip?`<button t
 function accFields(a={}){return`<label class="f f-wide"><span>Назва</span><input name="name" required maxlength="40" value="${esc(a.name||'')}" placeholder="Monobank чорна"></label>
 <label class="f"><span>Тип</span><select name="type">${opts(ATYPE,a.type||'debit')}</select></label>
 <label class="f"><span>Валюта</span><select name="cur">${opts(Object.fromEntries(Object.keys(CURS).map(c=>[c,c])),a.cur||base())}</select></label>
-<label class="f"><span>${a.id?'Початковий баланс':'Зараз на рахунку'}</span><input name="init" inputmode="decimal" value="${a.init?esc(String(a.init/100).replace('.',',')):''}" placeholder="0"></label>
+<label class="f"><span>${a.id?'Початковий баланс':'Зараз на рахунку'}</span><input name="init" inputmode="decimal" value="${a.init?esc(financeLedger.input(a.init,a.cur||base()).replace('.',',')):''}" placeholder="0" ${a.id?'readonly':''}></label>
+<label class="f"><span>Дата початкового залишку</span><input name="openedOn" type="date" value="${esc(a.openedOn||(!a.id?today():''))}" ${a.id?'readonly':''}></label>
+<label class="f"><span>Порядок</span><input name="order" type="number" min="0" max="9999" value="${esc(a.order??S.finAccounts.length)}"></label>
+<label class="f"><span>Піктограма</span><select name="icon">${opts(finAccountIcons,a.icon||'card')}</select></label>
+<label class="f f-wide"><span>Примітка</span><textarea name="accountNote" maxlength="240">${esc(a.note||'')}</textarea></label>
 <label class="f"><span>Банк</span><input name="bank" maxlength="30" value="${esc(a.bank||'')}" placeholder="Необов’язково"></label>
 <label class="f"><span>Останні 4 цифри</span><input name="last4" inputmode="numeric" maxlength="4" pattern="\\d{4}" value="${esc(a.last4||'')}" placeholder="Необов’язково"></label>
 <label class="f"><span>Власник</span><select name="owner">${peopleOpts(a.owner||(S.people.find(p=>p.uid&&p.uid===window.__mpUid)?.id)||'me')}</select></label>
-<label class="f"><span>Кредитний ліміт</span><input name="limit" inputmode="decimal" value="${a.limit?esc(String(a.limit/100)):''}" placeholder="Лише для кредитки"></label>
+<label class="f"><span>Кредитний ліміт</span><input name="limit" inputmode="decimal" value="${a.limit?esc(financeLedger.input(a.limit,a.cur||base())):''}" placeholder="Лише для кредитки"></label>
 <label class="cb f-wide"><input type="checkbox" name="shared"${a.shared!==false?' checked':''}> Спільний рахунок — бачать усі в родині</label>
 <label class="cb f-wide"><input type="checkbox" name="inAvail"${a.inAvail!==false&&a.type!=='credit'?' checked':''}> Враховувати в доступних грошах</label>
 <label class="cb f-wide"><input type="checkbox" name="inNet"${a.inNet!==false?' checked':''}> Враховувати в чистому капіталі</label>
 <fieldset class="f f-wide"><legend>Колір картки</legend><div class="swatches">${FCOL.map(c=>`<label class="sw"><input type="radio" name="color" value="${c}"${(a.color||FCOL[S.finAccounts.length%FCOL.length])===c?' checked':''} aria-label="Колір ${c}"><span style="--c:${c}"></span></label>`).join('')}</div></fieldset>
 <p class="hint f-wide">${I.lock} Ніколи не вводьте повний номер картки, CVV чи PIN — застосунку вони не потрібні.</p>`}
-function readAcc(fd,prev){const name=String(fd.get('name')||'').trim();if(!name){toast('Вкажіть назву','err');return null}const init=toMinor(fd.get('init'));const l4=String(fd.get('last4')||'').trim();if(l4&&!/^\d{4}$/.test(l4)){toast('Лише 4 останні цифри','err');return null}const type=ATYPE[fd.get('type')]?fd.get('type'):'debit';
- return{name,type,cur:CURS[fd.get('cur')]?fd.get('cur'):base(),init:isNaN(init)?0:init,bank:String(fd.get('bank')||'').trim(),last4:l4,owner:fd.get('owner')||'',limit:Math.max(0,toMinor(fd.get('limit'))||0),shared:fd.get('shared')==='on',inAvail:fd.get('inAvail')==='on'&&type!=='credit',inNet:fd.get('inNet')==='on',color:FCOL.includes(fd.get('color'))?fd.get('color'):FCOL[0],archived:prev?.archived||false}}
+function readAcc(fd,prev){const name=String(fd.get('name')||'').trim();if(!name){toast('Вкажіть назву','err');return null}const cur=Object.hasOwn(CURS,fd.get('cur'))?fd.get('cur'):base(),shared=fd.get('shared')==='on';
+ const linked=prev&&S.finTx.some(t=>t.accId===prev.id||t.accTo===prev.id);
+ if(prev&&((prev.cur!==cur&&(linked||Cloud.hh))||(prev.shared!==shared&&(linked||Cloud.hh)))){
+  toast('Для іншої валюти або видимості створіть новий рахунок','err');return null;
+ }
+ const init=prev?.init??financeLedger.parse(fd.get('init')||'0',cur);
+ const limit=financeLedger.parse(fd.get('limit')||'0',cur);
+ if(!Number.isFinite(init)||!Number.isFinite(limit)||limit<0){toast('Перевірте суму та дробність валюти','err');return null}const l4=String(fd.get('last4')||'').trim();if(l4&&!/^\d{4}$/.test(l4)){toast('Лише 4 останні цифри','err');return null}const type=ATYPE[fd.get('type')]?fd.get('type'):'debit';
+ return{name,type,cur,init,openedOn:prev?prev.openedOn||'':fd.get('openedOn')||today(),
+  order:Math.max(0,Math.min(9999,Number(fd.get('order'))||0)),icon:Object.hasOwn(finAccountIcons,fd.get('icon'))?fd.get('icon'):'card',
+  note:String(fd.get('accountNote')||'').trim(),bank:String(fd.get('bank')||'').trim(),last4:l4,owner:fd.get('owner')||'',limit,shared,inAvail:fd.get('inAvail')==='on'&&type!=='credit',inNet:fd.get('inNet')==='on',color:FCOL.includes(fd.get('color'))?fd.get('color'):FCOL[0],archived:prev?.archived||false}}
 function payFields(p={}){return`<label class="f f-wide"><span>Назва</span><input name="title" required maxlength="60" value="${esc(p.title||'')}" placeholder="${p.kind==='sub'?'Netflix':p.kind==='income'?'Зарплата':'Оренда'}"></label>
 <label class="f"><span>Тип</span><select name="kind">${opts(PKIND,p.kind||'pay')}</select></label>
 <label class="f"><span>Сума</span><input name="amount" required inputmode="decimal" value="${p.amount?esc(String(p.amount/100).replace('.',',')):''}"></label>
@@ -1611,14 +1627,29 @@ function fBudget(){const P=period(U.fref||today()),lim=budgetLimits(P.key),b=bud
 ${l?`<div class="pbar" style="margin:7px 0 5px"><i style="width:${Math.min(100,p)}%;background:${col}"></i></div><div class="pmeta"><span class="tag" style="background:${col};color:${k==='over'?'#fff':'#202020'}">${lab} · ${Math.round(p)}%</span><span>${s<=l?'Залишок '+esc(money(l-s,base(),{dec:0})):'Понад ліміт '+esc(money(s-l,base(),{dec:0}))}${exp>l?` · прогноз ${esc(money(exp,base(),{dec:0}))}`:''}</span></div>`:'<p class="sub">Без ліміту</p>'}</div>
 <label class="blim"><span class="sr-only">Ліміт для ${esc(c.name)}</span><input data-blim="${esc(c.id)}" inputmode="decimal" value="${l?String(l/100):''}" placeholder="ліміт"></label></li>`}).join('')}</ul></section>
 ${hist.length?`<p class="grp" style="margin-top:22px">Історія бюджетів</p><section class="card" style="padding:8px 18px"><ul class="list">${hist.map(h=>{const pp=period(h.id+'-'+pad(fs().monthStart||1));const c2=catSpend(pp.from,pp.to);const L=Object.values(h.limits||{}).reduce((a,b)=>a+b,0),F=Object.keys(h.limits||{}).reduce((a,k)=>a+Math.max(0,c2[k]||0),0);return`<li class="row"><div class="rb"><div class="rt">${esc(cap(pd(pp.from).toLocaleDateString('uk-UA',{month:'long',year:'numeric'})))}</div><div class="sub">план ${esc(money(L,base(),{dec:0}))} · факт ${esc(money(F,base(),{dec:0}))}</div></div><span class="tag" style="background:${bstate(L?F/L*100:0)[2]};color:#202020">${L?Math.round(F/L*100):0}%</span></li>`}).join('')}</ul></section>`:''}`}
-function fAccounts(){const view=S.prefs.aview||'cards',acc=S.finAccounts.filter(a=>U.showArch||!a.archived),nw=netWorth(),av=available();
+function fAccounts(){const view=S.prefs.aview||'cards',acc=sortAccounts(S.finAccounts.filter(a=>(U.showArch||!a.archived)&&accountScope(a))),nw=netWorth(),av=available();
  return fhead('Рахунки')+`<div class="sstats"><div class="sstat inkc"><b class="money">${esc(money(nw,base(),{dec:0}))}</b><span>чистий капітал</span></div><div class="sstat acc" style="--wc:#D4F84C"><b class="money">${esc(money(av,base(),{dec:0}))}</b><span>доступно</span></div><div class="sstat"><b>${visAccs().length}</b><span>${pl(visAccs().length,['рахунок','рахунки','рахунків'])}</span></div></div>
 <div class="actions" style="justify-content:space-between;margin-bottom:14px">${segBtns('aview',view,[['cards','Картки','card'],['list','Список','list']])}<span class="actions">${S.finAccounts.some(a=>a.archived)?`<button class="btn sm ghost" data-act="farch">${U.showArch?'Сховати архів':'Показати архів'}</button>`:''}<button class="btn pri" data-act="accnew">${I.plus}Рахунок</button></span></div>
-${view==='cards'?`<div class="acards">${acc.map(a=>{const b=accBal(a);return`<button class="acard${a.archived?' arch':''}" data-act="accopen" data-id="${esc(a.id)}" style="--c:${esc(a.color)}"><span class="at"><span>${esc(ATYPE[a.type])}</span><span>${a.shared?'Спільний':I.lock+' Особистий'}</span></span><span class="an">${esc(a.name)}</span><span class="ab money">${esc(money(b,a.cur))}</span><span class="af"><span>${esc(pname(a.owner)||'')}${a.bank?' · '+esc(a.bank):''}</span><span>${a.last4?'•• '+esc(a.last4):esc(a.cur)}</span></span>${a.type==='credit'&&a.limit?`<span class="sub" style="color:#202020">Ліміт ${esc(money(a.limit,a.cur))} · доступно ${esc(money(a.limit+b,a.cur))}</span>`:''}</button>`}).join('')}</div>`:`<section class="card" style="padding:6px 16px"><ul class="list">${acc.map(a=>`<li class="row" data-act="accopen" data-id="${esc(a.id)}" role="button" tabindex="0" style="cursor:pointer"><span class="cdot" style="--c:${esc(a.color)}"></span><div class="rb" style="padding:0"><div class="rt">${esc(a.name)}${a.archived?' · в архіві':''}</div><div class="sub">${ATYPE[a.type]} · ${esc(a.cur)}${a.shared?'':' · особистий'}</div></div><b class="money">${esc(money(accBal(a),a.cur))}</b></li>`).join('')}</ul></section>`}`}
+${view==='cards'?`<div class="acards">${acc.map(a=>{const b=accBal(a);return`<button class="acard${a.archived?' arch':''}" data-act="accopen" data-id="${esc(a.id)}" style="--c:${esc(a.color)}"><span class="at"><span>${I[a.icon]||I.card} ${esc(ATYPE[a.type])}</span><span>${a.shared?'Спільний':I.lock+' Особистий'}</span></span><span class="an">${esc(a.name)}</span><span class="ab money">${esc(money(b,a.cur))}</span><span class="af"><span>${esc(pname(a.owner)||'')}${a.bank?' · '+esc(a.bank):''}</span><span>${a.last4?'•• '+esc(a.last4):esc(a.cur)}</span></span>${a.type==='credit'&&a.limit?`<span class="sub" style="color:#202020">Ліміт ${esc(money(a.limit,a.cur))} · доступно ${esc(money(a.limit+b,a.cur))}</span>`:''}</button>`}).join('')}</div>`:`<section class="card" style="padding:6px 16px"><ul class="list">${acc.map(a=>`<li class="row" data-act="accopen" data-id="${esc(a.id)}" role="button" tabindex="0" style="cursor:pointer"><span class="cdot" style="--c:${esc(a.color)}"></span><div class="rb" style="padding:0"><div class="rt">${esc(a.name)}${a.archived?' · в архіві':''}</div><div class="sub">${ATYPE[a.type]} · ${esc(a.cur)}${a.shared?'':' · особистий'}</div></div><b class="money">${esc(money(accBal(a),a.cur))}</b></li>`).join('')}</ul></section>`}`}
 function accDetail(a){const tx=S.finTx.filter(t=>t.accId===a.id||t.accTo===a.id).sort((x,y)=>(y.date+(y.time||'')).localeCompare(x.date+(x.time||'')));const td=today();const ser=[...Array(31)].map((_,i)=>{const d=addDays(td,i-30);return[d,accBal(a,d)]});
  openModal(a.name,`<div class="acard" style="--c:${esc(a.color)};margin-bottom:14px;cursor:default"><span class="at"><span>${esc(ATYPE[a.type])}</span><span>${a.shared?'Спільний':'Особистий'}</span></span><span class="ab money">${esc(money(accBal(a),a.cur))}</span><span class="af"><span>${esc(pname(a.owner)||'')}</span><span>${a.last4?'•• '+esc(a.last4):esc(a.cur)}</span></span></div>
+${a.note?`<p>${esc(a.note)}</p>`:''}<p class="sub">${a.openedOn?'Початковий залишок на '+esc(a.openedOn):'Дата початкового залишку не вказана'}</p>
+<button class="btn" data-act="accreconcile" data-id="${esc(a.id)}" ${a.archived?'disabled':''}>Звірити залишок</button>
 <h3>Баланс за 30 днів</h3>${lineChart(ser)}<h3>Операції</h3>${tx.length?`<ul class="list">${tx.slice(0,30).map(txRow).join('')}</ul>`:'<p class="sub">Операцій ще немає.</p>'}
 <div class="actions" style="margin-top:16px;justify-content:space-between"><button class="btn ghost sm" data-act="accarch" data-id="${esc(a.id)}">${a.archived?'Повернути з архіву':'В архів'}</button><span class="actions"><button class="btn" data-act="txnew" data-v="expense" data-acc="${esc(a.id)}">${I.plus}Операція</button><button class="btn pri" data-act="accedit" data-id="${esc(a.id)}">${I.edit}Налаштування</button></span></div>`,'nofocus')}
+ACT.accreconcile=(_button,id)=>{
+ const account=accOf(id);if(!account||account.archived)return;
+ openModal('Звірка залишку',`<form class="fgrid" data-form="account-reconcile">
+ <input type="hidden" name="id" value="${esc(id)}"><label class="f f-wide"><span>Фактичний залишок, ${esc(account.cur)}</span><input name="actual" inputmode="decimal" required></label>${saveBtns('Перевірити різницю')}</form>`);
+};
+FORMS['account-reconcile']=fd=>{
+ const account=accOf(fd.get('id'));if(!account||account.archived)return;
+ const actual=financeLedger.parse(fd.get('actual'),account.cur),balance=accBal(account);
+ if(!Number.isSafeInteger(actual)){toast('Перевірте суму','err');return}
+ const amount=actual-balance;
+ if(!amount){toast('Залишок збігається');return 1}
+ openTx({type:'adjust',accId:account.id,amount,note:'Звірка залишку'},'Підтвердіть коригування: '+money(amount,account.cur,{sign:true}));
+};
 function fPay(){const seg=U.fpseg||'all',td=today(),to=addDays(td,60);const subs=S.finPay.filter(p=>p.kind==='sub');
  const list=S.finPay.filter(p=>seg==='all'?p.kind!=='sub':seg==='sub'?p.kind==='sub':p.kind===seg);const occ=[];list.forEach(p=>{const os=occurrences(p,'0000-00-00',to);if(!os.length)occ.push({p,d:p.next||td,none:true});else os.forEach(d=>occ.push({p,d}))});occ.sort((a,b)=>a.d.localeCompare(b.d));
  const subM=subs.filter(p=>p.status!=='cancelled').reduce((a,p)=>a+monthlyOf(p),0),trials=subs.filter(p=>p.trialEnd&&p.trialEnd>=td&&p.status!=='cancelled');
@@ -1744,7 +1775,9 @@ Object.assign(ACT,{
  accnew:()=>openModal('Новий рахунок',`<form data-form="acc" class="fgrid">${accFields({})}${saveBtns('Додати')}</form>`),
  accopen:(b,id)=>{const a=accOf(id);a&&accDetail(a)},
  accedit:(b,id)=>{const a=accOf(id);a&&openModal('Рахунок',`<form data-form="acc" class="fgrid"><input type="hidden" name="id" value="${esc(a.id)}">${accFields(a)}${saveBtns()}</form>`)},
- accarch:(b,id)=>{const a=accOf(id);if(!a)return;a.archived=!a.archived;save();closeModal();render();toast(a.archived?'Рахунок в архіві — історія збережена':'Рахунок повернуто')},
+ accarch:async (b,id)=>{const a=accOf(id);if(!a)return;
+  if(!a.archived&&(!await ask('Архівувати рахунок? Історія залишиться.','Архівувати')||accOf(id)!==a))return;
+  a.archived=!a.archived;save();closeModal();render();toast(a.archived?'Рахунок в архіві — історія збережена':'Рахунок повернуто')},
  aview:b=>{S.prefs.aview=b.dataset.v;save();render()},farch:()=>{U.showArch=!U.showArch;render()},
  fpseg:b=>{U.fpseg=b.dataset.v;render()},
  paynew:()=>{if(!isFin()){finOnboard();return}openModal('Запланувати платіж',`<form data-form="pay" class="fgrid">${payFields({kind:U.fpseg==='sub'?'sub':U.fpseg==='income'?'income':'pay'})}${saveBtns('Запланувати')}</form>`)},
