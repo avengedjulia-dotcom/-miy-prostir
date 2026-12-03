@@ -2,7 +2,9 @@
 
 Приложение работает как обычное приложение с иконкой на экране «Домой». Данные хранятся на вашем бесплатном сервере Supabase и синхронизируются между вами и мужем в реальном времени. Без интернета приложение тоже работает: изменения отправятся, как только связь вернётся.
 
-Понадобятся два бесплатных аккаунта — Supabase и GitHub. Вся настройка займёт около 15 минут, делать её удобнее с компьютера.
+Для существующей установки сохраните текущий проект Supabase и его `config.js`. Для восстановления файлов приложения не требуется повторно выполнять `schema.sql`.
+
+Для первой установки понадобятся два бесплатных аккаунта — Supabase и GitHub. Вся настройка займёт около 15 минут, делать её удобнее с компьютера.
 
 ---
 
@@ -14,7 +16,7 @@
    - Database password: нажмите **Generate** и сохраните пароль.
    - Region: **Central EU (Frankfurt)**.
    - **Create new project**, подождите 1–2 минуты.
-3. Слева **SQL Editor** → **New query**. Вставьте всё содержимое файла `supabase/schema.sql` и нажмите **Run**. Должно появиться `Success. No rows returned`.
+3. Слева **SQL Editor** → **New query**. Вставьте всё содержимое файла `schema.sql` и нажмите **Run**. Должно появиться `Success. No rows returned`.
 4. **Project Settings** (шестерёнка) → **API** (или **Data API**). Скопируйте:
    - **Project URL** — вида `https://abcd1234.supabase.co`;
    - ключ **anon public** — длинная строка, начинается с `eyJ`.
@@ -28,7 +30,7 @@
    - name: `miy-prostir`;
    - **Public**;
    - **Create repository**.
-3. На странице репозитория нажмите **uploading an existing file**. Перетащите **всё содержимое** распакованной папки: `index.html`, `config.js`, `sw.js`, `manifest.webmanifest` и папки `icons`, `vendor`, `supabase`. Затем **Commit changes**.
+3. На странице репозитория нажмите **uploading an existing file**. Перетащите **всё содержимое** распакованной папки: `index.html`, `config.js`, `sw.js`, `manifest.webmanifest`, иконки PNG, `schema.sql` и папку `vendor`. Затем **Commit changes**.
 4. Откройте файл `config.js` → значок карандаша. Вставьте URL и ключ из шага 1.4 между кавычками → **Commit changes**:
    ```js
    window.MP_CONFIG = {
@@ -36,7 +38,7 @@
      supabaseAnonKey: "eyJhbGciOi…"
    };
    ```
-5. **Settings** → **Pages** → Source: **Deploy from a branch** → Branch: `main`, папка `/ (root)` → **Save**. Через минуту появится адрес вида `https://ВАШ-ЛОГИН.github.io/miy-prostir/`.
+5. **Settings** → **Pages** → Source: **Deploy from a branch** → Branch: `main`, папка `/ (root)` → **Save**. Через минуту появится адрес `https://avengedjulia-dotcom.github.io/-miy-prostir/`.
 6. Вернитесь в Supabase → **Authentication** → **URL Configuration**:
    - **Site URL**: адрес из предыдущего шага;
    - **Redirect URLs** → **Add URL**: тот же адрес с `**` на конце.
