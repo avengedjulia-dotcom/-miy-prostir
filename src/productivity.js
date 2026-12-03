@@ -116,5 +116,47 @@
   }
   return {events,rejected};
  }
- window.MPProductivity={categories,presets,dayNumber,dayString,weekday,hasCycle,matches,elapsed,clockLabel,dateValid,monthStep,nextDate,nextTaskInstance,parseIcs};
+ function habitRule(habit,date){
+  const rule=habit.versions?.filter(version=>version.from<=date).at(-1);
+  return rule?{...habit,...rule}:habit;
+ }
+ const habitSuccess=(habit,value)=>typeof value==='number'&&(
+  habit.kind==='limit'||habit.kind==='avoid'?value<=habit.target:value>=habit.target);
+ function habitPlan(habit,date,today){
+  if(date<habit.start)return 'rest';
+  if(habit.breaks?.some(period=>date>=period.from&&(!period.to||date<=period.to)))return 'rest';
+  const rule=habitRule(habit,date),gap=dayNumber(date)-dayNumber(rule.from||habit.start);
+  if(rule.schedule==='selected'&&!rule.days?.includes(weekday(date)))return 'rest';
+  if(rule.schedule==='interval'&&gap%Math.max(1,rule.interval||1)!==0)return 'rest';
+  if(date>today)return 'future';
+  const value=habit.log?.[date];
+  if(value==='missed')return 'missed';
+  if(value===undefined)return 'empty';
+  return habitSuccess(rule,value)?'done':'partial';
+ }
+ function habitPeriod(date,schedule){
+  if(schedule==='monthQuota')return date.slice(0,7)+'-01';
+  return dayString(dayNumber(date)-(weekday(date)+6)%7);
+ }
+ function habitStats(habit,today){
+  const start=Math.max(dayNumber(habit.start),dayNumber(today)-1095),end=dayNumber(today),units=new Map();
+  for(let day=start;day<=end;day++){
+   const date=dayString(day),state=habitPlan(habit,date,today),rule=habitRule(habit,date);
+   if(['rest','future'].includes(state))continue;
+   const quota=rule.schedule==='weekQuota'||rule.schedule==='monthQuota';
+   const key=quota?habitPeriod(date,rule.schedule)+':'+rule.schedule+':'+(rule.from||''):date;
+   const unit=units.get(key)||{successes:0,target:quota?Math.max(1,rule.quota||1):1,current:false};
+   if(state==='done')unit.successes++;
+   unit.current=date===today;units.set(key,unit);
+  }
+  let count=0,done=0,best=0,streak=0;
+  for(const unit of units.values()){
+   const completed=unit.successes>=unit.target;
+   if(!completed&&unit.current)continue;
+   count++;
+   if(completed){done++;streak++;best=Math.max(best,streak)}else streak=0;
+  }
+  return {count,done,best,streak,percent:count?Math.round(done/count*100):null};
+ }
+ window.MPProductivity={categories,presets,dayNumber,dayString,weekday,hasCycle,matches,elapsed,clockLabel,dateValid,monthStep,nextDate,nextTaskInstance,parseIcs,habitPlan,habitSuccess,habitPeriod,habitStats,habitRule};
 })();

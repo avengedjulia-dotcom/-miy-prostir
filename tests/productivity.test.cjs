@@ -55,3 +55,26 @@ test('ICS import preserves date-only intervals and rejects unsupported recurrenc
  assert.equal(parsed.events[0].endDate,'2028-02-29');
  assert.equal(parsed.rejected.length,1);
 });
+
+test('a schedule revision does not rewrite previously scheduled days',()=>{
+ const habit={kind:'quantity',target:3,schedule:'selected',days:[4],start:'2026-12-01',log:{'2026-12-02':2,'2026-12-03':'missed'},
+  versions:[{from:'2026-12-01',kind:'quantity',target:2,schedule:'daily'},{from:'2026-12-03',kind:'quantity',target:3,schedule:'selected',days:[4]}]};
+ assert.equal(p.habitPlan(habit,'2026-12-02','2026-12-03'),'done');
+ assert.equal(p.habitPlan(habit,'2026-12-03','2026-12-03'),'missed');
+ assert.equal(p.habitPlan(habit,'2026-12-04','2026-12-03'),'rest');
+});
+test('weekly quotas count qualifying days, and pauses do not break the series',()=>{
+ const habit={kind:'binary',target:1,schedule:'weekQuota',quota:2,start:'2026-11-23',
+  breaks:[{from:'2026-11-30',to:'2026-12-06'}],log:{'2026-11-24':1,'2026-11-26':1,'2026-12-07':1}};
+ const result=p.habitStats(habit,'2026-12-08');
+ assert.equal(result.done,1);
+ assert.equal(result.streak,1);
+ assert.equal(result.count,1);
+ assert.equal(p.habitPlan(habit,'2026-12-03','2026-12-08'),'rest');
+});
+test('avoidance distinguishes a recorded zero and an empty day',()=>{
+ const habit={kind:'avoid',target:0,schedule:'daily',start:'2026-12-01',log:{'2026-12-02':0}};
+ assert.equal(p.habitPlan(habit,'2026-12-01','2026-12-02'),'empty');
+ assert.equal(p.habitPlan(habit,'2026-12-02','2026-12-02'),'done');
+ assert.equal(p.habitPlan(habit,'2026-12-03','2026-12-02'),'future');
+});

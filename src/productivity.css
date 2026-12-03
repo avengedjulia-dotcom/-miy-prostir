@@ -18,3 +18,14 @@
 .tag.p-low{background:#70D4AB;color:#202020}
 .tag.p-none{background:#EAEAE5;color:#202020}
 .daily-bulk .btn,.daily-toolbar .btn,.daily-week .btn,.daily-week .f select{min-height:44px}
+.habit-card{padding:1rem;border-top:6px solid var(--habit);min-width:0}
+.habit-progress{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:.5rem;margin:.7rem 0}
+.habit-progress progress{width:100%;accent-color:var(--habit)}
+.habit-progress p{grid-column:1/-1}
+.habit-heat{display:grid;grid-template-columns:repeat(auto-fit,minmax(36px,1fr));gap:4px;margin:.7rem 0}
+.habit-cell{font:inherit;border:1px solid var(--bd);border-radius:8px;min-height:34px;color:var(--ink);background:var(--surface)}
+.habit-cell[data-state=done]{background:var(--habit);color:#202020;font-weight:800}
+.habit-cell[data-state=partial]{border:2px solid var(--habit)}
+.habit-cell[data-state=rest],.habit-cell[data-state=future]{opacity:.55}
+.habit-cell[data-state=missed]{text-decoration:line-through}
+.habit-cell:focus-visible{outline:2px solid var(--habit);outline-offset:2px}
