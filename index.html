@@ -612,6 +612,7 @@ details.more summary{cursor:pointer;font-weight:700;padding:8px 0;color:var(--in
 <script src="src/finance-ledger.js"></script>
 <script src="src/finance-planning.js"></script>
 <script src="src/finance-reserves.js"></script>
+<script src="src/finance-obligations.js"></script>
 <script>
 {
 const KEY='miy-prostir-test-v1';
@@ -675,7 +676,7 @@ function logEv(o){S.log.push({id:uid(),at:Date.now(),d:today(),...o});if(S.log.l
 function unlog(k,key,val){for(let i=S.log.length-1;i>=0;i--)if(S.log[i].k===k&&S.log[i][key]===val){S.log.splice(i,1);return}}
 const safeImg=s=>typeof s==='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(s)?s:'';
 
-function blank(){return{tasks:[],events:[],shop:[],stock:[],recipes:[],menu:[],templates:[],wishLists:DEF_LISTS.map(x=>({...x})),wish:[],notes:[],people:DEF_PEOPLE.map(x=>({...x})),hist:[],log:[],goal:3,prefs:DEF_PREFS(),finSet:[],finCats:[],finAccounts:[],finBudgets:[],finReserves:[],finPay:[],finGoals:[],finTx:[],homeItems:[],trashItems:[],archiveItems:[]}}
+function blank(){return{tasks:[],events:[],shop:[],stock:[],recipes:[],menu:[],templates:[],wishLists:DEF_LISTS.map(x=>({...x})),wish:[],notes:[],people:DEF_PEOPLE.map(x=>({...x})),hist:[],log:[],goal:3,prefs:DEF_PREFS(),finSet:[],finCats:[],finAccounts:[],finBudgets:[],finReserves:[],finDebts:[],finShared:[],finPay:[],finGoals:[],finTx:[],homeItems:[],trashItems:[],archiveItems:[]}}
 function normalize(d){const b=blank();if(!d||typeof d!=='object')return b;for(const k of Object.keys(b)){if(Array.isArray(d[k]))b[k]=d[k].filter(x=>x&&typeof x==='object').map(x=>({...x,id:String(x.id||uid())}))}
  if(!b.wishLists.length)b.wishLists=DEF_LISTS.map(x=>({...x}));if(!b.people.length)b.people=DEF_PEOPLE.map(x=>({...x}));
  b.recipes.forEach(r=>{if(!Array.isArray(r.ingredients))r.ingredients=[];if(!Array.isArray(r.steps))r.steps=[];if(!Array.isArray(r.tags))r.tags=[]});
@@ -1515,10 +1516,12 @@ window.__finPriv=(k,x,privateRef)=>{
  if(x.private)return true;
  if(k==='finAccounts')return x.shared!==true;
  if(k==='finTx')return (x.refundOf&&(!find(S.finTx,x.refundOf)||find(S.finTx,x.refundOf).type!=='expense'||privateRef('finTx',x.refundOf)))||x.scope==='personal'||privateRef('finAccounts',x.accId)||
-  privateRef('finAccounts',x.accTo)||privateRef('finGoals',x.goalId)||
+  privateRef('finAccounts',x.accTo)||privateRef('finDebts',x.debtId)||privateRef('finGoals',x.goalId)||
   privateRef('finPay',x.payId)||privateRef('wish',x.wishId);
  if(k==='finPay')return privateRef('finAccounts',x.accId);
  if(k==='finGoals')return x.family===false||privateRef('finAccounts',x.accId)||privateRef('wish',x.wishId);
+ if(k==='finDebts')return x.scope!=='family'||privateRef('finAccounts',x.accId)||privateRef('notes',x.noteId);
+ if(k==='finShared')return x.scope!=='family';
  if(k==='finReserves')return privateRef('finAccounts',x.accId)||x.scope==='personal';
  if(k==='finBudgets')return x.scope==='personal'||x.scope==='all'||(x.accounts||[]).some(id=>privateRef('finAccounts',id))||privateRef('finGoals',x.goalId);
  return false;
@@ -2100,7 +2103,7 @@ window.addEventListener('hashchange',route);
 window.addEventListener('storage',e=>{if(e.key===KEY&&!window.__mpCloud?.profile){S=normalize(lsGet(KEY,null));render()}});
 
 /* ========== cloud: Supabase sync ========== */
-const KINDS=['people','finSet','finCats','finAccounts','finGoals','finPay','finBudgets','finReserves','wishLists','tasks','events','shop','stock','recipes','menu','templates','wish','notes','hist','log','finTx','homeItems','trashItems','archiveItems'];
+const KINDS=['people','finSet','finCats','finAccounts','finGoals','finPay','finBudgets','finReserves','finDebts','finShared','wishLists','tasks','events','shop','stock','recipes','menu','templates','wish','notes','hist','log','finTx','homeItems','trashItems','archiveItems'];
 const canonicalJSON=value=>JSON.stringify(value,(_key,item)=>{
  if(!item||typeof item!=='object'||Array.isArray(item))return item;
  return Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]]));
@@ -2117,7 +2120,7 @@ const recordFingerprint=(data,priv)=>{
 const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const authReturnUrl=()=>new URL('./',location.href).href;
-const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
+const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
 const SYNC_TXT={local:'Лише цей пристрій',out:'Не виконано вхід',nohh:'Без родини',ok:'Синхронізовано',sync:'Синхронізація…',offline:'Офлайн — зміни збережуться',err:'Помилка синхронізації',boot:'Підключення…'};
 const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:null,conflicts:[],profile:null,bootId:0,timer:null,running:null,chan:null,pendingJoin:'',lastErr:'',
  storeLocal(){localStorage.setItem(this.profile||KEY,JSON.stringify(this.profile?{state:S,snap:this.snap,ledger:this.ledger}:S))},
@@ -4016,7 +4019,7 @@ FORMS['daily-backup']=async (fd,form)=>{
 function compatibleBackup(data){
  return data?.schema===1&&data.scope===backupScope()&&data.mode===backupMode()&&data.prefs&&
   Array.isArray(data.inbox)&&Array.isArray(data.drafts)&&
-  (data.mode==='profile'||data.state&&typeof data.state==='object'&&Object.keys(blank()).every(key=>!Array.isArray(blank()[key])||key==='finReserves'&&data.state[key]===undefined||Array.isArray(data.state[key])));
+  (data.mode==='profile'||data.state&&typeof data.state==='object'&&Object.keys(blank()).every(key=>!Array.isArray(blank()[key])||['finReserves','finDebts','finShared'].includes(key)&&data.state[key]===undefined||Array.isArray(data.state[key])));
 }
 FORMS['daily-restore']=async (fd,form)=>{
  const file=fd.get('file'),scope=backupScope();

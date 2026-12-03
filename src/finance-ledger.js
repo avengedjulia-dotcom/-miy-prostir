@@ -66,8 +66,8 @@
   const amount=minor(operation.amount??0);
   const leg=(account,value)=>account?[[account,value]]:[];
   switch(operation.type){
-   case 'income': case 'refund': case 'adjust': return leg(operation.accId,amount);
-   case 'expense': case 'fee': return leg(operation.accId,-amount);
+   case 'debtIn': case 'settlementIn': case 'income': case 'refund': case 'adjust': return leg(operation.accId,amount);
+   case 'debtOut': case 'settlementOut': case 'expense': case 'fee': return leg(operation.accId,-amount);
    case 'transfer': return [...leg(operation.accId,-amount-minor(operation.fee??0)),...leg(operation.accTo,minor(operation.amountTo||amount))];
    case 'save': case 'unsave':
     return operation.accId&&operation.accTo?[...leg(operation.accId,-amount),...leg(operation.accTo,minor(operation.amountTo||amount))]:[];
