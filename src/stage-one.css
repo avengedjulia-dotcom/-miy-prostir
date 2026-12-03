@@ -1,0 +1,68 @@
+:root {
+  --stage-lime: #D4F84C;
+  --stage-purple: #A47AF5;
+  --stage-ink: #202020;
+  --stage-motion: 160ms ease;
+}
+.stage-head {display:flex;justify-content:space-between;align-items:center;gap:16px;margin:0 0 18px}
+.stage-head h1 {font-size:clamp(2rem, 6vw, 3.6rem);line-height:.98;letter-spacing:-.06em;margin:0 0 6px}
+.stage-grid,.stage-settings {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 250px),1fr));gap:var(--gap)}
+.stage-catalog-search {max-width:460px;margin-bottom:16px}
+.stage-record,.stage-module {padding:14px;min-width:0}
+.stage-record {display:grid;align-content:start;gap:10px;overflow-wrap:anywhere}
+.stage-record + .stage-record {margin-top:10px}
+.stage-grid .stage-record + .stage-record {margin-top:0}
+.stage-record .actions,.stage-module .actions,.stage-day .actions {justify-content:flex-start}
+.stage-record dt {font-weight:800}
+.stage-record dd {margin:0}
+.stage-record dl {display:grid;gap:6px;margin:0}
+.stage-text {white-space:pre-wrap}
+.stage-module {display:grid;gap:12px;border-top:6px solid var(--module-accent)}
+.stage-module-main {display:flex;gap:10px;align-items:center;text-decoration:none;color:inherit;min-height:44px}
+.stage-module-main strong,.stage-module-main small {display:block}
+.stage-module-main strong {font-size:1.08rem}
+.stage-module-main small {margin-top:3px}
+.stage-icon {display:inline-grid;place-items:center;flex:none;width:42px;height:42px;background:var(--module-accent,var(--stage-lime));color:var(--stage-ink);border:1.5px solid var(--stage-ink);border-radius:13px}
+.stage-icon svg,.stage-nav-link svg,.stage-quick svg {width:20px;height:20px;flex:none}
+.stage-nav-link {display:flex;align-items:center;gap:9px;min-height:44px;padding:8px 10px;color:inherit;border-radius:12px;text-decoration:none}
+.stage-nav-link.on,.stage-nav-link:hover {background:var(--module-accent);color:var(--stage-ink)}
+.stage-favourites .stage-nav-link {border:1px solid currentColor;transition:background-color var(--stage-motion),color var(--stage-motion)}
+.stage-order {margin-top:4px}
+.stage-day {display:grid;grid-template-columns:1fr 1fr;gap:15px;padding:16px;margin:0 0 14px;border-top:7px solid var(--stage-lime)}
+.stage-day h2,.stage-favourites h2 {margin:0 0 8px}
+.stage-number-row {display:flex;gap:8px;flex-wrap:wrap}
+.stage-count {justify-content:flex-start}
+.stage-count strong {font-size:1.22rem}
+.stage-favourites {margin:0 0 15px}
+.stage-favourites .actions {justify-content:flex-start}
+.stage-filters {justify-content:flex-start;margin-bottom:12px}
+.stage-quick {min-height:48px;justify-content:flex-start}
+.stage-search-options {display:grid;gap:10px;padding:8px 10px}
+#sres section > h3 {margin:12px 10px 4px}
+#sres .sr {gap:9px;text-align:left;min-height:48px}
+.stage-snapshot {padding:8px 0}
+.stage-snapshot .list {display:grid;gap:8px;margin:10px 0}
+.stage-module button,.stage-filters button,.stage-order button,.stage-record button {min-height:44px}
+.stage-module button[aria-pressed=true],.stage-record button[aria-pressed=true],.stage-filters button[aria-pressed=true] {background:var(--stage-lime);color:var(--stage-ink)}
+#bnav .bn[aria-current=page] {color:var(--stage-ink);background:var(--module-accent)}
+#bnav .bn {min-height:44px;border-radius:12px}
+#mb form[data-form^=snapshot] fieldset {display:grid;gap:4px}
+#mb form[data-form^=snapshot] .cb {min-height:44px}
+@media (max-width: 760px) {
+  .stage-head {align-items:flex-start;flex-wrap:wrap}
+  .stage-day {grid-template-columns:1fr}
+  .stage-grid,.stage-settings {grid-template-columns:repeat(auto-fit,minmax(min(100%, 215px),1fr))}
+  #modal .sheet {max-height:min(90vh, 92dvh)}
+  #modal input,#modal textarea,#modal select {font-size:16px}
+}
+@media (min-width:761px) and (max-width:1100px) {
+  body:not(.sbc) #sbnav .stage-nav-link span {display:none}
+  body:not(.sbc) #sbnav .stage-nav-link {justify-content:center}
+}
+body.sbc #sbnav .stage-nav-link span {display:none}
+body.sbc #sbnav .stage-nav-link {justify-content:center}
+.card.stage-day {border-top:6px solid var(--stage-lime)}
+.card.stage-module {border-top:5px solid var(--module-accent)}
+.stage-module-main:focus-visible,.stage-nav-link:focus-visible {outline:2px solid var(--stage-purple);outline-offset:3px}
+.stage-day h2,.stage-favourites h2 {font-weight:800;letter-spacing:-.025em}
+.stage-number-row .stage-count:first-child {background:var(--stage-lime);color:var(--stage-ink)}
