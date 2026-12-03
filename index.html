@@ -1237,7 +1237,7 @@ const TGROUPS=[['over','Прострочені','#E5322D'],['today','Сього�
 function tgroup(t){const td=today();if(t.done)return'done';if(!t.due)return'nodate';if(t.due<td)return'over';if(t.due===td)return'today';return t.due<=addDays(td,7)?'soon':'later'}
 /* ========== calendar ========== */
 const H0=0,H1=24;
-function calItems(d){const ev=eventsOn(d).filter(e=>calendarAllowed('event',e)).map(e=>({id:'e:'+e.id,t:e.title,time:occurrenceCover(e,d)===d?e.time:'',duration:calendarDuration(e),color:e.color,cls:'e-'+(ECOL[e.type]?e.type:'remind'),x:evDone(e,d)}));const ts=S.tasks.filter(t=>t.due===d&&t.status!=='cancelled'&&calendarAllowed('task',t)).map(t=>({id:'t:'+t.id,t:t.title,time:t.time,duration:t.planned||60,cls:t.cat==='work'?'t-work':'t',x:t.done}));const fp=S.prefs.calFin!==false?S.finPay.filter(p=>p.status!=='cancelled'&&p.status!=='done'&&calendarAllowed('payment',p)).flatMap(p=>occurrences(p,d,d).filter(x=>payState(p,x)!=='paid').map(()=>({id:'p:'+p.id,t:(p.kind==='income'?'+ ':'')+p.title+' · '+money(p.amount,p.cur),time:'',cls:'f-pay'+(p.kind==='income'?' f-inc':''),x:false}))):[];const hb=activeHabits().filter(h=>Daily.habitPlan(h,d,today())!=='rest'&&calendarAllowed('habit',h)).map(h=>({id:'h:'+h.id,t:h.title,time:Daily.habitRule(h,d).time||'',cls:'e-holiday',color:h.color,x:Daily.habitPlan(h,d,today())==='done',fixed:true}));const goalsForDay=goals().filter(goal=>goal.status==='active'&&calendarAllowed('goal',goal)).flatMap(goal=>(goal.steps||[]).filter(step=>step.due===d).map(step=>({id:'g:'+goal.id,t:goal.title+' · '+step.title,time:'',cls:'e-meet',color:goal.color,x:step.done,fixed:true})));return[...ev,...ts,...fp,...hb,...goalsForDay,...outstandingTerms().filter(row=>row.term.date===d).map(({debt,term})=>({id:'d:'+debt.id,t:debt.title,time:'',cls:'e-remind',fixed:true,x:false}))]}
+function calItems(d){const ev=eventsOn(d).filter(e=>calendarAllowed('event',e)).map(e=>({id:'e:'+e.id,t:e.title,time:occurrenceCover(e,d)===d?e.time:'',duration:calendarDuration(e),color:e.color,cls:'e-'+(ECOL[e.type]?e.type:'remind'),x:evDone(e,d)}));const ts=S.tasks.filter(t=>t.due===d&&t.status!=='cancelled'&&calendarAllowed('task',t)).map(t=>({id:'t:'+t.id,t:t.title,time:t.time,duration:t.planned||60,cls:t.cat==='work'?'t-work':'t',x:t.done}));const fp=S.prefs.calFin!==false?S.finPay.filter(p=>p.status!=='cancelled'&&p.status!=='done'&&calendarAllowed('payment',p)).flatMap(p=>occurrences(p,d,d).filter(x=>payState(p,x)!=='paid').map(()=>({id:'p:'+p.id,t:(p.kind==='income'?'+ ':'')+p.title+' · '+money(p.amount,p.cur),time:'',cls:'f-pay'+(p.kind==='income'?' f-inc':''),x:false}))):[];const hb=activeHabits().filter(h=>Daily.habitPlan(h,d,today())!=='rest'&&calendarAllowed('habit',h)).map(h=>({id:'h:'+h.id,t:h.title,time:Daily.habitRule(h,d).time||'',cls:'e-holiday',color:h.color,x:Daily.habitPlan(h,d,today())==='done',fixed:true}));const goalsForDay=goals().filter(goal=>goal.status==='active'&&calendarAllowed('goal',goal)).flatMap(goal=>(goal.steps||[]).filter(step=>step.due===d).map(step=>({id:'g:'+goal.id,t:goal.title+' · '+step.title,time:'',cls:'e-meet',color:goal.color,x:step.done,fixed:true})));return[...ev,...ts,...fp,...hb,...goalsForDay,...outstandingTerms().filter(row=>row.term.date===d&&calendarAllowed('obligation',row.debt)).map(({debt,term})=>({id:'d:'+debt.id,t:debt.title,time:'',cls:'e-remind',fixed:true,x:false}))]}
 function timeGrid(nd){const td=today(),start=nd===7?calendarWeekStart(U.calSel):U.calSel,days=[...Array(nd)].map((_,i)=>addDays(start,i)),now=new Date(),nm=now.getHours()*60+now.getMinutes();
  const col=d=>{const it=calItems(d).filter(x=>x.time).map(x=>{const[h,m]=x.time.split(':').map(Number);return{...x,s:h*60+m}}).sort((a,b)=>a.s-b.s);const lanes=[];it.forEach(x=>{let l=lanes.findIndex(e=>e<=x.s);if(l<0){l=lanes.length;lanes.push(0)}lanes[l]=x.s+(x.duration||60);x.l=l});const L=Math.max(1,lanes.length);
   return`<div class="dc${d===td?' today':''}" data-d="${d}" data-act="slot" style="height:calc(var(--hh)*${H1-H0})" aria-label="${esc(fmtD(d,{weekday:'long',day:'numeric',month:'long'}))}: натисніть, щоб додати">${it.map(x=>`<div class="ev ${x.cls}${x.x?' x':''}" data-dg="c" data-id="${esc(x.id)}" ${x.fixed?'':'draggable="true"'} data-act="cedit" role="button" tabindex="0" style="top:calc(var(--hh)*${Math.max(0,(x.s-H0*60)/60)});height:calc(var(--hh)*${Math.min(24*60-x.s,x.duration||60)/60} - 3px);${/^#[0-9a-f]{6}$/i.test(x.color||'')?'border-inline-start:4px solid '+x.color+';':''}left:calc(${x.l*100/L}% + 3px);right:auto;width:calc(${100/L}% - 6px)"><small>${esc(x.time)}</small>${esc(x.t)}</div>`).join('')}${d===td&&nm>=H0*60?`<div class="nowl" style="top:calc(var(--hh)*${(nm-H0*60)/60})"></div>`:''}</div>`};
@@ -1536,7 +1536,7 @@ const accOpts=(sel,flt=()=>true,empty)=>`${empty?`<option value="">${empty}</opt
 const sortedCategories=rows=>rows.slice().sort((a,b)=>(a.order??9999)-(b.order??9999));
 const catOpts=(type,sel)=>sortedCategories(S.finCats.filter(c=>c.type===type&&(!c.archived||c.id===sel))).map(c=>`<option value="${esc(c.id)}"${c.id===sel?' selected':''}>${esc(c.name)}</option>`).join('');
 const goalOpts=sel=>`<option value="">— без цілі —</option>`+S.finGoals.filter(g=>g.status!=='done').map(g=>`<option value="${esc(g.id)}"${g.id===sel?' selected':''}>${esc(g.title)}</option>`).join('');
-const FTABS=[['overview','Огляд','dash'],['ops','Операції','receipt'],['budget','Бюджети','scale'],['envelopes','Конверти','wallet'],['funds','Накопичення','piggy'],['debts','Борги','receipt'],['loans','Кредити','landmark'],['installments','Розстрочки','calendar'],['shared-expenses','Спільні витрати','people'],['accounts','Рахунки','card'],['pay','Платежі','calclock'],['goals','Цілі','target'],['fana','Аналітика','stats'],['fset','Налаштування','sliders']];
+const FTABS=[['overview','Огляд','dash'],['ops','Операції','receipt'],['budget','Бюджети','scale'],['envelopes','Конверти','wallet'],['funds','Накопичення','piggy'],['debts','Борги','receipt'],['loans','Кредити','landmark'],['installments','Розстрочки','calendar'],['shared-expenses','Спільні витрати','userplus'],['accounts','Рахунки','card'],['pay','Платежі','calclock'],['goals','Цілі','target'],['fana','Аналітика','stats'],['fset','Налаштування','sliders']];
 /* --- forms --- */
 function txSplitFields(t,cur){
  return `<details class="f-wide" ${t.splits?.length?'open':''}><summary>Розподіл витрати</summary><div id="fin-split-rows">${(t.splits||[]).map(row=>txSplitRow(row,cur)).join('')}</div><button type="button" class="btn sm" data-act="fin-split-add">Додати частину</button></details>`;
@@ -1694,7 +1694,7 @@ function payFields(p={}){return`<label class="f f-wide"><span>Назва</span><
 <label class="f f-wide"><span>Посилання на керування</span><input name="url" type="url" maxlength="300" value="${esc(p.url||'')}" placeholder="https://…"></label>
 <label class="cb f-wide"><input type="checkbox" name="task"${p.taskId||!p.id?' checked':''}> Створювати справу-нагадування в «Справах»</label>`}
 /* --- views --- */
-const subnav=()=>`<nav class="fsub" aria-label="Розділи фінансів">${FTABS.map(([k,l,ic])=>`<button class="chip" data-act="ftab" data-v="${k}" aria-pressed="${(U.ft||'overview')===k}">${I[ic]}${l}</button>`).join('')}</nav>`;
+const subnav=()=>`<nav class="fsub" aria-label="Розділи фінансів">${FTABS.map(([k,l,ic])=>`<button class="chip" data-act="ftab" data-v="${k}" aria-pressed="${(U.ft||'overview')===k}">${I[ic]||I.grid}${l}</button>`).join('')}</nav>`;
 const fhead=(title)=>pageHead('Гроші родини',title,'',`<div class="seg" role="group" aria-label="Чиї фінанси">${[['personal','Мої фінанси'],['family','Сімейні фінанси'],['all','Загальний огляд']].map(([k,l])=>`<button data-act="fscope" data-v="${k}" aria-pressed="${(U.fscope||'all')===k}">${l}</button>`).join('')}</div><select id="fwho" aria-label="Учасник" style="width:auto;min-height:44px;border-radius:999px"><option value="">Уся родина</option>${S.people.map(p=>`<option value="${esc(p.id)}"${U.fwho===p.id?' selected':''}>${esc(p.name)}</option>`).join('')}</select><button class="ib bd" data-act="fhide" aria-label="${S.prefs.finHide?'Показати суми':'Сховати суми'}" aria-pressed="${!!S.prefs.finHide}">${I[S.prefs.finHide?'eye':'eyeoff']}</button><button class="btn pri" data-act="txnew" data-v="expense">${I.plus}Операція</button>`)+subnav();
 V.fin=()=>{finEnsure();if(!isFin())return pageHead('Гроші родини','Фінанси','Скільки грошей є зараз, скільки треба заплатити, скільки можна витратити й скільки вдається відкласти.')+`<section class="card welcome acc" style="--wc:#FF9854"><div><h2 style="font-size:24px;text-transform:uppercase;margin-bottom:8px">Почнімо з рахунку</h2><p style="max-width:58ch">Чотири короткі кроки: валюта, перший рахунок, початок фінансового місяця й регулярні платежі. Необов’язкове можна пропустити.</p><div class="actions" style="justify-content:flex-start;margin-top:14px"><button class="btn pri" data-act="fob">Налаштувати фінанси</button></div></div>${GEO_BIG}</section>`;
  const t=U.ft||'overview';return({overview:fOverview,ops:fOps,budget:fBudget,accounts:fAccounts,pay:fPay,goals:fGoals,fana:fAna,fset:fSet}[t]||fOverview)()};
@@ -3246,7 +3246,7 @@ function occurrenceCover(event,date){
  }
  return (!event.limit||index<event.limit)&&date<=addDays(current,length)?current:null;
 }
-const calendarSources={event:'Події',task:'Справи',payment:'Платежі',habit:'Звички',goal:'Етапи цілей'};
+const calendarSources={obligation:'Зобов’язання',event:'Події',task:'Справи',payment:'Платежі',habit:'Звички',goal:'Етапи цілей'};
 const calendarFilter=()=>S.prefs.dailyCalendar??={source:'',category:'',person:'',visibility:'',monday:true};
 const baseCalendar=V.calendar;
 V.calendar=()=>{
@@ -3287,7 +3287,7 @@ function calendarDuration(event){
  return Math.max(15, Math.max(0,diffDays(event.endDate||event.date,event.date))*1440+minute(event.endTime)-minute(event.time));
 }
 function calendarAllowed(kind,record){
- const filter=calendarFilter(),priv=Cloud.isPriv(kind==='event'?'events':kind==='task'?'tasks':kind==='habit'?'habits':kind==='goal'?'goals':'finPay',record);
+ const filter=calendarFilter(),priv=Cloud.isPriv(kind==='event'?'events':kind==='task'?'tasks':kind==='habit'?'habits':kind==='goal'?'goals':kind==='obligation'?'finDebts':'finPay',record);
  return (!filter.source||filter.source===kind)&&(!filter.category||filter.category===(record.category||record.cat||record.type||record.catId))&&
   (!filter.person||record.who===filter.person||record.participants?.includes(filter.person))&&
   (!filter.visibility||priv===(filter.visibility==='personal'));
@@ -4687,10 +4687,13 @@ function debtCard(debt){
 }
 function debtTerms(debt){
  if(debt.terms?.length)return debt.terms;
- if(!debt.due||!debt.opening)return [];
- return [{id:'due',date:debt.due,principal:debt.opening,interest:0,fee:0}];
+ const initial=debtState(debt).original;
+ if(!debt.due||!initial)return [];
+ return [{id:'due',date:debt.due,principal:initial,interest:0,fee:0}];
 }
 function nextDebtTerm(debt){
+ const balance=debtState(debt);
+ if(!(balance.remaining||balance.unpaidInterest||balance.unpaidFees))return;
  const paid=debtRows(debt.id);
  return debtTerms(debt).find(term=>!['paid','cancelled'].includes(obligations.status(term,paid,today())));
 }
@@ -4712,6 +4715,7 @@ function debtModal(debt={},kind='debt'){
  <label class="f"><span>Дата виникнення</span><input name="start" type="date" value="${esc(debt.start||today())}" required></label>
  <label class="f"><span>Строк погашення</span><input name="due" type="date" value="${esc(debt.due||'')}"></label>
  ${filterField('Рахунок за замовчуванням','accId',{'':'Без рахунку',...Object.fromEntries(accounts.map(a=>[a.id,a.name+' · '+a.cur]))},debt.accId)}
+ ${filterField('Конверт для майбутніх платежів','reserveId',{'':'Без конверта',...Object.fromEntries(availableDebtReserves({cur,scope:debt.scope}).map(({bucket})=>[bucket.id,bucket.title]))},debt.reserveId)}
  ${filterField('Пов’язана нотатка','noteId',{'':'Без нотатки',...Object.fromEntries(S.notes.map(n=>[n.id,n.title]))},debt.noteId)}
  <label class="f"><span>Посилання на документ</span><input name="document" type="url" value="${esc(debt.document||'')}" placeholder="https://"></label>
  <label class="f"><span>Нагадати за днів</span><input name="remind" type="number" min="0" max="30" value="${esc(debt.remind??3)}"></label>
@@ -4725,19 +4729,26 @@ FORMS['debt-save']=fd=>{
  if(!canWriteDebt())return;
  const id=fd.get('id'),old=find(S.finDebts,id),kind=old?.kind||fd.get('kind'),cur=old?.cur||fd.get('cur');
  const title=fd.get('title').trim(),scope=fd.get('scope'),direction=fd.get('direction'),account=accOf(fd.get('accId'));
- const start=fd.get('start'),due=fd.get('due'),noteId=fd.get('noteId'),attached=debtRows(id).length;
+ const start=fd.get('start'),due=fd.get('due'),noteId=fd.get('noteId');
  let opening=old?.opening??debtAmount(fd.get('opening'),cur);
  if(!title||!Object.hasOwn(CURS,cur)||!Number.isSafeInteger(opening)||opening<0||!start||due&&due<start||
    !Object.hasOwn(debtKinds,kind)||!Object.hasOwn(debtDirections,direction)||account&&account.cur!==cur||
    scope==='family'&&(account&&!account.shared||Cloud.privateRef('notes',noteId))||
-   old&&(attached||old.charges?.length)&&(direction!==old.direction||scope!==old.scope||start!==old.start)){
+   old&&(direction!==old.direction||scope!==old.scope||start!==old.start)){
   toast('Перевірте дати, валюту, доступ та рахунок','err');return;
  }
+ if(account?.type==='credit'&&S.finDebts.some(row=>row.id!==id&&row.accId===account.id&&row.status!=='archive')){
+  toast('Кредитний рахунок уже пов’язаний із зобов’язанням','err');return;
+ }
+ if(old&&old.accId!==account?.id&&(accOf(old.accId)?.type==='credit'||account?.type==='credit')&&debtRows(id).length){
+  toast('Проведені операції зберігають зв’язок із кредитним рахунком','err');return;
+ }
+ const reserve=availableDebtReserves({cur,scope}).find(({bucket})=>bucket.id===fd.get('reserveId'));
  const terms=kind==='debt'?{}:readLoan(fd,old,kind,cur,opening);
  if(!terms)return;
  if(!old&&kind==='installment')opening=terms.cost-terms.deposit;
  const record={...old,id,title,kind,cur,scope,direction,opening,start,due,accId:account?.id||'',noteId,
-  owner:fd.get('owner'),creditor:fd.get('creditor').trim(),debtor:fd.get('debtor').trim(),description:fd.get('description').trim(),
+  reserveId:reserve?.bucket.id||'',reserveAccountId:reserve?.book.id||'',owner:fd.get('owner'),creditor:fd.get('creditor').trim(),debtor:fd.get('debtor').trim(),description:fd.get('description').trim(),
   document:safeUrl(fd.get('document'))||'',remind:Math.min(30,Math.max(0,Number(fd.get('remind'))||0)),
   charges:old?.charges||[],status:old?.status||'active',history:debtHistory(old||{},old?'Змінено умови':'Створено зобов’язання'),...terms};
  saveDebtChange(()=>old?Object.assign(old,record):S.finDebts.push(record));
@@ -4745,6 +4756,7 @@ FORMS['debt-save']=fd=>{
 ACT['debt-open']=(_button,id)=>{
  const d=find(S.finDebts,id);if(!d)return;
  const m=debtState(d),rows=debtRows(id),terms=debtTerms(d),next=nextDebtTerm(d);
+ const reserve=availableDebtReserves(d).find(({bucket})=>bucket.id===d.reserveId);
  const action=(label,mode)=>`<button class="btn" data-act="debt-payment" data-id="${esc(id)}" data-v="${mode}" ${canWriteDebt()&&d.status!=='archive'?'':'disabled'}>${label}</button>`;
  openModal(d.title,`<div class="stage-record">
  <p>${esc(d.description||'')}</p><p class="sub">${esc([d.creditor,d.debtor,d.due].filter(Boolean).join(' · '))}</p>
@@ -4753,6 +4765,8 @@ ACT['debt-open']=(_button,id)=>{
  ${d.document?`<a class="btn sm" target="_blank" rel="noopener noreferrer" href="${esc(d.document)}">Документ</a>`:''}
  ${d.kind==='installment'?installmentOverview(d,rows,terms):''}
  ${next?`<p>Наступний платіж ${esc(next.date)} · ${esc(money(obligations.paymentTotal(next),d.cur))}</p>`:''}
+ ${reserve&&next?`<p>Бракує в резерві для наступного платежу ${esc(money(Math.max(0,obligations.paymentTotal(next)-Number(reservePosition(reserve.book,reserve.bucket))),d.cur))}</p>
+ <button class="btn" data-act="reserve-move" data-id="${esc(reserve.book.id)}" data-v="${esc(reserve.bucket.id)}">Поповнити резерв платежу</button>`:''}
  <div class="daily-toolbar">${action('Підтвердити платіж','repay')}${d.kind==='debt'&&!d.opening?action('Отримання або видача позики','originate'):''}
  ${d.kind==='installment'&&d.deposit?action('Перший внесок','deposit'):''}
  <button class="btn" data-act="debt-edit" data-id="${esc(id)}">Редагувати</button>
@@ -4794,17 +4808,19 @@ FORMS['debt-charge']=async fd=>{
 };
 function debtPaymentModal(d,role,prior){
  const term=nextDebtTerm(d);
+ const paid=term?debtRows(d.id).filter(row=>row.termId===term.id&&row.id!==prior?.id&&obligations.posted(row,today())):[];
+ const left=key=>Math.max(0,(term?.[key]||0)-paid.reduce((sum,row)=>sum+(row[key]||0),0));
  const existing=S.finTx.filter(row=>!row.debtId&&!row.sharedId&&row.cur===d.cur&&
   ['income','expense','adjust'].includes(row.type)&&financeLedger.posted(row)&&!row.payId&&!row.reserveParts?.length);
  const choices=debtAccounts(d).filter(account=>account.type!=='credit');
  openModal(prior?'Підтверджена операція':'Підтвердити операцію',`<form class="fgrid" data-form="debt-payment">
  <input type="hidden" name="id" value="${esc(d.id)}"><input type="hidden" name="role" value="${esc(role)}">
  <input type="hidden" name="tx" value="${esc(prior?.id||uid())}"><input type="hidden" name="editing" value="${prior?'1':''}">
- ${filterField('Рахунок','accId',Object.fromEntries(choices.map(a=>[a.id,a.name])),prior?.accId||d.accId||choices[0]?.id)}
+ ${filterField('Рахунок','accId',Object.fromEntries(choices.map(a=>[a.id,a.name])),prior?.accId||d.reserveAccountId||d.accId||choices[0]?.id)}
  <label class="f"><span>Дата операції</span><input type="date" name="date" value="${esc(prior?.date||today())}" required></label>
- <label class="f"><span>${role==='deposit'?'Перший внесок':'Основна сума'}, ${esc(d.cur)}</span><input name="principal" inputmode="decimal" value="${esc(debtValue(prior?.principal??(role==='deposit'?d.deposit:role==='repay'?term?.principal:0),d.cur))}"></label>
- <label class="f"><span>Відсотки</span><input name="interest" inputmode="decimal" value="${esc(debtValue(prior?.interest??(role==='repay'?term?.interest:0),d.cur))}"></label>
- <label class="f"><span>Комісія</span><input name="fee" inputmode="decimal" value="${esc(debtValue(prior?.fee??(role==='repay'?term?.fee:0),d.cur))}"></label>
+ <label class="f"><span>${role==='deposit'?'Перший внесок':'Основна сума'}, ${esc(d.cur)}</span><input name="principal" inputmode="decimal" value="${esc(debtValue(prior?.principal??(role==='deposit'?d.deposit:role==='repay'?left('principal'):0),d.cur))}"></label>
+ <label class="f"><span>Відсотки</span><input name="interest" inputmode="decimal" value="${esc(debtValue(prior?.interest??(role==='repay'?left('interest'):0),d.cur))}"></label>
+ <label class="f"><span>Комісія</span><input name="fee" inputmode="decimal" value="${esc(debtValue(prior?.fee??(role==='repay'?left('fee'):0),d.cur))}"></label>
  ${role==='repay'?filterField('Платіж за графіком','termId',{'':'Поза графіком',...Object.fromEntries(debtTerms(d).filter(x=>!x.cancelled).map(x=>[x.id,x.date]))},prior?.termId??term?.id):''}
  ${!prior?filterField('Замість нової проводки','existing',{'':'Створити операцію',...Object.fromEntries(existing.map(row=>[row.id,row.date+' · '+money(row.amount,row.cur)]))},''):''}
  ${role==='repay'?debtReserveFields(d,prior):''}
@@ -4829,7 +4845,7 @@ FORMS['debt-payment']=async fd=>{
   toast('Сума перевищує залишок основного боргу','err');return;
  }
  const inbound=(d.direction==='owed')===(role==='originate')&&role!=='deposit';
- if(source&&(source.debtId||source.sharedId||source.amount!==amount||source.cur!==d.cur||source.reserveParts?.length||source.refundOf||
+ if(source&&(accOf(d.accId)?.type==='credit'||source.debtId||source.sharedId||source.amount!==amount||source.cur!==d.cur||source.reserveParts?.length||source.refundOf||
    source.payId||source.wishId||source.shopIds?.length||postedRefunds(source.id).length||source.type!==(inbound?'income':'expense'))){
   toast('Оберіть відповідну проведену операцію без інших зв’язків','err');return;
  }
@@ -4918,9 +4934,9 @@ function readLoan(fd,old,kind,cur,opening){
   if(!validDebtDate(first)||first<fd.get('start')||!Number.isInteger(count)||count<1||count>360||!amount)
    return error('Вкажіть дату, суму та кількість платежів');
   const changed=!old||['method','annualRate','rateType','frequency','first','count','scheduleFee','rateHistory'].some(key=>JSON.stringify(old[key])!==JSON.stringify(parameters[key]));
-  if(changed&&old&&debtRows(old.id).some(row=>row.debtRole==='repay'&&financeLedger.posted(row)))
-   return error('Для чинного кредиту перегляньте майбутній графік через дострокове погашення');
-  if(changed)terms=loanSchedule(parameters,amount,first,count);
+  const activePayments=old&&debtRows(old.id).some(row=>row.debtRole==='repay'&&financeLedger.posted(row));
+  if(changed&&activePayments)toast('Параметри збережено. Новий графік підтвердьте через дострокове погашення.');
+  if(changed&&!activePayments)terms=loanSchedule(parameters,amount,first,count);
  }
  return {...parameters,terms};
 }
@@ -5005,7 +5021,7 @@ function sharedScreen(){
 }
 function sharedModal(row={}){
  const choices=sharedPeople(),cur=row.cur||base(),source=S.finTx.find(tx=>tx.sharedId===row.id&&tx.sharedRole==='original');
- const transactions=S.finTx.filter(tx=>tx.type==='expense'&&financeLedger.posted(tx)&&!tx.sharedId&&!tx.debtId);
+ const transactions=S.finTx.filter(tx=>tx.type==='expense'&&financeLedger.posted(tx)&&Cloud.isPriv('finTx',tx)&&!tx.sharedId&&!tx.debtId);
  const payer=row.payer||signedMember()||choices[0]?.id;
  openModal(row.id?'Деталі розподілу':'Спільна витрата',`<form class="fgrid" data-form="shared-save">
  <input type="hidden" name="id" value="${esc(row.id||uid())}">
@@ -5018,7 +5034,7 @@ function sharedModal(row={}){
  ${filterField('Категорія','catId',{'':'Без категорії',...planningCategories()},row.catId)}
  ${filterField('Розподіл','method',shareMethods,row.id?'fixed':'equal')}
  ${source?`<p class="sub f-wide">Початкова операція пов’язана на вашому боці.</p>`:
- filterField('Існуюча проведена витрата','source',{'':'Витрата оплачена поза застосунком',...Object.fromEntries(transactions.map(tx=>[tx.id,tx.date+' · '+money(tx.amount,tx.cur)]))},'')}
+ filterField('Існуюча проведена витрата','source',{'':'Без прямого зв’язку із проводкою',...Object.fromEntries(transactions.map(tx=>[tx.id,tx.date+' · '+money(tx.amount,tx.cur)]))},'')}
  <fieldset class="f f-wide"><legend>Учасники та значення для вибраного розподілу</legend>
  ${choices.map(p=>`<div class="actions"><label class="cb"><input type="checkbox" name="people" value="${esc(p.id)}" ${row.shares?.some(share=>share.id===p.id)||!row.id?'checked':''}> ${esc(p.name)}</label>
  <input name="share:${esc(p.id)}" inputmode="decimal" aria-label="Частка ${esc(p.name)}" value="${esc(debtValue(row.shares?.find(share=>share.id===p.id)?.amount,cur))}"></div>`).join('')}
@@ -5038,7 +5054,7 @@ FORMS['shared-save']=fd=>{
   return {id,amount:debtAmount(field,cur),weight:field};
  }),method);
  if(!title||!shares?.some(person=>person.id===payer)||shares.some(person=>!sharedPeople().some(p=>p.id===person.id))||
-   scope==='family'&&Cloud.hh&&payer!==signedMember()||source&&(!financeLedger.posted(source)||source.type!=='expense'||source.sharedId&&source.sharedId!==id)){
+   scope==='family'&&Cloud.hh&&payer!==signedMember()||source&&(!financeLedger.posted(source)||!Cloud.isPriv('finTx',source)||source.type!=='expense'||source.sharedId&&source.sharedId!==id)){
   toast('Частки мають збігатися із сумою, а платник має бути учасником','err');return;
  }
  const row={id,title,cur,amount,date:source?.date||fd.get('date'),payer,scope,method,catId:fd.get('catId'),shares,settlements:[],status:'active'};
@@ -5057,7 +5073,8 @@ ACT['shared-open']=(_b,id)=>{
   ${left>0&&canWriteDebt()&&(!Cloud.hh||current===share.id)?`<button class="btn sm" data-act="shared-pay" data-id="${esc(id)}" data-v="${esc(share.id)}">Компенсувати</button>`:''}</li>`;
  }).join('')}</ul><h3>Компенсації</h3><ul class="list">${row.settlements.map(payment=>`<li class="row">${esc(payment.date+' · '+memberName(payment.person)+' · '+money(payment.amount,row.cur))}${payment.cancelled?' · Скасовано':''}
  ${!payment.cancelled&&(!Cloud.hh||current===payment.person)?`<button class="btn sm" data-act="shared-cancel" data-id="${esc(id)}" data-v="${esc(payment.id)}">Скасувати</button>`:''}
- ${!payment.cancelled&&current===row.payer&&!S.finTx.some(tx=>tx.settlementId===payment.id&&tx.type==='settlementIn'&&financeLedger.posted(tx))?`<button class="btn sm" data-act="shared-receive" data-id="${esc(id)}" data-v="${esc(payment.id)}">Записати надходження</button>`:''}</li>`).join('')||'<li>Компенсацій поки немає</li>'}</ul>
+ ${(!Cloud.hh||current===row.payer)&&S.finTx.some(tx=>tx.settlementId===payment.id&&tx.type==='settlementIn'&&financeLedger.posted(tx))?`<button class="btn sm" data-act="shared-cancel-receipt" data-id="${esc(id)}" data-v="${esc(payment.id)}">Скасувати надходження</button>`:''}
+ ${!payment.cancelled&&(!Cloud.hh||current===row.payer)&&!S.finTx.some(tx=>tx.settlementId===payment.id&&tx.type==='settlementIn'&&financeLedger.posted(tx))?`<button class="btn sm" data-act="shared-receive" data-id="${esc(id)}" data-v="${esc(payment.id)}">Записати надходження</button>`:''}</li>`).join('')||'<li>Компенсацій поки немає</li>'}</ul>
  ${!row.settlements.length&&(!Cloud.hh||current===row.payer)?`<button class="btn" data-act="shared-edit" data-id="${esc(id)}">Редагувати частки</button>`:''}`);
 };
 function compensationAccounts(row){
@@ -5080,7 +5097,7 @@ ACT['shared-pay']=(button,id)=>{
 };
 ACT['shared-receive']=(button,id)=>{
  const row=find(S.finShared,id),receipt=row?.settlements.find(item=>item.id===button.dataset.v&&!item.cancelled);
- if(row&&receipt&&canWriteDebt()&&signedMember()===row.payer)sharedPaymentModal(row,receipt.person,receipt);
+ if(row&&receipt&&canWriteDebt()&&(!Cloud.hh||signedMember()===row.payer))sharedPaymentModal(row,receipt.person,receipt);
 };
 FORMS['shared-payment']=fd=>{
  if(!canWriteDebt())return;
@@ -5100,6 +5117,11 @@ FORMS['shared-payment']=fd=>{
   S.finTx.push(record);
  });
 };
+ACT['shared-cancel-receipt']=async(button,id)=>{
+ const row=find(S.finShared,id),tx=S.finTx.find(t=>t.sharedId===id&&t.settlementId===button.dataset.v&&t.type==='settlementIn'&&financeLedger.posted(t));
+ if(row&&tx&&canWriteDebt()&&(!Cloud.hh||signedMember()===row.payer)&&await ask('Скасувати надходження компенсації?','Скасувати'))
+  saveDebtChange(()=>{tx.status='cancelled'});
+};
 ACT['shared-cancel']=async(button,id)=>{
  const row=find(S.finShared,id),payment=row?.settlements.find(item=>item.id===button.dataset.v&&!item.cancelled);
  const tx=S.finTx.find(t=>t.sharedId===id&&t.settlementId===payment?.id&&t.type==='settlementOut');
@@ -5108,11 +5130,14 @@ ACT['shared-cancel']=async(button,id)=>{
  saveDebtChange(()=>{payment.cancelled=true;tx.status='cancelled'});
 };
 
+function availableDebtReserves(debt){
+ return allBuckets().filter(({book,bucket})=>book.cur===debt.cur&&bucket.kind==='envelope'&&bucket.status==='active'&&
+  (debt.scope!=='family'||book.scope==='family'));
+}
 function debtReserveFields(debt,prior){
  if(debt.direction!=='owed')return '';
- const choices=allBuckets().filter(({book,bucket})=>book.cur===debt.cur&&bucket.kind==='envelope'&&
-  bucket.status==='active'&&(debt.scope!=='family'||book.scope==='family'));
- const selection=prior?.reserveParts?.[0];
+ const choices=availableDebtReserves(debt);
+ const selection=prior?.reserveParts?.[0]||(debt.reserveId?{id:debt.reserveId}:null);
  return `<label class="f"><span>Використати резерв для платежу</span><select name="reserve" aria-label="Використати резерв">
   <option value="">Без резерву</option>${choices.map(({book,bucket})=>`<option value="${esc(bucket.id)}" ${selection?.id===bucket.id?'selected':''}>${esc(bucket.title+' · '+accOf(book.id)?.name+' · '+reserveMoney(reservePosition(book,bucket),book.cur))}</option>`).join('')}</select></label>
   <label class="f"><span>Сума з резерву (порожньо — до суми платежу)</span><input inputmode="decimal" name="reserveAmount" value="${esc(debtValue(selection?.amount,debt.cur))}"></label>
@@ -5146,7 +5171,7 @@ function debtFinancialTotals(currency,publicOnly=false){
  const covered=new Map();
  for(const account of accounts){
   const balance=accBal(account);
-  add('net',account.type==='credit'&&balance>0?0:balance,account.cur);
+  add('net',balance,account.cur);
   if(account.type==='credit'&&balance<0){covered.set(account.id,-balance);add('owed',-balance,account.cur)}
  }
  for(const debt of debts){
@@ -5159,11 +5184,23 @@ function debtFinancialTotals(currency,publicOnly=false){
   const p=period(today());
   add('paid',debtRows(debt.id).filter(row=>row.debtRole==='repay'&&obligations.posted(row,today())&&row.date>=p.from).reduce((sum,row)=>sum+row.principal,0),debt.cur);
  }
+ if(!publicOnly){
+  const person=signedMember()||(!Cloud.hh?S.people[0]?.id:'');
+  for(const item of obligations.balances(sharedRows())){
+   if(item.from!==person&&item.to!==person)continue;
+   const owes=item.from===person;
+   add(owes?'owed':'receivable',item.amount,item.cur);
+   add('net',owes?-item.amount:item.amount,item.cur);
+  }
+ }
  const value=key=>valuation.has(key)?financeLedger.round(valuation.get(key)):0;
  return {owed:value('owed'),receivable:value('receivable'),net:value('net'),paid:value('paid'),debts};
 }
 function outstandingTerms(debts=S.finDebts){
- return debts.filter(d=>d.status!=='archive').flatMap(debt=>debtTerms(debt).map(term=>({debt,term,status:obligations.status(term,debtRows(debt.id),today())})))
+ return debts.filter(d=>{
+  const state=debtState(d);
+  return d.status!=='archive'&&(state.remaining||state.unpaidInterest||state.unpaidFees);
+ }).flatMap(debt=>debtTerms(debt).map(term=>({debt,term,status:obligations.status(term,debtRows(debt.id),today())})))
   .filter(row=>!['paid','cancelled'].includes(row.status)).sort((a,b)=>a.term.date.localeCompare(b.term.date));
 }
 function obligationDashboard(currency,publicOnly=false){
@@ -5188,14 +5225,14 @@ V.fin=()=>{
  }
  const malformed=S.finTx.some(tx=>!Number.isSafeInteger(tx.amount));
  const incomplete=Cloud.hh&&!Cloud.ledger;
- if(isFin()&&U.ft==='shared-expenses'){finEnsure();return sharedScreen()}
- if(isFin()&&['debts','loans','installments'].includes(U.ft)){finEnsure();return debtScreen(U.ft)}
+ if(U.ft==='shared-expenses'){finEnsure();return sharedScreen()}
+ if(['debts','loans','installments'].includes(U.ft)){finEnsure();return debtScreen(U.ft)}
  if(isFin()&&U.ft==='funds'){finEnsure();return reserveScreen('fund')}
  if(isFin()&&U.ft==='envelopes'){finEnsure();return reserveScreen('envelope')}
  if(isFin()&&U.ft==='budget'){finEnsure();return budgetScreen()}
  if(isFin()&&U.ft==='legacy-budget'){finEnsure();return fBudget()}
  const notice=incomplete?'<p class="alert w" role="status">Родинні залишки потребують підтвердженої синхронізації. Операції інших учасників можуть бути відсутні.</p>':'';
- return (malformed?'<p class="alert w">Перевірте історичні суми: деякі записи потребують звірки.</p>':'')+notice+(isFin()&&(!U.ft||U.ft==='overview')?(finEnsure(),financeOverview32()):previousFinanceScreen());
+ return (!isFin()?'<div class="daily-toolbar"><button class="btn" data-act="ftab" data-v="debts">Борги без руху коштів</button></div>':'')+(malformed?'<p class="alert w">Перевірте історичні суми: деякі записи потребують звірки.</p>':'')+notice+(isFin()&&(!U.ft||U.ft==='overview')?(finEnsure(),financeOverview32()):previousFinanceScreen());
 };
 const adapters = Object.fromEntries(SECT.map(([id])=>[id, {
  render:V[id],search:searchSources[id]?()=>recordsFor(id):null

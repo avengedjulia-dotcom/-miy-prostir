@@ -51,6 +51,8 @@ try {
  await load('supabase-stage32-operations.sql');
  await load('supabase-stage33-reserves.sql');
  await load('supabase-stage33-reserves.sql');
+ await load('supabase-stage34-obligations.sql');
+ await load('supabase-stage34-obligations.sql');
  await as(0);
  assert.equal((await read()).rows.find(row=>row.id===transfer.id).data.amountTo,25000);
  assert.deepEqual((await read()).movements,[]);
@@ -136,5 +138,45 @@ try {
  assert.equal(total(await read()),54900);
  await as(2);
  assert.equal(await read(),null);
- console.log('PostgreSQL projection: migration/replay, A and B visibility, third-party denial, private-account reference rejection, edit, atomic conflict, cancellation, deletion, protected refunds, splits, fees, reserve funding, idempotency, concurrency revisions and RLS');
+ await as(0);
+ const selfA=item('people','member-a',{name:'A',uid:users[0]});
+ const accountA=item('finAccounts','cash-a',{name:'private bank A',cur:'UAH',init:500000,shared:false},{private:true});
+ const privateDebt=item('finDebts','borrow',{kind:'debt',direction:'owed',scope:'personal',status:'active',opening:0,cur:'UAH',start:date,accId:'cash-a',charges:[]},{private:true});
+ const draw=item('finTx','borrow-cash',{type:'debtIn',date,accId:'cash-a',cur:'UAH',amount:300000,principal:300000,interest:0,fee:0,debtId:'borrow',debtRole:'originate'},{private:true});
+ await write(selfA,accountA,privateDebt,draw);
+ const debtBook=item('finReserves','cash-a',{accId:'cash-a',scope:'personal',cur:'UAH',
+  buckets:{credit:bucket('credit','envelope')},events:[{id:'reserve-loan',date,legs:[{id:'credit',delta:300000}]}]},{private:true});
+ await write(debtBook);
+ const outgoing=item('finTx','debt-repay',{type:'debtOut',date,accId:'cash-a',cur:'UAH',amount:102000,principal:100000,interest:2000,fee:0,debtId:'borrow',debtRole:'repay',reserveParts:[{id:'credit',amount:100000}]},{private:true});
+ await write(outgoing);
+ await assert.rejects(write({...outgoing,id:'finTx:overpay',data:{...outgoing.data,id:'overpay',principal:200001,amount:202001}}),{code:'40001'});
+ const cancelledDebt={...outgoing,expected:1,data:{...outgoing.data,status:'cancelled'}};
+ const change=await write(cancelledDebt);
+ assert.deepEqual((await write(cancelledDebt)).rows,change.rows);
+ assert.equal(client.balance(accountA.data,(await read()).rows.filter(row=>row.kind==='finTx'&&!row.deleted).map(row=>row.data),[]),800000);
+ await as(1);
+ const selfB=item('people','member-b',{name:'B',uid:users[1]});
+ const accountB=item('finAccounts','cash-b',{name:'private bank B',cur:'UAH',init:200000,shared:false},{private:true});
+ await write(selfB,accountB);
+ assert.equal((await db.query("select id from public.items where id=$1",[privateDebt.id])).rows.length,0);
+ assert.ok(!(await read()).rows.some(row=>[accountA.id,privateDebt.id,draw.id].includes(row.id)));
+ await as(0);
+ const shared=item('finShared','trip',{title:'Shared dinner',cur:'UAH',scope:'family',status:'active',amount:90000,date,payer:'member-a',
+  method:'equal',shares:[{id:'member-a',amount:45000},{id:'member-b',amount:45000}],settlements:[]});
+ const purchase=item('finTx','dinner',{type:'expense',date,accId:'cash-a',cur:'UAH',amount:90000,note:'private receipt',sharedId:'trip',sharedRole:'original'},{private:true});
+ await write(shared,purchase);
+ await as(1);
+ assert.ok((await read()).rows.some(row=>row.id===shared.id));
+ assert.ok(!JSON.stringify(await read()).includes('private receipt'));
+ const event={id:'first-compensation',date,person:'member-b',amount:10000,cancelled:false};
+ const paidShare={...shared,expected:1,data:{...shared.data,settlements:[event]}};
+ const paidCash=item('finTx','settlement-cash',{type:'settlementOut',date,accId:'cash-b',cur:'UAH',amount:10000,sharedId:'trip',settlementId:event.id},{private:true});
+ await assert.rejects(write(paidShare),{code:'40001'});
+ const settled=await write(paidShare,paidCash);
+ assert.deepEqual((await write(paidShare,paidCash)).rows,settled.rows);
+ await as(0);
+ assert.ok(!(await read()).rows.some(row=>row.id===paidCash.id));
+ await as(2);
+ assert.equal(await read(),null);
+ console.log('PostgreSQL projection: migration/replay, A and B visibility, third-party denial, private-account reference rejection, edit, atomic conflict, cancellation, deletion, protected refunds, splits, fees, reserve funding, idempotency, concurrency revisions, classified obligations, private settlements and RLS');
 } finally { await db.close() }
