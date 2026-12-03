@@ -818,7 +818,7 @@ const noteFields=(n={})=>`
 <label class="f f-wide"><span>Заголовок</span><input name="title" maxlength="120" value="${esc(n.title||'')}" placeholder="Необов’язково"></label>
 <label class="f f-wide"><span>Текст</span><textarea name="text" rows="${n.id?10:5}" placeholder="Запишіть думку">${esc(n.text||'')}</textarea></label>
 <div class="f-wide actions" style="justify-content:space-between;align-items:center"><span class="hint">Рядок, що починається з [ ], стає пунктом чекліста.</span><button type="button" class="btn sm" data-act="nchk">${I.check}Пункт чекліста</button></div>
-<input type="hidden" name="_pv" value="1"><label class="cb f-wide"><input type="checkbox" name="private"${n.private?' checked':''}> Особиста — бачу лише я</label><fieldset class="f f-wide"><legend>Колір</legend><div class="swatches">${NCOL.map(c=>`<label class="sw" title="${c?'Колір':'Без кольору'}"><input type="radio" name="color" value="${c}"${(n.color||'')===c?' checked':''} aria-label="${c?'Колір '+c:'Без кольору'}"><span style="--c:${c||'#4A2F9B'}"></span></label>`).join('')}</div></fieldset>`;
+<input type="hidden" name="_pv" value="1"><label class="cb f-wide"><input type="checkbox" name="private"${n.private?' checked':''}> Особиста — бачу лише я</label><fieldset class="f f-wide"><legend>Колір</legend><div class="swatches">${NCOL.map(c=>`<label class="sw" title="${c?'Колір':'Без кольору'}"><input type="radio" name="color" value="${c}"${(n.color||'')===c?' checked':''} aria-label="${c?'Колір '+c:'Без кольору'}"><span style="--c:${c||'#4A2F9B'}"></span></label>`).join('')}</div></fieldset>${noteDetailsFields(n)}`;
 const eventFields=(e={},date)=>`
 <label class="f f-wide"><span>Назва</span><input name="title" required maxlength="140" value="${esc(e.title||'')}" placeholder="Напр. день народження мами"></label>
 <label class="f"><span>Тип</span><select name="type">${opts(eventTypes,e.type||'remind')}</select></label>
@@ -968,8 +968,16 @@ async function addRecipe(fd,ex){const title=String(fd.get('title')||'').trim();i
  let photo=ex?safeImg(ex.photo):'';if(fd.get('nophoto')==='on')photo='';const f=fd.get('photo');if(f&&f.size){try{photo=await resizeImg(f)}catch(e){toast('Не вдалося обробити фото','err')}}
  const r={title,serves:Math.max(1,Math.min(50,parseInt(fd.get('serves'))||2)),tags:[...new Set(String(fd.get('tags')||'').split(',').map(x=>x.trim()).filter(Boolean))].slice(0,8),ingredients:parseIngs(fd.get('ings')),steps:String(fd.get('steps')||'').split('\n').map(s=>s.trim()).filter(Boolean),photo};
  if(ex){Object.assign(ex,r);delete U.serv[ex.id];toast('Рецепт оновлено')}else{S.recipes.push({id:uid(),...r,created:Date.now()});toast('Рецепт збережено')}return 1}
-function addNote(fd,ex){const title=String(fd.get('title')||'').trim(),text=String(fd.get('text')||'').replace(/\s+$/,''),color=NCOL.includes(fd.get('color'))?fd.get('color'):'';if(!title&&!text.trim()){toast('Нотатка порожня','err');return}
- const priv=fd.has('_pv')?fd.get('private')==='on':!!ex?.private;if(ex){Object.assign(ex,{title,text,color,private:priv,updated:Date.now()});toast('Нотатку збережено')}else{S.notes.push({id:uid(),title,text,color,private:priv,pinned:false,created:Date.now()});toast('Нотатку додано')}return 1}
+function addNote(fd,ex){const title=String(fd.get('title')||'').trim(),text=String(fd.get('text')||'').replace(/\s+$/,''),color=NCOL.includes(fd.get('color'))?fd.get('color'):'';if(!title&&!text.trim()&&!fd.get('noteUrl')){toast('Нотатка порожня','err');return}
+ const raw=fd.get('noteUrl')||'';
+ if(raw&&!safeUrl(raw)){toast('Вкажіть коректне посилання','err');return}
+ const fields=fd.has('noteKind')?{
+  kind:noteKinds[fd.get('noteKind')]?fd.get('noteKind'):'text',
+  folder:String(fd.get('folder')||'').trim(),icon:categoryIcons[fd.get('noteIcon')]?fd.get('noteIcon'):'star',
+  url:safeUrl(raw),favourite:fd.has('favourite'),
+  tags:[...new Set(String(fd.get('tags')||'').split(',').map(tag=>tag.trim()).filter(Boolean))].slice(0,12)
+ }:{};
+ const priv=fd.has('_pv')?fd.get('private')==='on':!!ex?.private;if(ex){Object.assign(ex,{...fields,title,text,color,private:priv,updated:Date.now()});toast('Нотатку збережено')}else{S.notes.push({id:uid(),...fields,title,text,color,private:priv,pinned:false,created:Date.now()});toast('Нотатку додано')}return 1}
 function readEvent(fd){const title=String(fd.get('title')||'').trim(),date=fd.get('date');if(!title||!date){toast('Вкажіть назву й дату','err');return null}
  const details=eventDetails(fd,date);if(!details)return null;
  return{...details,title,type:eventTypes[fd.get('type')]?fd.get('type'):'remind',date,time:details.allDay?'':fd.get('time')||'',note:String(fd.get('note')||'').trim(),yearly:fd.get('yearly')==='on',private:fd.get('private')==='on',listId:find(S.wishLists,fd.get('listId'))?fd.get('listId'):''}}
@@ -1314,13 +1322,6 @@ ${w.note?`<p class="note">${esc(w.note)}</p>`:''}
 ${items.length?`<div class="masonry">${items.map(card).join('')}</div>`:`<section class="card">${cnt?empty('Нічого не знайдено','Змініть категорію чи статус.'):empty('Колекція порожня','Додайте першу ідею — з фото, ціною й посиланням.')}<div class="actions" style="justify-content:center"><button class="btn pri" data-act="qa" data-v="gift">${I.plus}Нова ідея</button></div></section>`}`};
 
 /* ========== notes ========== */
-V.notes=()=>{const n=S.notes.slice().sort((a,b)=>(!!b.pinned-!!a.pinned)||(b.updated||b.created||0)-(a.updated||a.created||0));
- const body=x=>{const lines=String(x.text||'').split('\n'),show=lines.slice(0,12);return show.map((l,i)=>{const m=l.match(CLRE);if(m){const d=m[1]!==' ';return`<button class="cl${d?' is-done':''}" data-act="ncheck" data-id="${esc(x.id)}" data-i="${i}" aria-pressed="${d}"><span class="chk s${d?' on':''}"><i>${I.tick}</i></span><span class="rt">${esc(m[2])}</span></button>`}return`<p class="nl">${esc(l)}</p>`}).join('')+(lines.length>12?`<p class="sub">… ще ${lines.length-12} ${pl(lines.length-12,['рядок','рядки','рядків'])}</p>`:'')};
- return pageHead('Думки й списки','Нотатки','',`<button class="btn pri" data-act="qa" data-v="note">${I.plus}Нова нотатка</button>`)+
-`<form data-form="note" class="card" style="margin-bottom:var(--gap);padding:14px"><div class="fgrid"><label class="f f-wide"><span class="sr-only">Заголовок</span><input name="title" maxlength="120" placeholder="Заголовок (необов’язково)"></label><label class="f f-wide"><span class="sr-only">Текст</span><textarea name="text" rows="2" placeholder="Запишіть думку. Рядок з [ ] стане пунктом чекліста"></textarea></label></div><div class="actions" style="margin-top:10px"><button type="button" class="btn sm ghost" data-act="nchk">${I.check}Пункт чекліста</button><button class="btn pri sm">${I.plus}Зберегти</button></div></form>
-${n.length?`<div class="masonry">${n.map(x=>{const c=NCOL.includes(x.color)&&x.color?x.color:'';return`<article class="nc${c?' colored':''}"${c?` style="--nc:${c}"`:''}><div class="nh"><button class="linkbtn" data-act="nopen" data-id="${esc(x.id)}"><h3>${esc(x.title||'Без назви')}</h3></button>${x.pinned?`<span class="tag">${I.pin}Закріплено</span>`:''}${x.private?`<span class="tag">${I.lock}Особиста</span>`:''}</div>${x.text?`<div class="nbody">${body(x)}</div>`:''}<div class="nc-f"><span>${x.created?esc(fmtD(ymd(new Date(x.updated||x.created)))):''}</span><span style="display:flex"><button class="ib" data-act="npin" data-id="${esc(x.id)}" aria-pressed="${!!x.pinned}" aria-label="${x.pinned?'Відкріпити':'Закріпити'}">${x.pinned?I.pinoff:I.pin}</button><button class="ib" data-act="nopen" data-id="${esc(x.id)}" aria-label="Відкрити й редагувати">${I.edit}</button><button class="ib del" data-act="ndel" data-id="${esc(x.id)}" aria-label="Видалити нотатку">${I.trash}</button></span></div></article>`}).join('')}</div>`:`<section class="card">${empty('Нотаток ще немає','Запишіть першу думку у формі вище.')}</section>`}`};
-
-/* ========== share ========== */
 function renderShare(){document.body.classList.add('sharing');const sh=U.share,m=$('#app');$('#footNote').textContent='Це знімок лише для перегляду. Зміни в ньому не зберігаються.';
  const back=`<a class="btn" href="#today">${I.home}Відкрити мій простір</a>`;
  const when=t=>t?esc(new Date(t).toLocaleString('uk-UA',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})):'';
@@ -1988,7 +1989,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},conflict
  switchStore(key){
   key=key||(this.user?KEY+':account:'+CFG.url+':'+this.user.id:null);
   if(key===this.profile)return;
-  U.snapshot=null;U.stageResults=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
+  U.snapshot=null;U.stageResults=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
   $('#q').value='';$('#sres').hidden=true;$('#sres').replaceChildren();
   this.profile=key;
   const stored=key?lsGet(key,null):null;
@@ -2572,7 +2573,7 @@ const taskColors=['#A47AF5','#7DD6F5','#70D4AB','#FFE36B','#FF9854','#F5ACD7'];
 const categoryIcons={home:'Дім',star:'Зірка',flag:'Прапорець',heart:'Серце',calendar:'Календар',grid:'Сітка'};
 function workPrefs(){
  const prefs=S.prefs.productivity??=( {version:1,categories:[],projects:[],views:[],templates:[],sessions:[]} );
- for(const key of ['categories','projects','views','templates','sessions','habits','goals'])if(!Array.isArray(prefs[key]))prefs[key]=[];
+ for(const key of ['categories','projects','views','templates','sessions','habits','goals','noteLinks'])if(!Array.isArray(prefs[key]))prefs[key]=[];
  return prefs;
 }
 function taskCategories(task,all=false){
@@ -3370,6 +3371,210 @@ V.goals=()=>{
   ${goal.status==='archive'?`<button class="btn sm" data-act="goal-daily-delete" data-id="${esc(goal.id)}">Видалити назавжди</button>`:''}</div></div></article>`;
  }).join('')||empty('Тут поки немає цілей','Запишіть перший крок або ідею, яку хочете здійснити.')}</div>`;
 };
+
+const noteKinds={text:'Текст',checklist:'Чекліст',link:'Посилання',photo:'Фотозапис',board:'Дошка',collection:'Колекція'};
+const blockKinds={text:'Текст',link:'Посилання',photo:'Фото',color:'Колір',checklist:'Чекліст'};
+const noteLinkActions={tasks:'tedit',events:'eedit',shop:'sedit',wish:'gedit'};
+function noteDetailsFields(note){
+ return `<details class="daily-inspector f-wide"><summary>Тип, папка й теги</summary><div class="fgrid">
+ ${filterField('Тип','noteKind',noteKinds,note.kind||'text')}
+ ${filterField('Піктограма','noteIcon',categoryIcons,note.icon||'star')}
+ <label class="f"><span>Папка або колекція</span><input name="folder" maxlength="60" value="${esc(note.folder||'')}"></label>
+ <label class="f"><span>Теги через кому</span><input name="tags" maxlength="180" value="${esc((note.tags||[]).join(', '))}"></label>
+ <label class="f f-wide"><span>Посилання</span><input name="noteUrl" type="url" value="${esc(note.url||'')}"></label>
+ <label class="cb"><input type="checkbox" name="favourite" ${note.favourite?'checked':''}>В обраному</label>
+ </div></details>`;
+}
+const noteDraftKey=id=>KEY+':note-draft:'+encodeURIComponent(profileIdentity())+':'+(id||'new');
+function readNoteDraft(id){return lsGet(noteDraftKey(id),null)}
+function noteEditor(note={}){
+ const saved=readNoteDraft(note.id);
+ const view={...note,...saved};
+ const links=(workPrefs().noteLinks.find(row=>row.noteId===note.id)?.links||[]).filter(link=>find(S[link.kind]||[],link.id));
+ openModal(note.id?(note.title||'Нотатка'):'Нова нотатка',`<form data-form="${note.id?'note-edit':'note'}" class="fgrid" data-note-editor>
+ <input name="id" type="hidden" value="${esc(note.id||'')}">
+ ${saved?'<p class="sub f-wide">Відновлено локальну чернетку.</p>':''}
+ ${noteFields(view)}
+ <p class="sub f-wide" data-note-draft-status aria-live="polite">Чернетка зберігається на пристрої під час введення.</p>
+ <div class="actions f-wide"><button class="btn sm" type="button" data-act="note-preview">Перегляд</button>
+ ${saved?`<button class="btn sm" type="button" data-act="note-draft-clear" data-id="${esc(note.id||'')}">Відкинути чернетку</button>`:''}</div>
+ ${note.id?`<div class="actions f-wide"><button class="btn sm" type="button" data-act="npin" data-id="${esc(note.id)}">${note.pinned?'Відкріпити':'Закріпити'}</button>
+ <button class="btn sm" type="button" data-act="note-board" data-id="${esc(note.id)}">Відкрити дошку</button>
+ <button class="btn sm" type="button" data-act="note-link" data-id="${esc(note.id)}">Створити пов’язаний запис</button>
+ <button class="btn sm" type="button" data-act="note-archive" data-id="${esc(note.id)}">До архіву</button>
+ <button class="btn sm" type="button" data-act="ndel" data-id="${esc(note.id)}">До кошика</button></div>
+ <div class="actions f-wide">${links.map(link=>`<button class="btn sm" type="button" data-act="${noteLinkActions[link.kind]}" data-id="${esc(link.id)}">${esc(find(S[link.kind],link.id)?.title||find(S[link.kind],link.id)?.name||'Запис')}</button>`).join('')}
+ ${goals().filter(goal=>goal.noteIds?.includes(note.id)).map(goal=>`<button class="btn sm" type="button" data-act="goal-daily-edit" data-id="${esc(goal.id)}">${esc(goal.title)}</button>`).join('')}</div>`:''}
+ ${saveBtns()}</form><div class="card stage-record note-rich" id="note-preview" hidden></div>`);
+}
+ACT.nopen=(_button,id)=>{const note=find(S.notes,id);if(note)noteEditor(note)};
+ACT['note-new']=()=>noteEditor();
+ACT['note-draft-clear']=(_button,id)=>{
+ try{localStorage.removeItem(noteDraftKey(id));noteEditor(find(S.notes,id)||{})}catch(_){toast('Не вдалося прибрати чернетку','err')}
+};
+ACT['note-preview']=()=>{
+ const output=$('#note-preview'),field=$('#mb textarea[name=text]');if(!output||!field)return;
+ output.innerHTML=Daily.noteMarkup(field.value)||'<p>Немає тексту.</p>';output.hidden=!output.hidden;
+};
+function stashNoteDraft(form){
+ if(!form?.matches('[data-note-editor]'))return;
+ const fd=new FormData(form),id=fd.get('id'),draft={};
+ for(const field of ['title','text','color','folder'])draft[field]=String(fd.get(field)||'');
+ draft.kind=fd.get('noteKind');draft.icon=fd.get('noteIcon');draft.url=fd.get('noteUrl');draft.tags=String(fd.get('tags')||'').split(',').map(tag=>tag.trim()).filter(Boolean);
+ draft.private=fd.has('private');draft.favourite=fd.has('favourite');
+ try{localStorage.setItem(noteDraftKey(id),JSON.stringify(draft));form.querySelector('[data-note-draft-status]').textContent='Чернетку збережено'}
+ catch(_){form.querySelector('[data-note-draft-status]').textContent='Не вдалося зберегти чернетку. Скопіюйте текст, перш ніж закрити.'}
+}
+document.addEventListener('input',event=>stashNoteDraft(event.target.form));
+document.addEventListener('change',event=>stashNoteDraft(event.target.form));
+const oldNoteCheck=ACT.nchk;ACT.nchk=button=>{oldNoteCheck(button);stashNoteDraft(button.closest('form'))};
+ACT['note-archive']=(_button,id)=>{
+ const note=find(S.notes,id);if(!note)return;
+ S.archiveItems.push({id:uid(),kind:'notes',item:note,at:Date.now()});
+ S.notes=S.notes.filter(row=>row!==note);save();closeModal();render();
+};
+function noteViewRows(mode){
+ if(mode==='archive'||mode==='trash')return S[mode==='archive'?'archiveItems':'trashItems'].filter(entry=>entry.kind==='notes');
+ const filter=U.noteFilter||{};
+ return S.notes.filter(note=>(mode!=='favorite'||note.favourite)&&(!filter.folder||filter.folder===note.folder)&&norm([note.title,note.text,note.folder,(note.tags||[]).join(' ')].join(' ')).includes(norm(filter.query||'')))
+ .sort((a,b)=>(!!b.pinned-!!a.pinned)||(filter.sort==='title'?(a.title||'').localeCompare(b.title||'','uk'):(b.updated||b.created||0)-(a.updated||a.created||0)));
+}
+ACT['note-mode']=button=>{U.noteMode=button.dataset.v;render()};
+FORMS['note-filter']=fd=>{U.noteFilter={query:fd.get('query'),folder:fd.get('folder'),sort:fd.get('sort')};render()};
+V.notes=()=>{
+ const mode=U.noteMode||'all',filter=U.noteFilter||{},rows=noteViewRows(mode);
+ const folders=[...new Set(S.notes.map(note=>note.folder).filter(Boolean))];
+ const archive=mode==='archive'||mode==='trash';
+ return pageHead('Ідеї та колекції','Нотатки та ідеї','',`<button class="btn pri" data-act="note-new">${I.plus}Нова нотатка</button>`)+
+ `<div class="daily-toolbar">${Object.entries({all:'Усі',favorite:'Обране',archive:'Архів',trash:'Кошик'}).map(([id,label])=>`<button class="btn" data-act="note-mode" data-v="${id}" aria-pressed="${mode===id}">${label}</button>`).join('')}</div>
+ ${archive?'':`<form data-form="note-filter" class="card daily-workspace daily-controls"><label class="f"><span>Пошук</span><input name="query" value="${esc(filter.query||'')}"></label>
+ ${filterField('Папка','folder',Object.fromEntries([['','Усі'],...folders.map(folder=>[folder,folder])]),filter.folder)}
+ ${filterField('Порядок','sort',{updated:'Останні зміни',title:'Назва'},filter.sort||'updated')}<button class="btn pri">Застосувати</button></form>`}
+ <div class="stage-grid">${rows.map(record=>{
+  const note=archive?record.item:record,color=NCOL.includes(note.color)&&note.color?note.color:'#DED0FC';
+  return `<article class="card stage-record daily-note" style="--note:${color}"><div class="daily-meta"><span class="tag">${esc(note.folder||noteKinds[note.kind]||noteKinds.text)}</span>${note.pinned?'<span class="tag">Закріплено</span>':''}${note.private?'<span class="tag">Особиста</span>':''}</div>
+  <h2>${esc(note.title||'Без назви')}</h2><div class="note-rich">${Daily.noteMarkup(String(note.text||'').slice(0,650))}</div>
+  ${safeUrl(note.url)?`<a href="${esc(safeUrl(note.url))}" target="_blank" rel="noopener noreferrer">Відкрити посилання</a>`:''}
+  <p class="sub">${esc((note.tags||[]).join(' · '))}</p><div class="actions">
+  ${archive?`<button class="btn sm" data-act="restoreStored" data-v="${mode==='trash'?'trashItems':'archiveItems'}" data-id="${esc(record.id)}">Відновити</button>${mode==='trash'?`<button class="btn sm" data-act="purgeStored" data-v="trashItems" data-id="${esc(record.id)}">Видалити назавжди</button>`:''}`:
+  `<button class="btn sm" data-act="nopen" data-id="${esc(note.id)}">Відкрити</button><button class="btn sm" data-act="note-board" data-id="${esc(note.id)}">Дошка</button>`}</div></article>`;
+ }).join('')||empty('Нотаток не знайдено','Запишіть ідею або змініть фільтри.')}</div>`;
+};
+function noteBoard(note){
+ const groups=new Map();
+ for(const block of note.blocks||[]){const group=block.group||'Без групи';if(!groups.has(group))groups.set(group,[]);groups.get(group).push(block)}
+ openModal('Дошка · '+(note.title||'Нотатка'),`<div class="daily-toolbar"><button class="btn pri" data-act="note-block" data-id="${esc(note.id)}">Додати картку</button><button class="btn" data-act="nopen" data-id="${esc(note.id)}">До нотатки</button></div>
+ ${[...groups].map(([group,blocks])=>`<h3>${esc(group)}</h3><div class="stage-grid">${blocks.map(block=>`<article class="card stage-record">
+ <span class="tag">${blockKinds[block.kind]}</span>${safeImg(block.image)?`<img class="note-board-image" src="${esc(block.image)}" alt="">`:''}
+ ${/^#[0-9a-f]{6}$/i.test(block.color||'')?`<span class="note-swatch" style="background:${block.color}">${block.color}</span>`:''}
+ <h4>${esc(block.title||'')}</h4>
+ ${block.kind==='checklist'?`<div>${(block.checks||[]).map((item,index)=>`<button class="btn sm" data-act="note-block-tick" data-id="${esc(note.id)}" data-block="${esc(block.id)}" data-i="${index}" aria-pressed="${item.d}">${item.d?'✓ ':''}${esc(item.t)}</button>`).join('')}</div>`:`<div class="note-rich">${Daily.noteMarkup(block.text)}</div>`}
+ ${safeUrl(block.url)?`<a href="${esc(safeUrl(block.url))}" target="_blank" rel="noopener noreferrer">Відкрити посилання</a>`:''}
+ <div class="actions">${[-1,1].map(direction=>`<button class="btn sm" data-act="note-block-move" data-id="${esc(note.id)}" data-block="${esc(block.id)}" data-d="${direction}">${direction<0?'Вище':'Нижче'}</button>`).join('')}
+ <button class="btn sm" data-act="note-block" data-id="${esc(note.id)}" data-block="${esc(block.id)}">Редагувати</button>
+ <button class="btn sm" data-act="note-block-delete" data-id="${esc(note.id)}" data-block="${esc(block.id)}">Видалити</button></div></article>`).join('')}</div>`).join('')||'<p>Додайте текст, посилання, фото, колір або чекліст.</p>'}`);
+}
+ACT['note-board']=(_button,id)=>{const note=find(S.notes,id);if(note)noteBoard(note)};
+ACT['note-block']=(button,id)=>{
+ const note=find(S.notes,id);if(!note)return;
+ const block=find(note.blocks||[],button.dataset.block)||{};
+ openModal('Картка дошки',`<form data-form="note-block" class="fgrid"><input name="id" type="hidden" value="${esc(note.id)}"><input name="block" type="hidden" value="${esc(block.id||'')}">
+ ${filterField('Тип','kind',blockKinds,block.kind||'text')}
+ <label class="f"><span>Група</span><input name="group" value="${esc(block.group||'')}" maxlength="60"></label>
+ <label class="f f-wide"><span>Заголовок</span><input name="title" value="${esc(block.title||'')}" maxlength="100"></label>
+ <label class="f f-wide"><span>Текст або пункти чекліста</span><textarea name="text" maxlength="2500">${esc(block.kind==='checklist'?(block.checks||[]).map(item=>item.t).join('\n'):block.text||'')}</textarea></label>
+ <label class="f f-wide"><span>Посилання</span><input name="url" type="url" value="${esc(block.url||'')}"></label>
+ <label class="f"><span>Колір</span><input name="color" type="color" value="${/^#[0-9a-f]{6}$/i.test(block.color||'')?block.color:'#DED0FC'}"></label>
+ <label class="f f-wide"><span>Фото (до 5 МіБ)</span><input name="photo" type="file" accept="image/jpeg,image/png,image/webp"></label>${saveBtns()}</form>`);
+};
+FORMS['note-block']=async (fd,form)=>{
+ if(form.dataset.busy)return;
+ const profile=profileIdentity(),record=Cloud.profile,id=fd.get('id'),note=find(S.notes,id),kind=fd.get('kind');
+ if(!note||!blockKinds[kind])return;
+ const rows=note.blocks||[],old=find(rows,fd.get('block'));
+ if(!old&&rows.length>=60){toast('На дошці може бути до 60 карток','err');return}
+ const file=fd.get('photo');
+ if(file?.size>5*1024*1024){toast('Фото має бути до 5 МіБ','err');return}
+ const url=safeUrl(fd.get('url')||'');
+ if(kind==='link'&&!url){toast('Додайте дійсне посилання','err');return}
+ let image=kind==='photo'?old?.image||'':'';
+ form.dataset.busy='1';
+ try{if(kind==='photo'&&file?.size)image=await resizeImg(file)}
+ catch(_){toast('Не вдалося прочитати фото','err');return}
+ finally{delete form.dataset.busy}
+ if(profile!==profileIdentity()||record!==Cloud.profile||!form.isConnected||find(S.notes,id)!==note)return;
+ if(kind==='photo'&&(!image||image.length>360000)){toast('Оберіть менше фото','err');return}
+ const text=String(fd.get('text')||'').trim();
+ const entry={id:old?.id||uid(),kind,title:String(fd.get('title')||'').trim(),group:String(fd.get('group')||'').trim(),text,url,image,
+  color:kind==='color'?fd.get('color'):'',checks:kind==='checklist'?parseSubtasks(text,old?.checks||[]):[]};
+ note.blocks=old?rows.map(row=>row===old?entry:row):[...rows,entry];
+ if(!save()){note.blocks=rows;return}
+ noteBoard(note);render();
+};
+ACT['note-block-tick']=(button,id)=>{
+ const note=find(S.notes,id),block=note&&find(note.blocks,button.dataset.block),item=block?.checks?.[Number(button.dataset.i)];
+ if(item){item.d=!item.d;save();noteBoard(note)}
+};
+ACT['note-block-move']=(button,id)=>{
+ const note=find(S.notes,id);if(!note)return;
+ const index=note.blocks.findIndex(row=>row.id===button.dataset.block),block=note.blocks[index],direction=Number(button.dataset.d);
+ if(!block)return;
+ let to=index+direction;
+ while(to>=0&&to<note.blocks.length&&note.blocks[to].group!==block.group)to+=direction;
+ if(to<0||to>=note.blocks.length)return;
+ [note.blocks[index],note.blocks[to]]=[note.blocks[to],note.blocks[index]];save();noteBoard(note);
+};
+ACT['note-block-delete']=async (button,id)=>{
+ const note=find(S.notes,id),profile=profileIdentity(),blockId=button.dataset.block;
+ if(!note||!await ask('Видалити картку?','Видалити')||profile!==profileIdentity())return;
+ note.blocks=note.blocks.filter(row=>row.id!==blockId);save();noteBoard(note);
+};
+ACT['note-link']=(_button,id)=>{
+ const note=find(S.notes,id);if(!note)return;
+ openModal('Створити з нотатки',`<div class="daily-toolbar">${Object.entries({...noteLinkActions,goals:'goal-daily-new'}).map(([kind,action])=>`<button class="btn" data-act="note-link-target" data-id="${esc(id)}" data-v="${kind}">${kind==='goals'?'Ціль':quickTitles[conversions[kind]]}</button>`).join('')}</div>`);
+};
+ACT['note-link-target']=(button,id)=>{
+ const note=find(S.notes,id),kind=button.dataset.v;
+ if(!note)return;
+ if(kind==='goals'){openModal('Ціль із нотатки',goalForm({title:note.title,description:note.text,noteIds:[id]}));return}
+ if(!noteLinkActions[kind])return;
+ const title=String(note.title||note.text||'').trim().slice(0,100);
+ if(kind==='wish'&&!S.wishLists.length){toast('Спочатку створіть колекцію вішліста','err');return}
+ const fields={tasks:()=>taskFields({title,note:note.text,private:true}),events:()=>eventFields({title,note:note.text,private:true},today()),
+  shop:()=>shopFields('note','all'),wish:()=>giftFields({title,note:note.text},S.wishLists[0]?.id,false)};
+ openModal('Пов’язаний запис',`<form data-form="note-link-save" class="fgrid"><input name="sourceNote" type="hidden" value="${esc(id)}"><input name="kind" type="hidden" value="${kind}">${fields[kind]()}${saveBtns()}</form>`);
+ if(kind==='shop')$('#mb [name=name]').value=title;
+};
+FORMS['note-link-save']=async (fd,form)=>{
+ if(form.dataset.busy)return;
+ const note=find(S.notes,fd.get('sourceNote')),kind=fd.get('kind'),profile=profileIdentity(),bucket=S[kind];
+ if(!note||!noteLinkActions[kind])return;
+ form.dataset.busy='1';
+ const before=structuredClone(S),count=bucket.length;
+ try{
+  const created=await FORMS[conversions[kind]](fd);
+  if(!created||bucket.length!==count+1||profile!==profileIdentity()||S[kind]!==bucket)return;
+  const groups=workPrefs().noteLinks;
+  let group=groups.find(item=>item.noteId===note.id);
+  if(!group){group={noteId:note.id,links:[]};groups.push(group)}
+  group.links.push({kind,id:bucket.at(-1).id});
+  if(!save()){S=before;return}
+  closeModal();render();toast('Запис пов’язано з нотаткою');
+ }finally{delete form.dataset.busy}
+};
+
+const baseNoteForm=FORMS.note,baseNoteEdit=FORMS['note-edit'];
+function persistNoteEditor(fd,form,existing){
+ if(!form?.matches('[data-note-editor]'))return existing?baseNoteEdit(fd):baseNoteForm(fd);
+ const id=fd.get('id'),original=id&&find(S.notes,id),prior=original&&structuredClone(original);
+ const count=S.notes.length;
+ if(existing&&!original||!addNote(fd,original||undefined))return;
+ if(!save()){if(original)Object.assign(original,prior);else S.notes.length=count;return}
+ try{localStorage.removeItem(noteDraftKey(id))}catch(_){}
+ closeModal();render();
+}
+FORMS.note=(fd,form)=>persistNoteEditor(fd,form,false);
+FORMS['note-edit']=(fd,form)=>persistNoteEditor(fd,form,true);
 
 Object.assign(WDEF,{habits:'Звички на сьогодні',habitprogress:'Прогрес звичок',dailygoals:'Активні цілі',goalprogress:'Прогрес обраної цілі'});
 Object.assign(WLINK,{habits:'#habits',habitprogress:'#habits',dailygoals:'#goals',goalprogress:'#goals'});

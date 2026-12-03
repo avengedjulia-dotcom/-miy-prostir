@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const context={window:{}};
+const context={window:{},URL};
 vm.runInNewContext(fs.readFileSync(require.resolve('../src/productivity.js'),'utf8'),context);
 const p=context.window.MPProductivity;
 
@@ -77,4 +77,15 @@ test('avoidance distinguishes a recorded zero and an empty day',()=>{
  assert.equal(p.habitPlan(habit,'2026-12-01','2026-12-02'),'empty');
  assert.equal(p.habitPlan(habit,'2026-12-02','2026-12-02'),'done');
  assert.equal(p.habitPlan(habit,'2026-12-03','2026-12-02'),'future');
+});
+
+test('rich notes escape HTML, reject non-HTTP links and preserve formatting',()=>{
+ const html=p.noteMarkup('## План\n**Важливо**\n*Ідея*\n<script>alert(1)</script>\n[Небезпечно](javascript:alert)\n[Посилання](https://example.test/)\n\n1. Список');
+ assert.match(html,/<h4>План<\/h4>/);
+ assert.match(html,/<strong>Важливо<\/strong>/);
+ assert.match(html,/<em>Ідея<\/em>/);
+ assert.match(html,/&lt;script&gt;/);
+ assert.doesNotMatch(html,/<script|href="javascript:/);
+ assert.match(html,/href="https:\/\/example.test\//);
+ assert.match(html,/<ol><li>Список<\/li><\/ol>/);
 });

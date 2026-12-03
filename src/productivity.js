@@ -158,5 +158,43 @@
   }
   return {count,done,best,streak,percent:count?Math.round(done/count*100):null};
  }
- window.MPProductivity={categories,presets,dayNumber,dayString,weekday,hasCycle,matches,elapsed,clockLabel,dateValid,monthStep,nextDate,nextTaskInstance,parseIcs,habitPlan,habitSuccess,habitPeriod,habitStats,habitRule};
+ function noteMarkup(source){
+  const escape=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+  const inline=text=>{
+   const pattern=/\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/g;
+   let out='',cursor=0;
+   for(const match of text.matchAll(pattern)){
+    out+=escape(text.slice(cursor,match.index));
+    cursor=match.index+match[0].length;
+    if(match[1]){
+     let url;
+     try{url=new URL(match[2])}catch(_){}
+     out+=url&&['https:','http:'].includes(url.protocol)?'<a href="'+escape(url.href)+'" target="_blank" rel="noopener noreferrer">'+escape(match[1])+'</a>':escape(match[0]);
+    }else if(match[3])out+='<strong>'+escape(match[3])+'</strong>';
+    else out+='<em>'+escape(match[4])+'</em>';
+   }
+   return out+escape(text.slice(cursor));
+  };
+  const lines=String(source||'').split('\n'),result=[];
+  let list='';
+  function closeList(){if(list){result.push('</'+list+'>');list=''}}
+  for(const raw of lines){
+   const line=raw.trim(),check=/^(?:[-*]\s*)?\[([ xх])\]\s*(.*)$/i.exec(line);
+   const item=/^([-•]|\d+\.)\s+(.*)$/.exec(line);
+   if(item&&!check){
+    const tag=/\d/.test(item[1])?'ol':'ul';
+    if(list!==tag){closeList();list=tag;result.push('<'+tag+'>')}
+    result.push('<li>'+inline(item[2])+'</li>');continue;
+   }
+   closeList();
+   const heading=/^(#{1,3})\s+(.*)$/.exec(line);
+   if(check) result.push('<p>'+ (check[1]===' '?'☐ ':'☑ ')+inline(check[2])+'</p>');
+   else if(heading)result.push('<h'+(heading[1].length+2)+'>'+inline(heading[2])+'</h'+(heading[1].length+2)+'>');
+   else if(line==='---')result.push('<hr>');
+   else if(line.startsWith('> '))result.push('<blockquote>'+inline(line.slice(2))+'</blockquote>');
+   else if(line)result.push('<p>'+inline(line)+'</p>');
+  }
+  closeList();return result.join('');
+ }
+ window.MPProductivity={categories,presets,dayNumber,dayString,weekday,hasCycle,matches,elapsed,clockLabel,dateValid,monthStep,nextDate,nextTaskInstance,parseIcs,habitPlan,habitSuccess,habitPeriod,habitStats,habitRule,noteMarkup};
 })();
