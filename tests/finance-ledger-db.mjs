@@ -47,6 +47,8 @@ try {
  await db.exec('reset role');
  await load('supabase-stage3-ledger.sql');
  await load('supabase-stage3-ledger.sql');
+ await load('supabase-stage32-operations.sql');
+ await load('supabase-stage32-operations.sql');
  await as(0);
  assert.equal((await read()).rows.find(row=>row.id===transfer.id).data.amountTo,25000);
  assert.deepEqual((await read()).movements,[]);
@@ -85,5 +87,17 @@ try {
  assert.deepEqual((await write(deleted)).rows,deletedResult.rows);
  await as(1);
  assert.deepEqual((await read()).movements,[]);
- console.log('PostgreSQL projection: migration/replay, A and B visibility, third-party denial, private-account reference rejection, edit, atomic conflict, cancellation and deletion');
+ await as(0);
+ await assert.rejects(write({...common,expected:1,data:{...common.data,init:50}}),{code:'22023'});
+ const spend=item('finTx','spend',{type:'expense',date:'2026-01-01',accId:'common',cur:'UAH',amount:50000,splits:[{catId:'food',amount:30000},{catId:'home',amount:20000}]});
+ await assert.rejects(write({...spend,data:{...spend.data,splits:[{catId:'food',amount:49999}]}}),{code:'22023'});
+ await write(spend);
+ const refund=item('finTx','partial-refund',{type:'refund',date:'2026-01-10',accId:'common',cur:'UAH',amount:15000,refundOf:'spend'});
+ await write(refund);
+ await assert.rejects(write({...spend,expected:1,deleted:true,data:{}}),{code:'22023'});
+ await assert.rejects(write({...spend,expected:1,data:{...spend.data,splits:[],amount:14999}}),{code:'22023'});
+ await assert.rejects(write({...refund,id:'finTx:excess',data:{...refund.data,id:'excess',amount:40000}}),{code:'22023'});
+ await write(item('finTx','service-fee',{type:'fee',date:'2026-01-10',accId:'common',cur:'UAH',amount:100}));
+ assert.equal(total(await read()),64900);
+ console.log('PostgreSQL projection: migration/replay, A and B visibility, third-party denial, private-account reference rejection, edit, atomic conflict, cancellation, deletion, protected refunds, splits and fees');
 } finally { await db.close() }

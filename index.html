@@ -677,7 +677,7 @@ function blank(){return{tasks:[],events:[],shop:[],stock:[],recipes:[],menu:[],t
 function normalize(d){const b=blank();if(!d||typeof d!=='object')return b;for(const k of Object.keys(b)){if(Array.isArray(d[k]))b[k]=d[k].filter(x=>x&&typeof x==='object').map(x=>({...x,id:String(x.id||uid())}))}
  if(!b.wishLists.length)b.wishLists=DEF_LISTS.map(x=>({...x}));if(!b.people.length)b.people=DEF_PEOPLE.map(x=>({...x}));
  b.recipes.forEach(r=>{if(!Array.isArray(r.ingredients))r.ingredients=[];if(!Array.isArray(r.steps))r.steps=[];if(!Array.isArray(r.tags))r.tags=[]});
- b.tasks.forEach(t=>{if(!Array.isArray(t.subs))t.subs=[]});b.finTx.forEach(t=>{if(!Array.isArray(t.tags))t.tags=[];if(!Array.isArray(t.splits))t.splits=[];if(!Array.isArray(t.shopIds))t.shopIds=[];t.amount=Math.round(+t.amount||0)});b.finCats.forEach(c=>{if(!Array.isArray(c.subs))c.subs=[]});b.finBudgets.forEach(x=>{if(!x.limits||typeof x.limits!=='object')x.limits={}});b.goal=+d.goal>0&&+d.goal<100?+d.goal:3;
+ b.tasks.forEach(t=>{if(!Array.isArray(t.subs))t.subs=[]});b.finTx.forEach(t=>{if(!Array.isArray(t.tags))t.tags=[];if(!Array.isArray(t.splits))t.splits=[];if(!Array.isArray(t.shopIds))t.shopIds=[]});b.finCats.forEach(c=>{if(!Array.isArray(c.subs))c.subs=[]});b.finBudgets.forEach(x=>{if(!x.limits||typeof x.limits!=='object')x.limits={}});b.goal=+d.goal>0&&+d.goal<100?+d.goal:3;
  b.wishLists.forEach((l,i)=>{if(!/^#[0-9A-Fa-f]{6}$/.test(l.color||''))l.color=(DEF_LISTS.find(x=>x.id===l.id)||{}).color||['#F5ACD7','#A47AF5','#70D4AB','#D4F84C','#FFE36B','#7DD6F5'][i%6]});
  const dp=DEF_PREFS(),pp=d.prefs&&typeof d.prefs==='object'?d.prefs:{};b.prefs={...dp,...pp};
  b.prefs.pins=Array.isArray(pp.pins)?pp.pins.filter(x=>SECT.some(s=>s[0]===x)).slice(0,6):dp.pins;
@@ -1428,7 +1428,7 @@ const money=(m,cur,o={})=>{
   integer=String(rounded/displayScale);fraction=String(rounded%displayScale).padStart(dec,'0');
  }
  return (m<0?'−':o.sign&&m>0?'+':'')+BigInt(integer).toLocaleString('uk-UA')+
-  (dec&&fraction?'​,'+fraction:'')+' '+(CURS[cur]||cur);
+  (dec&&fraction?','+fraction:'')+' '+(CURS[cur]||cur);
 };
 const M=(m,cur,o)=>`<span class="money">${esc(money(m,cur,o))}</span>`;
 const accOf=id=>S.finAccounts.find(a=>a.id===id);
@@ -1436,15 +1436,23 @@ const catOf2=id=>S.finCats.find(c=>c.id===id);
 function historicalRate(t,target){
  const original=t.cur||base();
  if(original===target)return '1';
- return (t.rateBase||base())===target?t.rate:null;
+ if(t.type==='transfer'&&t.toCur===target&&Number.isSafeInteger(t.amount)&&t.amount>0&&
+    Number.isSafeInteger(t.amountTo)&&t.amountTo>0){
+  const ratio=financeLedger.transferRatio(t.amount,t.amountTo,original,target);
+  return {n:BigInt(ratio.numerator),d:BigInt(ratio.denominator)};
+ }
+ const accounting=t.rateBase||base();
+ if(accounting===target)return t.rate;
+ return financeLedger.crossRate(original,target,accounting,{...t.rateSnapshot,[original]:t.rate});
 }
-const txBase=(t,amt)=>financeLedger.convert(amt??t.amount,t.cur||base(),base(),historicalRate(t,base()))??NaN;
+const txBase=(t,amt)=>{try{return financeLedger.convert(amt??t.amount,t.cur||base(),base(),historicalRate(t,base()))??NaN}catch(_){return NaN}};
 const valueNow=(amount,cur)=>financeLedger.convert(amount,cur||base(),base(),rateOf(cur))??NaN;
 function accountValue(rows,date,target=base()){
  let sum=null;
  const rates=Object.fromEntries(Object.keys(CURS).map(cur=>[cur,rateOf(cur)]));
  for(const account of rows){
   const balance=accBal(account,date);
+  if(!Number.isSafeInteger(balance))return null;
   if(balance===0)continue;
   sum=financeLedger.sumConversion(sum,balance,account.cur,target,financeLedger.crossRate(account.cur,target,base(),rates));
   if(!sum)return null;
@@ -1454,7 +1462,7 @@ function accountValue(rows,date,target=base()){
 /* --- core calculations (single source of truth) --- */
 const financeLedger=window.MPFinanceLedger;
 function accBal(account,upTo=today()){
- return financeLedger.balance(account,S.finTx,window.__mpCloud?.ledger?.movements,upTo);
+ try{return financeLedger.balance(account,S.finTx,window.__mpCloud?.ledger?.movements,upTo)}catch(_){return NaN}
 }
 const sortAccounts=rows=>rows.slice().sort((a,b)=>(a.order??9999)-(b.order??9999));
 const visAccs=()=>sortAccounts(S.finAccounts.filter(a=>!a.archived));
@@ -1543,6 +1551,9 @@ ${type==='refund'?`<label class="f f-wide"><span>Початкова витрат
 <label class="f f-wide"><span>Коментар</span><input name="note" maxlength="200" value="${esc(t.note||'')}"></label>
 <label class="f f-wide"><span>Теги через кому</span><input name="tags" maxlength="100" value="${esc((t.tags||[]).join(', '))}"></label>
 ${type==='expense'?`<label class="f f-wide"><span>Ціль (якщо купуєте те, на що копили)</span><select name="goalId">${goalOpts(t.goalId)}</select></label>`:''}</div></details>`}
+function postedRefunds(id){
+ return id?S.finTx.filter(row=>row.refundOf===id&&financeLedger.posted(row)):[];
+}
 function readTx(fd,prev){
  const type=Object.hasOwn(TXT,fd.get('type'))?fd.get('type'):'expense';
  const accId=fd.get('accId')||'',accTo=['transfer','save','unsave'].includes(type)?fd.get('accTo')||'':'';
@@ -1558,7 +1569,10 @@ function readTx(fd,prev){
  if(enteredRate&&!(financeLedger.decimal(enteredRate)?.n>0n)){toast('Вкажіть додатний курс','err');return null}
  const previousRate=prev&&prev.cur===cur?prev.rate??null:null;
  const rateBase=prev&&prev.cur===cur&&!enteredRate?prev.rateBase||base():base();
- const rate=cur===rateBase?'1':enteredRate||previousRate||(!prev?rateOf(cur):null)||null;
+ const canSnapshot=!prev&&date===(fs().ratesDate||today());
+ const rate=cur===rateBase?'1':enteredRate||previousRate||(canSnapshot?rateOf(cur):null)||null;
+ const rateSnapshot=(prev?.cur===cur?prev.rateSnapshot:null)||(canSnapshot?Object.fromEntries(
+  Object.keys(CURS).filter(key=>rateOf(key)).map(key=>[key,rateOf(key)])):null);
  const status=Object.hasOwn(finTxStatuses,fd.get('status'))?fd.get('status'):'posted';
  if(prev&&financeLedger.posted(prev)&&status!=='posted'&&(prev.payId||prev.wishId||prev.shopIds?.length)){
   toast('Для пов’язаної операції використайте коригування','err');return null;
@@ -1583,7 +1597,12 @@ function readTx(fd,prev){
   }
   if(!catId)catId=source.catId;
  }
- const t={type,amount,cur,accId,accTo,date,rate,rateBase,status,catId,refundOf,splits,
+ const existingRefunds=postedRefunds(prev?.id);
+ if(existingRefunds.length&&(type!=='expense'||status!=='posted'||cur!==prev.cur||
+    existingRefunds.some(row=>row.date<date)||existingRefunds.reduce((sum,row)=>sum+BigInt(row.amount),0n)>BigInt(amount))){
+  toast('Спочатку перегляньте пов’язані повернення','err');return null;
+ }
+ const t={type,amount,cur,accId,accTo,date,rate,rateBase,rateSnapshot,status,catId,refundOf,splits,
   author:prev?.author||Cloud.user?.id||'',time:fd.get('time')||'',sub:String(fd.get('sub')||'').trim(),
   payee:String(fd.get('payee')||'').trim(),note:String(fd.get('note')||'').trim(),
   tags:String(fd.get('tags')||'').split(',').map(x=>x.trim()).filter(Boolean),who:fd.get('who')||'',
@@ -1659,7 +1678,7 @@ V.fin=()=>{finEnsure();if(!isFin())return pageHead('Гроші родини','Ф
 function fOverview(){const f=forecast(),P=period(U.fref||today()),prevP=period(addDays(P.from,-1)),flt=t=>scopeOk(t)&&whoOk(t);const cur=totals(P.from,P.to,flt),prev=totals(prevP.from,prevP.to,flt);const td=today();
  const lim=budgetLimits(P.key),cs=catSpend(P.from,P.to,flt),limTot=Object.values(lim).reduce((a,b)=>a+b,0),limUsed=Object.keys(lim).reduce((a,k)=>a+Math.max(0,cs[k]||0),0);
  const up=[];for(const p of S.finPay){if(p.kind==='income')continue;for(const d of occurrences(p,'0000-00-00',addDays(td,14)))if(payState(p,d)!=='paid')up.push({p,d})}up.sort((a,b)=>a.d.localeCompare(b.d));
- const recent=S.finTx.filter(flt).slice().sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)).slice(0,6);
+ const recent=S.finTx.filter(flt).slice().sort((a,b)=>(b.date+(b.time||'')).localeCompare(a.date+(a.time||''))).slice(0,6);
  const goals=S.finGoals.filter(g=>g.status!=='done').slice(0,3);const subsM=S.finPay.filter(p=>p.kind==='sub'&&p.status!=='cancelled').reduce((a,p)=>a+monthlyOf(p),0);
  const ess=avgMandatory(),cush=S.finGoals.find(g=>g.type==='cushion'),cushV=cush?goalSaved(cush):0;
  const dif=cur.exp-prev.exp,ins=insights(P,prevP);
@@ -1699,15 +1718,16 @@ function donutBlock(cs,P){const arr=Object.entries(cs).filter(([,v])=>v>0).sort(
  const seg=top.map(([k,v])=>{const c=k==='_rest'?'#C9C9C2':(catOf2(k)?.color||'#C9C9C2'),a0=ang,a1=ang+v/tot*Math.PI*2-0.0001;ang=a1+0.0001;const big=a1-a0>Math.PI?1:0,p=(rr,a)=>[cx+rr*Math.cos(a),cy+rr*Math.sin(a)].map(n=>n.toFixed(2)).join(' ');
   return`<path d="M${p(R,a0)} A${R} ${R} 0 ${big} 1 ${p(R,a1)} L${p(r,a1)} A${r} ${r} 0 ${big} 0 ${p(r,a0)}Z" fill="${c}" stroke="var(--surface)" stroke-width="2"${k!=='_rest'?` data-act="fcat" data-v="${esc(k)}" style="cursor:pointer"`:''}><title>${esc(k==='_rest'?'Інше':catOf2(k)?.name||'')}: ${esc(money(v))}</title></path>`}).join('');
  return`<div class="donut"><svg viewBox="0 0 160 160" width="150" height="150" role="img" aria-label="Структура витрат">${seg}</svg><ul class="dleg">${top.map(([k,v])=>`<li>${k==='_rest'?`<span><i style="background:#C9C9C2"></i>Інше</span>`:`<button class="linkbtn" data-act="fcat" data-v="${esc(k)}"><i style="background:${esc(catOf2(k)?.color||'#ccc')}"></i>${esc(catOf2(k)?.name||'')}</button>`}<b>${Math.round(v/tot*100)}%</b></li>`).join('')}</ul></div>`}
-function lineChart(series){if(!series.length)return'';const vals=series.map(s=>s[1]),mn=Math.min(0,...vals),mx=Math.max(1,...vals),W=600,H=150,x=i=>i/(Math.max(1,series.length-1))*W,y=v=>H-(v-mn)/(mx-mn||1)*H;
+function lineChart(series){if(!series.length)return'';
+ if(series.some(([,amount])=>!Number.isFinite(amount)))return '<p class="sub">Графік недоступний, перевірте суми та курси.</p>';const vals=series.map(s=>s[1]),mn=Math.min(0,...vals),mx=Math.max(1,...vals),W=600,H=150,x=i=>i/(Math.max(1,series.length-1))*W,y=v=>H-(v-mn)/(mx-mn||1)*H;
  const pts=series.map((s,i)=>`${x(i).toFixed(1)},${y(s[1]).toFixed(1)}`).join(' ');const neg=vals.some(v=>v<0);
  return`<div class="lc"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Прогноз балансу"><line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="var(--bd)" stroke-width="2" vector-effect="non-scaling-stroke"/><polyline points="${pts}" fill="none" stroke="${neg?'#FF657D':'var(--ink)'}" stroke-width="3" vector-effect="non-scaling-stroke"/></svg><div class="lcx"><span>${esc(fmtD(series[0][0]))}</span><span>${esc(money(mx))} макс.</span><span>${esc(fmtD(series[series.length-1][0]))}</span></div></div>`}
 function txRow(t){const c=catOf2(t.catId),a=accOf(t.accId),a2=accOf(t.accTo),tr=['transfer','save','unsave','adjust'].includes(t.type),sign=t.type==='income'||t.type==='refund'?1:['expense','fee'].includes(t.type)?-1:t.type==='adjust'?1:0;
- const equivalent=financeLedger.convert(t.amount,t.cur||base(),base(),historicalRate(t,base()));
+ const equivalent=txBase(t);
  const title=t.payee||(t.type==='transfer'?'Переказ':t.type==='save'?'Відкладено: '+(find(S.finGoals,t.goalId)?.title||'ціль'):t.type==='unsave'?'З цілі: '+(find(S.finGoals,t.goalId)?.title||''):t.type==='adjust'?'Коригування балансу':c?.name||TXT[t.type]);
  const ic=tr?`<span class="cic" style="--c:#EAEAE5;width:40px;height:40px">${I[t.type==='transfer'?'swap':t.type==='adjust'?'sliders':'piggy']}</span>`:catIc(t.splits&&t.splits.length?{color:'#DED0FC',icon:'receipt'}:c);
  return`<li class="row txr" data-act="txedit" data-id="${esc(t.id)}" role="button" tabindex="0">${ic}<div class="rb" style="padding-top:2px"><div class="rt">${esc(title)}</div>${t.status&&t.status!=='posted'?`<span class="tag">${esc(finTxStatuses[t.status])}</span>`:''}
- ${t.cur!==base()?`<small class="sub">${esc(equivalent===null?'Історичного курсу немає':'≈ '+money(equivalent,base()))}</small>`:''}<div class="sub">${esc([t.splits&&t.splits.length?'Кілька категорій':(t.type==='expense'||t.type==='income'||t.type==='refund')&&t.payee&&c?c.name+(t.sub?' › '+t.sub:''):'',a?a.name:(t.accId?'Особистий рахунок':''),a2?'→ '+a2.name:'',pname(t.who)].filter(Boolean).join(' · '))}</div></div><b class="tamt ${sign>0?'pos':sign<0?'':'mut'}">${esc(money(sign?sign*(t.type==='adjust'?t.amount:t.amount):t.amount,t.cur,{sign:!!sign}))}</b></li>`}
+ ${t.cur!==base()?`<small class="sub">${esc(!Number.isFinite(equivalent)?'Історичного курсу немає':'≈ '+money(equivalent,base()))}</small>`:''}<div class="sub">${esc([t.splits&&t.splits.length?'Кілька категорій':(t.type==='expense'||t.type==='income'||t.type==='refund')&&t.payee&&c?c.name+(t.sub?' › '+t.sub:''):'',a?a.name:(t.accId?'Особистий рахунок':''),a2?'→ '+a2.name:'',pname(t.who)].filter(Boolean).join(' · '))}</div></div><b class="tamt ${sign>0?'pos':sign<0?'':'mut'}">${esc(money(sign?sign*(t.type==='adjust'?t.amount:t.amount):t.amount,t.cur,{sign:!!sign}))}</b></li>`}
 function payRow(p,d,mini){const st=p.status==='cancelled'?'cancelled':payState(p,d),[sl,sc]=PST[st];return`<li class="row"><div class="dbadge" style="--c:${p.kind==='income'?'#D4F84C':p.kind==='sub'?'#DED0FC':'#FF9854'};width:48px"><b style="font-size:17px">${+d.slice(8)}</b><small>${esc(fmtD(d,{month:'short'}))}</small></div><div class="rb" style="padding-top:2px"><div class="rt">${esc(p.title)}</div><div class="meta" style="margin-top:4px"><span class="tag" style="background:${sc};color:${st==='overdue'?'#fff':'#202020'}">${sl}</span>${mini?'':`<span class="tag">${PREP[p.rep]||''}</span>${p.who&&pname(p.who)?`<span class="tag">${I.user}${esc(pname(p.who))}</span>`:''}`}</div></div><b class="money" style="padding-top:6px">${esc(money((p.kind==='income'?1:-1)*p.amount,p.cur,{sign:true}))}</b>${mini?'':`<div class="ra">${st!=='paid'&&st!=='cancelled'?`<button class="btn sm acc-b" data-act="payconfirm" data-id="${esc(p.id)}" data-d="${d}">${p.kind==='income'?'Отримано':'Оплатити'}</button><button class="ib" data-act="payskip" data-id="${esc(p.id)}" aria-label="Пропустити цей раз">${I.skip}</button>`:''}<button class="ib" data-act="payedit" data-id="${esc(p.id)}" aria-label="Редагувати">${I.edit}</button></div>`}</li>`}
 function fOps(){const flt=U.fops||{},td=today();const pr=flt.per||'month';const P=period();let from='0000',to='9999';
  if(pr==='month'){from=P.from;to=P.to}else if(pr==='prev'){const q=period(addDays(P.from,-1));from=q.from;to=q.to}else if(pr==='3m'){from=addMonths(P.from,-2);to=P.to}else if(pr==='year'){from=td.slice(0,4)+'-01-01';to=td.slice(0,4)+'-12-31'}else if(pr==='custom'){from=flt.from||'0000';to=flt.to||'9999'}
@@ -1755,8 +1775,10 @@ ACT.accreconcile=(_button,id)=>{
 };
 FORMS['account-reconcile']=fd=>{
  const account=accOf(fd.get('id'));if(!account||account.archived)return;
+ if(account.shared&&Cloud.hh&&!Cloud.ledger){toast('Спочатку дочекайтеся підтвердженої синхронізації','err');return}
  const actual=financeLedger.parse(fd.get('actual'),account.cur),balance=accBal(account);
  if(!Number.isSafeInteger(actual)){toast('Перевірте суму','err');return}
+ if(!Number.isSafeInteger(balance)){toast('Спочатку перевірте історію рахунку','err');return}
  const amount=actual-balance;
  if(!amount){toast('Залишок збігається');return 1}
  openTx({type:'adjust',accId:account.id,amount,note:'Звірка залишку'},'Підтвердіть коригування: '+money(amount,account.cur,{sign:true}));
@@ -1851,7 +1873,7 @@ Object.assign(FORMS,{
   if(prev){Object.assign(prev,c,{archived:fd.get('archived')==='on'});const m=fd.get('merge');if(m&&m!==prev.id&&catOf2(m)?.type===prev.type){let n=0;S.finTx.forEach(t=>{if(t.catId===prev.id){t.catId=m;n++}(t.splits||[]).forEach(s=>{if(s.catId===prev.id)s.catId=m})});S.finPay.forEach(p=>{if(p.catId===prev.id)p.catId=m});prev.archived=true;toast(`Об’єднано: перенесено ${n} операцій`)}else toast('Категорію збережено')}
   else{S.finCats.push({id:uid(),type:fd.get('type')==='income'?'income':'expense',icon:'other',archived:false,...c});toast('Категорію додано')}return 1},
  fset(fd){const s=fs();const nc=CURS[fd.get('cur')]?fd.get('cur'):'UAH';if(nc!==s.cur&&S.finTx.length){toast('Основну валюту не можна змінити, коли вже є операції','err');return}s.cur=nc;s.monthStart=Math.min(28,Math.max(1,+fd.get('ms')||1));s.mode=fd.get('mode')||'family';s.cushionMonths=+fd.get('cm')||6;s.th=[0,1,2].map(i=>Math.max(1,+fd.get('th'+i)||[75,90,100][i])).sort((a,b)=>a-b);toast('Збережено');return 1},
- frates(fd){const s=fs();Object.keys(CURS).forEach(c=>{if(c===s.cur)return;const v=String(fd.get('r_'+c)||'').trim().replace(',','.');if(financeLedger.decimal(v)?.n>0n)s.rates[c]=v;else if(!v)delete s.rates[c]});s.ratesDate=today();toast('Курси збережено');return 1},
+ frates(fd){const s=fs();Object.keys(CURS).forEach(c=>{if(c===s.cur)return;const v=String(fd.get('r_'+c)||'').trim().replace(',','.');if(financeLedger.decimal(v)?.n>0n)s.rates[c]=v;else if(!v)delete s.rates[c]});s.ratesDate=today();s.rateSource='Ручне введення';toast('Курси збережено');return 1},
  fob0(fd){const s=fs();s.cur=CURS[fd.get('cur')]?fd.get('cur'):'UAH';s.mode=fd.get('mode')||'family';save();finOnboard(1);return},
  fob1(fd){const a=readAcc(fd);if(!a)return;a.isDefault=true;S.finAccounts.push({id:uid(),...a,created:Date.now()});save();finOnboard(2);return},
  fob2(fd){fs().monthStart=Math.min(28,Math.max(1,+fd.get('ms')||1));save();finOnboard(3);return},
@@ -1884,7 +1906,7 @@ Object.assign(ACT,{
  txtype2:b=>{const k=U.txKeep||{};const pre={...U.txPre,...k,type:b.dataset.v};pre.amount=financeLedger.parse(pre.amount,accOf(pre.accId)?.cur||base())||0;openTx(pre)},
  txedit:(b,id)=>{const t=find(S.finTx,id);t&&openTx({...t})},
  txdup:(b,id)=>{const t=find(S.finTx,id);if(!t)return;const{id:_,payId,payDate,importKey,shopIds,wishId,draftId,...rest}=t;openTx({...rest,date:today()},'Копія для перевірки')},
- txdel:(b,id)=>{const t=find(S.finTx,id);if(!t)return;closeModal();removeUndo('finTx',t,'Операцію видалено')},
+ txdel:(b,id)=>{const t=find(S.finTx,id);if(!t)return;if(postedRefunds(id).length){toast('Спочатку перегляньте пов’язані повернення','err');return}closeModal();removeUndo('finTx',t,'Операцію видалено')},
  fcat:b=>{U.fops={per:'all',cat:b.dataset.v};U.ft='ops';if(U.view!=='fin')go('fin');else render()},
  fmonth:b=>{const[f,t]=b.dataset.v.split('|');U.fops={per:'custom',from:f,to:t};U.ft='ops';render()},
  foreset:()=>{U.fops={};render()},
@@ -1914,8 +1936,8 @@ Object.assign(ACT,{
  btplapply:()=>{const P=period(U.fref||today()),t=(fs().btpl||[])[0];if(!t)return;const bg=ensureBudget(P.key);bg.limits={...t.limits};save();render();toast('Шаблон застосовано')},
  catnew:()=>openModal('Нова категорія',`<form data-form="cat" class="fgrid">${catFields({})}${saveBtns('Додати')}</form>`),
  catedit:(b,id)=>{const c=catOf2(id);c&&openModal(c.name,`<form data-form="cat" class="fgrid"><input type="hidden" name="id" value="${esc(c.id)}">${catFields(c)}${saveBtns()}</form>`)},
- async nbu(){try{const r=await fetch('https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json');const j=await r.json();const s=fs();if(s.cur!=='UAH'){toast('Курс НБУ доступний для гривні як основної валюти','err');return}j.forEach(x=>{if(CURS[x.cc])s.rates[x.cc]=+x.rate});s.ratesDate=today();save();render();toast('Курси НБУ оновлено')}catch(e){toast('Не вдалося отримати курс НБУ — вкажіть вручну','err')}},
- fexport:async()=>{const rows=[['Дата','Тип','Сума','Валюта','Рахунок','На рахунок','Категорія','Підкатегорія','Отримувач','Хто','Коментар','Теги']].concat(S.finTx.filter(t=>scopeOk(t)&&!Cloud.isPriv('finTx',t)&&!Cloud.snap['finTx:'+t.id]?.private).sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,TXT[t.type],(t.type==='expense'?-1:1)*t.amount/100,t.cur,accOf(t.accId)?.name||'',accOf(t.accTo)?.name||'',catOf2(t.catId)?.name||'',t.sub||'',t.payee||'',pname(t.who)||'',t.note||'',(t.tags||[]).join(' ')]));
+ async nbu(){try{const r=await fetch('https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json');const j=await r.json();const s=fs();if(s.cur!=='UAH'){toast('Курс НБУ доступний для гривні як основної валюти','err');return}j.forEach(x=>{if(CURS[x.cc])s.rates[x.cc]=String(x.rate)});s.ratesDate=today();s.rateSource='НБУ';save();render();toast('Курси НБУ оновлено')}catch(e){toast('Не вдалося отримати курс НБУ — вкажіть вручну','err')}},
+ fexport:async()=>{const rows=[['Дата','Тип','Сума','Валюта','Рахунок','На рахунок','Категорія','Підкатегорія','Отримувач','Хто','Коментар','Теги']].concat(S.finTx.filter(t=>scopeOk(t)&&!Cloud.isPriv('finTx',t)&&!Cloud.snap['finTx:'+t.id]?.private).sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,TXT[t.type],financeLedger.input((['expense','fee'].includes(t.type)?-1:1)*t.amount,t.cur||base()),t.cur,accOf(t.accId)?.name||'',accOf(t.accTo)?.name||'',catOf2(t.catId)?.name||'',t.sub||'',t.payee||'',pname(t.who)||'',t.note||'',(t.tags||[]).join(' ')]));
   const csv='﻿'+rows.map(r=>r.map(c=>{c=String(c);return/[";\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(';')).join('\n');if(!await saveFile(`operacii-${today()}.csv`,csv,'text/csv'))openModal('Експорт CSV',`<textarea id="csvT" rows="8" readonly style="font-size:13px">${esc(csv)}</textarea><div class="actions" style="margin-top:8px;justify-content:flex-start"><button class="btn pri" data-act="copy" data-t="#csvT">Копіювати</button></div>`,'nofocus')},
  fimport:()=>openModal('Імпорт операцій з CSV',`<form data-form="fimp" class="fgrid"><p class="sub f-wide">Виписка з банку у форматі CSV (Monobank, ПриватБанк — «Експорт виписки»). Дублікати пропускаються, категорії підбираються автоматично.</p>
 <label class="f f-wide"><span>Файл</span><input type="file" id="csvFile" accept=".csv,text/csv"></label><label class="f f-wide"><span>Або вставте вміст</span><textarea name="csv" id="csvText" rows="5"></textarea></label>
@@ -4061,9 +4083,12 @@ function financeReport(rows,currency){
  for(const tx of rows){
   if(!financeLedger.posted(tx))continue;
   const income=tx.type==='income'?tx.amount:0;
+  if(!Number.isSafeInteger(tx.amount)){missing++;continue}
   const expense=tx.type==='expense'||tx.type==='fee'?tx.amount:tx.type==='refund'?-tx.amount:tx.type==='transfer'?tx.fee||0:0;
   if(!income&&!expense)continue;
-  if(!add(null,tx,income||expense)){missing++;continue}
+  if(!Number.isSafeInteger(income)||!Number.isSafeInteger(expense)){missing++;continue}
+  if(!add(null,tx,income||expense)||
+    tx.type==='expense'&&tx.splits?.length&&!financeLedger.validSplit(tx.amount,tx.splits)){missing++;continue}
   if(income)pool.income=add(pool.income,tx,income);
   if(expense){
    pool.expense=add(pool.expense,tx,expense);
@@ -4093,6 +4118,7 @@ function financeOverview32(){
  const rows=S.finTx.filter(tx=>tx.date>=dates.from&&tx.date<=dates.to&&scopeOk(tx)&&whoOk(tx));
  const report=financeReport(rows.filter(tx=>tx.date<=today()),currency),balance=accountValue(active,today(),currency);
  const from=accountValue(active,addDays(dates.from,-1),currency),to=accountValue(active,asOf,currency);
+ const change=dates.from>asOf?0:from===null||to===null?null:to-from;
  const expired=fs().ratesDate&&diffDays(today(),fs().ratesDate)>7;
  const tile=(label,amount)=>`<div class="sstat"><b>${esc(money(amount,currency))}</b><span>${label}</span></div>`;
  return fhead('Фінанси')+`<section class="card finance32-panel" style="--wc:#FF9854">
@@ -4102,12 +4128,12 @@ function financeOverview32(){
  ${filterField('Період','period',{today:'Сьогодні',week:'Тиждень',month:'Місяць',quarter:'Квартал',year:'Рік',custom:'Свій період'},U.finPeriod||'month')}
  <label class="f"><span>Від</span><input name="from" type="date" value="${esc(U.finFrom||dates.from)}"></label><label class="f"><span>До</span><input name="to" type="date" value="${esc(U.finTo||dates.to)}"></label>
  <button class="btn">Застосувати</button></form>
- <p class="sub">${expired?'Курси застаріли · ':''}${fs().ratesDate?'Ручні або збережені курси від '+esc(fs().ratesDate):'Дату курсів не вказано'}. Зміна залишку оцінена за одним поточним набором курсів.</p>
+ <p class="sub">${expired?'Курси застаріли · ':''}${fs().ratesDate?esc(fs().rateSource||'Збережені курси')+' · '+esc(fs().ratesDate):'Дату курсів не вказано'}. Зміна залишку оцінена за одним поточним набором курсів.</p>
  ${report.missing?'<p class="alert w">Для частини операцій немає збереженого курсу до цієї валюти.</p>':''}
- </section><div class="sstats">${tile('Залишок рахунків',balance)}${tile('Доходи за період',report.missing?null:report.income)}${tile('Витрати за період',report.missing?null:report.expense)}${tile('Результат за період',report.missing?null:report.result)}${tile('Зміна залишку',from===null||to===null?null:to-from)}</div>
+ </section><div class="sstats">${tile('Залишок рахунків',balance)}${tile('Доходи за період',report.missing?null:report.income)}${tile('Витрати за період',report.missing?null:report.expense)}${tile('Результат за період',report.missing?null:report.result)}${tile('Зміна залишку',change)}</div>
  <div class="g2"><section class="card stage-record"><h2>Рахунки</h2><ul class="list">${all.map(account=>`<li class="row"><button class="linkbtn" data-act="accopen" data-id="${esc(account.id)}">${esc(account.name)}${account.archived?' · архів':''}</button><b>${esc(money(accBal(account),account.cur))}</b></li>`).join('')||'<li>У цьому просторі немає рахунків</li>'}</ul></section>
  <section class="card stage-record"><h2>Категорії витрат</h2>${report.missing?'<p>Зведення недоступне без історичних курсів.</p>':`<ul class="list">${report.groups.map(([id,total])=>`<li class="row"><button class="linkbtn" data-act="fcat" data-v="${esc(id)}">${esc(catOf2(id)?.name||'Інше')}</button><b>${esc(money(total,currency))}</b></li>`).join('')||'<li>За цей період немає витрат</li>'}</ul>`}</section></div>
- <section class="card stage-record"><h2>Останні операції за період</h2><ul class="list">${rows.slice().sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)).slice(0,6).map(txRow).join('')||'<li>За цей період немає операцій</li>'}</ul></section>`;
+ <section class="card stage-record"><h2>Останні операції за період</h2><ul class="list">${rows.slice().sort((a,b)=>(b.date+(b.time||'')).localeCompare(a.date+(a.time||''))).slice(0,6).map(txRow).join('')||'<li>За цей період немає операцій</li>'}</ul></section>`;
 }
 FORMS['finance32-view']=fd=>{
  if(!Object.hasOwn(CURS,fd.get('currency')))return;
@@ -4118,9 +4144,14 @@ FORMS['finance32-view']=fd=>{
 
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
+ if(!S.prefs.finance32Version){
+  S.prefs.finance32Version=1;
+  // Older records keep their amount, currency, dates and historical rate as originally saved.
+ }
+ const malformed=S.finTx.some(tx=>!Number.isSafeInteger(tx.amount));
  const incomplete=Cloud.hh&&!Cloud.ledger;
  const notice=incomplete?'<p class="alert w" role="status">Родинні залишки потребують підтвердженої синхронізації. Операції інших учасників можуть бути відсутні.</p>':'';
- return notice+(isFin()&&(!U.ft||U.ft==='overview')?(finEnsure(),financeOverview32()):previousFinanceScreen());
+ return (malformed?'<p class="alert w">Перевірте історичні суми: деякі записи потребують звірки.</p>':'')+notice+(isFin()&&(!U.ft||U.ft==='overview')?(finEnsure(),financeOverview32()):previousFinanceScreen());
 };
 const adapters = Object.fromEntries(SECT.map(([id])=>[id, {
  render:V[id],search:searchSources[id]?()=>recordsFor(id):null
