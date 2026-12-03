@@ -1532,7 +1532,7 @@ const accOpts=(sel,flt=()=>true,empty)=>`${empty?`<option value="">${empty}</opt
 const sortedCategories=rows=>rows.slice().sort((a,b)=>(a.order??9999)-(b.order??9999));
 const catOpts=(type,sel)=>sortedCategories(S.finCats.filter(c=>c.type===type&&(!c.archived||c.id===sel))).map(c=>`<option value="${esc(c.id)}"${c.id===sel?' selected':''}>${esc(c.name)}</option>`).join('');
 const goalOpts=sel=>`<option value="">— без цілі —</option>`+S.finGoals.filter(g=>g.status!=='done').map(g=>`<option value="${esc(g.id)}"${g.id===sel?' selected':''}>${esc(g.title)}</option>`).join('');
-const FTABS=[['overview','Огляд','dash'],['ops','Операції','receipt'],['budget','Бюджети','scale'],['envelopes','Конверти','wallet'],['funds','Накопичення','piggy'],['debts','Борги','receipt'],['accounts','Рахунки','card'],['pay','Платежі','calclock'],['goals','Цілі','target'],['fana','Аналітика','stats'],['fset','Налаштування','sliders']];
+const FTABS=[['overview','Огляд','dash'],['ops','Операції','receipt'],['budget','Бюджети','scale'],['envelopes','Конверти','wallet'],['funds','Накопичення','piggy'],['debts','Борги','receipt'],['loans','Кредити','landmark'],['accounts','Рахунки','card'],['pay','Платежі','calclock'],['goals','Цілі','target'],['fana','Аналітика','stats'],['fset','Налаштування','sliders']];
 /* --- forms --- */
 function txSplitFields(t,cur){
  return `<details class="f-wide" ${t.splits?.length?'open':''}><summary>Розподіл витрати</summary><div id="fin-split-rows">${(t.splits||[]).map(row=>txSplitRow(row,cur)).join('')}</div><button type="button" class="btn sm" data-act="fin-split-add">Додати частину</button></details>`;
@@ -4844,6 +4844,109 @@ ACT['debt-cancel-pay']=async(_button,id)=>{
   saveDebtChange(()=>{row.status='cancelled';d.history=debtHistory(d,'Скасовано операцію')});
 };
 
+const loanMethods={annuity:'Ануїтетний',equal:'Диференційований (рівні частини тіла)',manual:'Ручний графік'};
+function loanFields(debt,kind){
+ const cur=debt.cur||base(),isCard=(debt.kind||kind)==='card';
+ return `<label class="f"><span>Назва або номер договору</span><input name="contract" maxlength="60" value="${esc(debt.contract||'')}" placeholder="Без секретних реквізитів"></label>
+ ${filterField('Метод','method',isCard?{manual:'Фактичні нарахування та ручний графік'}:loanMethods,debt.method||(isCard?'manual':'annuity'))}
+ ${filterField('Ставка','rateType',{fixed:'Фіксована',variable:'Змінна'},debt.rateType||'fixed')}
+ <label class="f"><span>Річна ставка, %</span><input name="annualRate" inputmode="decimal" value="${esc(debt.annualRate||'0')}"></label>
+ <label class="f"><span>Зміни ставки (дата і відсоток у рядку)</span><textarea name="rateHistory" rows="3">${esc((debt.rateHistory||[]).map(r=>r.date+' '+r.rate).join('\n'))}</textarea></label>
+ <label class="f"><span>Перший платіж</span><input name="first" type="date" value="${esc(debt.first||'')}"></label>
+ <label class="f"><span>Кількість платежів</span><input name="count" type="number" min="1" max="360" value="${esc(debt.count||12)}"></label>
+ ${filterField('Періодичність','frequency',{monthly:'Щомісяця',weekly:'Щотижня'},debt.frequency||'monthly')}
+ <label class="f"><span>Комісія за платіж</span><input name="scheduleFee" inputmode="decimal" value="${esc(debtValue(debt.scheduleFee,cur))}"></label>
+ <label class="f f-wide"><span>Ручний графік. У рядку дата; тіло; відсотки; комісія. Позначка «скасовано» після комісії скасовує рядок.</span><textarea name="manual" rows="4" placeholder="2027-01-15; 1000; 125; 20">${esc(debt.method==='manual'?(debt.terms||[]).map(r=>[r.date,...['principal','interest','fee'].map(key=>financeLedger.input(r[key]||0,cur)),...(r.cancelled?['скасовано']:[])].join('; ')).join('\n'):'')}</textarea></label>
+ <p class="sub f-wide">Автоматичний графік є оцінкою. Для денних відсотків або умов конкретного банку внесіть підтверджені суми вручну.</p>
+ ${(debt.kind||kind)==='installment'?installmentFields(debt):''}`;
+}
+function normalizedDebtRate(value){
+ const text=String(value||'0').trim().replace(',','.'),ratio=financeLedger.decimal(text);
+ return ratio&&ratio.n>=0n&&ratio.n<=ratio.d*1000n?text:null;
+}
+function validDebtDate(value){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+ const date=new Date(value+'T00:00:00Z');
+ return Number.isFinite(+date)&&date.toISOString().slice(0,10)===value;
+}
+function loanSchedule(debt,amount,first,count,fixedPayment=0){
+ return obligations.schedule({amount,first,count,method:debt.method,frequency:debt.frequency,rate:debt.annualRate,
+  rates:debt.rateType==='variable'?debt.rateHistory:[],fee:debt.scheduleFee,fixedPayment});
+}
+function readLoan(fd,old,kind,cur,opening){
+ const method=kind==='card'?'manual':fd.get('method'),annualRate=normalizedDebtRate(fd.get('annualRate')),rateType=fd.get('rateType');
+ const frequency=fd.get('frequency'),first=fd.get('first'),count=Number(fd.get('count')),scheduleFee=debtAmount(fd.get('scheduleFee'),cur);
+ const historyText=fd.get('rateHistory').trim();
+ const rateHistory=historyText?historyText.split('\n').map(line=>{
+  const [date,rate,...rest]=line.trim().split(/\s+/);
+  return {date,rate:rate&&!rest.length?normalizedDebtRate(rate):null};
+ }):[];
+ const error=text=>{toast(text,'err');return null};
+ if(annualRate===null||!Object.hasOwn(loanMethods,method)||!Number.isSafeInteger(scheduleFee)||scheduleFee<0||
+   rateHistory.some(row=>!validDebtDate(row.date)||row.rate===null)||new Set(rateHistory.map(row=>row.date)).size!==rateHistory.length)
+  return error('Перевірте ставки й комісію');
+ const linked=kind==='installment'?readInstallment(fd,old,cur):{};
+ if(!linked)return null;
+ const amount=kind==='installment'?linked.cost-linked.deposit:opening;
+ let terms=old?.terms||[];
+ const parameters={method,annualRate,rateType,frequency,first,count,scheduleFee,rateHistory,...linked,contract:fd.get('contract').trim()};
+ if(method==='manual'){
+  const text=fd.get('manual').trim();
+  terms=text?text.split('\n').map(line=>{
+   const [date,p,i,f,flag]=line.split(';').map(value=>value.trim());
+   return {id:date,date,principal:debtAmount(p,cur),interest:debtAmount(i,cur),fee:debtAmount(f,cur),cancelled:flag==='скасовано'};
+  }):[];
+  if(terms.length>360||new Set(terms.map(row=>row.date)).size!==terms.length||
+    terms.some(row=>!validDebtDate(row.date)||row.date<fd.get('start')||
+    ![row.principal,row.interest,row.fee].every(value=>Number.isSafeInteger(value)&&value>=0)||!obligations.paymentTotal(row)))
+   return error('Перевірте дати й суми ручного графіка');
+  if(old&&debtRows(old.id).some(row=>row.termId&&financeLedger.posted(row)&&!terms.some(term=>term.id===row.termId&&!term.cancelled)))
+   return error('Збережіть рядки з підтвердженими платежами');
+  terms.sort((a,b)=>a.date.localeCompare(b.date));
+ }else{
+  if(!validDebtDate(first)||first<fd.get('start')||!Number.isInteger(count)||count<1||count>360||!amount)
+   return error('Вкажіть дату, суму та кількість платежів');
+  const changed=!old||['method','annualRate','rateType','frequency','first','count','scheduleFee','rateHistory'].some(key=>JSON.stringify(old[key])!==JSON.stringify(parameters[key]));
+  if(changed&&old&&debtRows(old.id).some(row=>row.debtRole==='repay'&&financeLedger.posted(row)))
+   return error('Для чинного кредиту перегляньте майбутній графік через дострокове погашення');
+  if(changed)terms=loanSchedule(parameters,amount,first,count);
+ }
+ return {...parameters,terms};
+}
+ACT['debt-reschedule']=(_b,id)=>{
+ const d=find(S.finDebts,id);if(!d||!canWriteDebt()||d.status==='archive')return;
+ if(d.method==='manual'){debtModal(d);return}
+ const next=nextDebtTerm(d);
+ openModal('Попередній перегляд графіка',`<form class="fgrid" data-form="debt-reschedule">
+ <input type="hidden" name="id" value="${esc(id)}">
+ <p class="sub f-wide">Спочатку підтвердьте фактичне дострокове погашення поза графіком. Далі оберіть, що змінити для майбутніх платежів.</p>
+ ${filterField('Результат','mode',{amount:'Зменшити платіж',term:'Скоротити строк'},'amount')}
+ <label class="f"><span>Дата нового графіка</span><input name="first" type="date" required value="${esc(next?.date||today())}"></label>
+ ${saveBtns('Переглянути')}</form>`);
+};
+FORMS['debt-reschedule']=fd=>{
+ const d=find(S.finDebts,fd.get('id'));if(!d||!canWriteDebt()||d.method==='manual')return;
+ const rows=debtRows(d.id),state=debtState(d),old=debtTerms(d),first=fd.get('first');
+ const previous=old.filter(row=>rows.some(tx=>tx.termId===row.id&&financeLedger.posted(tx)));
+ const remaining=old.filter(row=>!previous.includes(row)&&!row.cancelled);
+ if(!state.remaining||!remaining.length||!validDebtDate(first)||first<today()||previous.some(row=>row.date>=first)){
+  toast('Перевірте залишок та дату нового графіка','err');return;
+ }
+ const payment=fd.get('mode')==='term'?remaining[0].principal+remaining[0].interest:0;
+ const next=loanSchedule(d,state.remaining,first,remaining.length,payment);
+ const signature=JSON.stringify([d,rows]);
+ U.debtPreview={id:d.id,signature,terms:[...previous,...next]};
+ openModal('Перевірте новий графік',`<p class="sub">Графік набуде чинності після підтвердження.</p>${debtScheduleHtml(d,next,rows)}
+ <button class="btn pri" data-act="debt-reschedule-confirm">Зберегти новий графік</button>`);
+};
+ACT['debt-reschedule-confirm']=()=>{
+ const preview=U.debtPreview,d=preview&&find(S.finDebts,preview.id);
+ if(!d||!canWriteDebt()||preview.signature!==JSON.stringify([d,debtRows(d.id)])){
+  toast('Після перегляду дані змінилися. Повторіть розрахунок.','err');return;
+ }
+ saveDebtChange(()=>{d.terms=preview.terms;d.history=debtHistory(d,'Перераховано майбутній графік');U.debtPreview=null});
+};
+
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
  if(!S.prefs.finance34Version)S.prefs.finance34Version=1;
@@ -4854,7 +4957,7 @@ V.fin=()=>{
  }
  const malformed=S.finTx.some(tx=>!Number.isSafeInteger(tx.amount));
  const incomplete=Cloud.hh&&!Cloud.ledger;
- if(isFin()&&U.ft==='debts'){finEnsure();return debtScreen(U.ft)}
+ if(isFin()&&['debts','loans'].includes(U.ft)){finEnsure();return debtScreen(U.ft)}
  if(isFin()&&U.ft==='funds'){finEnsure();return reserveScreen('fund')}
  if(isFin()&&U.ft==='envelopes'){finEnsure();return reserveScreen('envelope')}
  if(isFin()&&U.ft==='budget'){finEnsure();return budgetScreen()}
