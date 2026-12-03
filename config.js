@@ -1,6 +1,5 @@
-// «Мій простір» — підключення до Supabase
+// Public browser configuration for the isolated test deployment.
 window.MP_CONFIG = {
-  supabaseUrl: "https://gxnudcfimncihpljufri.supabase.co",
-  supabaseAnonKey: "sb_publishable_R7cMj64ZY_-nXqkGvunH5g_TWMrwV5J"
+  supabaseUrl: 'https://dfqvdmgeiyagydomwntn.supabase.co',
+  supabasePublishableKey: 'sb_publishable_ANKbka6xCZpsg_rwVI-8uA_f__uBAJk'
 };
-

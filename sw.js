@@ -1,9 +1,9 @@
 // Мій простір — офлайн-ресурси застосунку
 const SCOPE = self.registration.scope;
 const CACHE_PREFIX = 'mp-shell:' + SCOPE + ':';
-const CACHE = CACHE_PREFIX + '6';
+const CACHE = CACHE_PREFIX + '7-test';
 const SHELL = new Set([
-  './', './index.html', './config.js', './vendor/supabase.js', './vendor/591.supabase.js',
+  './', './index.html', './config.js', './vendor/supabase.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png',
   './icon-maskable-512.png', './apple-touch-icon.png',
 ].map(path => new URL(path, SCOPE).href));

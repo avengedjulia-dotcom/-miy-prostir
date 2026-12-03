@@ -607,7 +607,7 @@ details.more summary{cursor:pointer;font-weight:700;padding:8px 0;color:var(--in
 <script src="vendor/supabase.js"></script>
 <script>
 {
-const KEY='miy-prostir-v1';
+const KEY='miy-prostir-test-v1';
 const $=s=>document.querySelector(s);
 const IP={"home": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" /><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" />", "today": "<circle cx=\"12\" cy=\"12\" r=\"4\" /><path d=\"M12 2v2\" /><path d=\"M12 20v2\" /><path d=\"m4.93 4.93 1.41 1.41\" /><path d=\"m17.66 17.66 1.41 1.41\" /><path d=\"M2 12h2\" /><path d=\"M20 12h2\" /><path d=\"m6.34 17.66-1.41 1.41\" /><path d=\"m19.07 4.93-1.41 1.41\" />", "calendar": "<path d=\"M8 2v4\" /><path d=\"M16 2v4\" /><rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\" /><path d=\"M3 10h18\" /><path d=\"M8 14h.01\" /><path d=\"M12 14h.01\" /><path d=\"M16 14h.01\" /><path d=\"M8 18h.01\" /><path d=\"M12 18h.01\" /><path d=\"M16 18h.01\" />", "tasks": "<path d=\"m3 17 2 2 4-4\" /><path d=\"m3 7 2 2 4-4\" /><path d=\"M13 6h8\" /><path d=\"M13 12h8\" /><path d=\"M13 18h8\" />", "shop": "<path d=\"m15 11-1 9\" /><path d=\"m19 11-4-7\" /><path d=\"M2 11h20\" /><path d=\"m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4\" /><path d=\"M4.5 15.5h15\" /><path d=\"m5 11 4-7\" /><path d=\"m9 11 1 9\" />", "recipes": "<path d=\"M17 21a1 1 0 0 0 1-1v-5.35c0-.457.316-.844.727-1.041a4 4 0 0 0-2.134-7.589 5 5 0 0 0-9.186 0 4 4 0 0 0-2.134 7.588c.411.198.727.585.727 1.041V20a1 1 0 0 0 1 1Z\" /><path d=\"M6 17h12\" />", "wish": "<path d=\"M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z\" />", "notes": "<path d=\"M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z\" /><path d=\"M15 3v4a2 2 0 0 0 2 2h4\" />", "stats": "<path d=\"M3 3v16a2 2 0 0 0 2 2h16\" /><path d=\"M18 17V9\" /><path d=\"M13 17V5\" /><path d=\"M8 17v-3\" />", "plus": "<path d=\"M5 12h14\" /><path d=\"M12 5v14\" />", "minus": "<path d=\"M5 12h14\" />", "search": "<circle cx=\"11\" cy=\"11\" r=\"8\" /><path d=\"m21 21-4.3-4.3\" />", "edit": "<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\" /><path d=\"m15 5 4 4\" />", "trash": "<path d=\"M3 6h18\" /><path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\" /><path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\" /><line x1=\"10\" x2=\"10\" y1=\"11\" y2=\"17\" /><line x1=\"14\" x2=\"14\" y1=\"11\" y2=\"17\" />", "more": "<circle cx=\"12\" cy=\"12\" r=\"1\" /><circle cx=\"19\" cy=\"12\" r=\"1\" /><circle cx=\"5\" cy=\"12\" r=\"1\" />", "tick": "<path d=\"M20 6 9 17l-5-5\" />", "right": "<path d=\"M5 12h14\" /><path d=\"m12 5 7 7-7 7\" />", "left": "<path d=\"m12 19-7-7 7-7\" /><path d=\"M19 12H5\" />", "chl": "<path d=\"m15 18-6-6 6-6\" />", "chr": "<path d=\"m9 18 6-6-6-6\" />", "x": "<path d=\"M18 6 6 18\" /><path d=\"m6 6 12 12\" />", "link": "<path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\" /><path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\" />", "share": "<circle cx=\"18\" cy=\"5\" r=\"3\" /><circle cx=\"6\" cy=\"12\" r=\"3\" /><circle cx=\"18\" cy=\"19\" r=\"3\" /><line x1=\"8.59\" x2=\"15.42\" y1=\"13.51\" y2=\"17.49\" /><line x1=\"15.41\" x2=\"8.59\" y1=\"6.51\" y2=\"10.49\" />", "lock": "<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\" /><path d=\"M7 11V7a5 5 0 0 1 10 0v4\" />", "pin": "<path d=\"M12 17v5\" /><path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\" />", "pinoff": "<path d=\"M12 17v5\" /><path d=\"M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89\" /><path d=\"m2 2 20 20\" /><path d=\"M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11\" />", "copy": "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" /><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" />", "check": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /><path d=\"m9 12 2 2 4-4\" />", "trashc": "<path d=\"M3 6h18\" /><path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\" /><path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\" />", "bell": "<path d=\"M10.268 21a2 2 0 0 0 3.464 0\" /><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\" />", "settings": "<path d=\"M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z\" /><circle cx=\"12\" cy=\"12\" r=\"3\" />", "collapse": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /><path d=\"M9 3v18\" /><path d=\"m16 15-3-3 3-3\" />", "expand": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /><path d=\"M9 3v18\" /><path d=\"m14 9 3 3-3 3\" />", "moon": "<path d=\"M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z\" />", "sun": "<circle cx=\"12\" cy=\"12\" r=\"4\" /><path d=\"M12 2v2\" /><path d=\"M12 20v2\" /><path d=\"m4.93 4.93 1.41 1.41\" /><path d=\"m17.66 17.66 1.41 1.41\" /><path d=\"M2 12h2\" /><path d=\"M20 12h2\" /><path d=\"m6.34 17.66-1.41 1.41\" /><path d=\"m19.07 4.93-1.41 1.41\" />", "auto": "<path d=\"M12 8a2.83 2.83 0 0 0 4 4 4 4 0 1 1-4-4\" /><path d=\"M12 2v2\" /><path d=\"M12 20v2\" /><path d=\"m4.9 4.9 1.4 1.4\" /><path d=\"m17.7 17.7 1.4 1.4\" /><path d=\"M2 12h2\" /><path d=\"M20 12h2\" /><path d=\"m6.3 17.7-1.4 1.4\" /><path d=\"m19.1 4.9-1.4 1.4\" />", "grid": "<rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\" /><rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\" /><rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\" /><rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\" />", "list": "<path d=\"M3 12h.01\" /><path d=\"M3 18h.01\" /><path d=\"M3 6h.01\" /><path d=\"M8 12h13\" /><path d=\"M8 18h13\" /><path d=\"M8 6h13\" />", "kanban": "<path d=\"M6 5v11\" /><path d=\"M12 5v6\" /><path d=\"M18 5v14\" />", "grip": "<circle cx=\"9\" cy=\"12\" r=\"1\" /><circle cx=\"9\" cy=\"5\" r=\"1\" /><circle cx=\"9\" cy=\"19\" r=\"1\" /><circle cx=\"15\" cy=\"12\" r=\"1\" /><circle cx=\"15\" cy=\"5\" r=\"1\" /><circle cx=\"15\" cy=\"19\" r=\"1\" />", "eyeoff": "<path d=\"M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49\" /><path d=\"M14.084 14.158a3 3 0 0 1-4.242-4.242\" /><path d=\"M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143\" /><path d=\"m2 2 20 20\" />", "eye": "<path d=\"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0\" /><circle cx=\"12\" cy=\"12\" r=\"3\" />", "resize": "<polyline points=\"15 3 21 3 21 9\" /><polyline points=\"9 21 3 21 3 15\" /><line x1=\"21\" x2=\"14\" y1=\"3\" y2=\"10\" /><line x1=\"3\" x2=\"10\" y1=\"21\" y2=\"14\" />", "palette": "<circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\" /><circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\" /><circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" /><circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\" /><path d=\"M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z\" />", "reset": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /><path d=\"M3 3v5h5\" />", "up": "<path d=\"m5 12 7-7 7 7\" /><path d=\"M12 19V5\" />", "down": "<path d=\"M12 5v14\" /><path d=\"m19 12-7 7-7-7\" />", "clock": "<circle cx=\"12\" cy=\"12\" r=\"10\" /><polyline points=\"12 6 12 12 16 14\" />", "repeat": "<path d=\"m17 2 4 4-4 4\" /><path d=\"M3 11v-1a4 4 0 0 1 4-4h14\" /><path d=\"m7 22-4-4 4-4\" /><path d=\"M21 13v1a4 4 0 0 1-4 4H3\" />", "user": "<path d=\"M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2\" /><circle cx=\"12\" cy=\"7\" r=\"4\" />", "flag": "<path d=\"M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z\" /><line x1=\"4\" x2=\"4\" y1=\"22\" y2=\"15\" />", "image": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\" /><circle cx=\"9\" cy=\"9\" r=\"2\" /><path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\" />", "ext": "<path d=\"M15 3h6v6\" /><path d=\"M10 14 21 3\" /><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\" />", "star": "<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\" />", "menu": "<line x1=\"4\" x2=\"20\" y1=\"12\" y2=\"12\" /><line x1=\"4\" x2=\"20\" y1=\"6\" y2=\"6\" /><line x1=\"4\" x2=\"20\" y1=\"18\" y2=\"18\" />", "dash": "<rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\" /><rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\" /><rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\" /><rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\" />", "gift": "<rect x=\"3\" y=\"8\" width=\"18\" height=\"4\" rx=\"1\" /><path d=\"M12 8v13\" /><path d=\"M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7\" /><path d=\"M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5\" />", "cart": "<circle cx=\"8\" cy=\"21\" r=\"1\" /><circle cx=\"19\" cy=\"21\" r=\"1\" /><path d=\"M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12\" />", "spark": "<path d=\"M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z\" /><path d=\"M20 3v4\" /><path d=\"M22 5h-4\" /><path d=\"M4 17v2\" /><path d=\"M5 18H3\" />", "cloud": "<path d=\"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z\" />", "cloudoff": "<path d=\"m2 2 20 20\" /><path d=\"M5.782 5.782A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.307-.193\" /><path d=\"M21.532 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7.008 7.008 0 0 0 10 5.07\" />", "sync": "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" /><path d=\"M21 3v5h-5\" /><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" /><path d=\"M8 16H3v5\" />", "users": "<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\" /><circle cx=\"9\" cy=\"7\" r=\"4\" /><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\" /><path d=\"M16 3.13a4 4 0 0 1 0 7.75\" />", "logout": "<path d=\"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4\" /><polyline points=\"16 17 21 12 16 7\" /><line x1=\"21\" x2=\"9\" y1=\"12\" y2=\"12\" />", "userplus": "<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\" /><circle cx=\"9\" cy=\"7\" r=\"4\" /><line x1=\"19\" x2=\"19\" y1=\"8\" y2=\"14\" /><line x1=\"22\" x2=\"16\" y1=\"11\" y2=\"11\" />", "cloudalert": "<path d=\"M12 12v4\" /><path d=\"M12 20h.01\" /><path d=\"M17 18h.5a1 1 0 0 0 0-9h-1.79A7 7 0 1 0 7 17.708\" />", "phone": "<rect width=\"14\" height=\"20\" x=\"5\" y=\"2\" rx=\"2\" ry=\"2\" /><path d=\"M12 18h.01\" />", "mail": "<rect width=\"20\" height=\"16\" x=\"2\" y=\"4\" rx=\"2\" /><path d=\"m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7\" />", "key": "<path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\" /><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" />", "zap": "<path d=\"M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z\" />", "utensils": "<path d=\"M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2\" /><path d=\"M7 2v20\" /><path d=\"M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7\" />", "bus": "<path d=\"M8 6v6\" /><path d=\"M15 6v6\" /><path d=\"M2 12h19.6\" /><path d=\"M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3\" /><circle cx=\"7\" cy=\"18\" r=\"2\" /><path d=\"M9 18h5\" /><circle cx=\"16\" cy=\"18\" r=\"2\" />", "car": "<path d=\"M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2\" /><circle cx=\"7\" cy=\"17\" r=\"2\" /><path d=\"M9 17h6\" /><circle cx=\"17\" cy=\"17\" r=\"2\" />", "paw": "<circle cx=\"11\" cy=\"4\" r=\"2\" /><circle cx=\"18\" cy=\"8\" r=\"2\" /><circle cx=\"20\" cy=\"16\" r=\"2\" /><path d=\"M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z\" />", "health": "<path d=\"M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z\" /><path d=\"M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27\" />", "shirt": "<path d=\"M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z\" />", "sofa": "<path d=\"M20 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v3\" /><path d=\"M2 16a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0z\" /><path d=\"M4 18v2\" /><path d=\"M20 18v2\" /><path d=\"M12 4v9\" />", "ticket": "<path d=\"M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z\" /><path d=\"M13 5v2\" /><path d=\"M13 17v2\" /><path d=\"M13 11v2\" />", "plane": "<path d=\"M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z\" />", "laptop": "<path d=\"M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16\" />", "edu": "<path d=\"M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z\" /><path d=\"M22 10v6\" /><path d=\"M6 12.5V16a6 3 0 0 0 12 0v-3.5\" />", "wifi": "<path d=\"M12 20h.01\" /><path d=\"M2 8.82a15 15 0 0 1 20 0\" /><path d=\"M5 12.859a10 10 0 0 1 14 0\" /><path d=\"M8.5 16.429a5 5 0 0 1 7 0\" />", "charity": "<path d=\"M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16\" /><path d=\"m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9\" /><path d=\"m2 15 6 6\" /><path d=\"M19.5 8.5c.7-.7 1.5-1.6 1.5-2.7A2.73 2.73 0 0 0 16 4a2.78 2.78 0 0 0-5 1.8c0 1.2.8 2 1.5 2.8L16 12Z\" />", "landmark": "<line x1=\"3\" x2=\"21\" y1=\"22\" y2=\"22\" /><line x1=\"6\" x2=\"6\" y1=\"18\" y2=\"11\" /><line x1=\"10\" x2=\"10\" y1=\"18\" y2=\"11\" /><line x1=\"14\" x2=\"14\" y1=\"18\" y2=\"11\" /><line x1=\"18\" x2=\"18\" y1=\"18\" y2=\"11\" /><polygon points=\"12 2 20 7 4 7\" />", "percent": "<line x1=\"19\" x2=\"5\" y1=\"5\" y2=\"19\" /><circle cx=\"6.5\" cy=\"6.5\" r=\"2.5\" /><circle cx=\"17.5\" cy=\"17.5\" r=\"2.5\" />", "other": "<circle cx=\"12\" cy=\"12\" r=\"10\" /><path d=\"M17 12h.01\" /><path d=\"M12 12h.01\" /><path d=\"M7 12h.01\" />", "briefcase": "<path d=\"M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16\" /><rect width=\"20\" height=\"14\" x=\"2\" y=\"6\" rx=\"2\" />", "banknote": "<rect width=\"20\" height=\"12\" x=\"2\" y=\"6\" rx=\"2\" /><circle cx=\"12\" cy=\"12\" r=\"2\" /><path d=\"M6 12h.01M18 12h.01\" />", "award": "<path d=\"m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47l-3.58-2.687a1 1 0 0 0-1.197 0l-3.586 2.686a.5.5 0 0 1-.81-.469l1.514-8.526\" /><circle cx=\"12\" cy=\"8\" r=\"6\" />", "coins": "<circle cx=\"8\" cy=\"8\" r=\"6\" /><path d=\"M18.09 10.37A6 6 0 1 1 10.34 18\" /><path d=\"M7 6h1v4\" /><path d=\"m16.71 13.88.7.71-2.82 2.82\" />", "trendup": "<polyline points=\"22 7 13.5 15.5 8.5 10.5 2 17\" /><polyline points=\"16 7 22 7 22 13\" />", "trenddown": "<polyline points=\"22 17 13.5 8.5 8.5 13.5 2 7\" /><polyline points=\"16 17 22 17 22 11\" />", "tag": "<path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\" /><circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" />", "circleplus": "<circle cx=\"12\" cy=\"12\" r=\"10\" /><path d=\"M8 12h8\" /><path d=\"M12 8v8\" />", "wallet": "<path d=\"M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1\" /><path d=\"M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4\" />", "card": "<rect width=\"20\" height=\"14\" x=\"2\" y=\"5\" rx=\"2\" /><line x1=\"2\" x2=\"22\" y1=\"10\" y2=\"10\" />", "swap": "<path d=\"M8 3 4 7l4 4\" /><path d=\"M4 7h16\" /><path d=\"m16 21 4-4-4-4\" /><path d=\"M20 17H4\" />", "piggy": "<path d=\"M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20h4v-2h3v2h4v-4c1-.5 1.7-1 2-2h2v-4h-2c0-1-.5-1.5-1-2V5z\" /><path d=\"M2 9v1c0 1.1.9 2 2 2h1\" /><path d=\"M16 11h.01\" />", "target": "<circle cx=\"12\" cy=\"12\" r=\"10\" /><circle cx=\"12\" cy=\"12\" r=\"6\" /><circle cx=\"12\" cy=\"12\" r=\"2\" />", "calclock": "<path d=\"M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5\" /><path d=\"M16 2v4\" /><path d=\"M8 2v4\" /><path d=\"M3 10h5\" /><path d=\"M17.5 17.5 16 16.3V14\" /><circle cx=\"16\" cy=\"16\" r=\"6\" />", "receipt": "<path d=\"M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z\" /><path d=\"M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8\" /><path d=\"M12 17.5v-11\" />", "undo": "<path d=\"M9 14 4 9l5-5\" /><path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11\" />", "sliders": "<line x1=\"21\" x2=\"14\" y1=\"4\" y2=\"4\" /><line x1=\"10\" x2=\"3\" y1=\"4\" y2=\"4\" /><line x1=\"21\" x2=\"12\" y1=\"12\" y2=\"12\" /><line x1=\"8\" x2=\"3\" y1=\"12\" y2=\"12\" /><line x1=\"21\" x2=\"16\" y1=\"20\" y2=\"20\" /><line x1=\"12\" x2=\"3\" y1=\"20\" y2=\"20\" /><line x1=\"14\" x2=\"14\" y1=\"2\" y2=\"6\" /><line x1=\"8\" x2=\"8\" y1=\"10\" y2=\"14\" /><line x1=\"16\" x2=\"16\" y1=\"18\" y2=\"22\" />", "scale": "<path d=\"m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z\" /><path d=\"m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z\" /><path d=\"M7 21h10\" /><path d=\"M12 3v18\" /><path d=\"M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2\" />", "sparkles": "<path d=\"M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z\" /><path d=\"M20 3v4\" /><path d=\"M22 5h-4\" /><path d=\"M4 17v2\" /><path d=\"M5 18H3\" />", "skip": "<polygon points=\"5 4 15 12 5 20 5 4\" /><line x1=\"19\" x2=\"19\" y1=\"5\" y2=\"19\" />", "ban": "<circle cx=\"12\" cy=\"12\" r=\"10\" /><path d=\"m4.9 4.9 14.2 14.2\" />", "info": "<circle cx=\"12\" cy=\"12\" r=\"10\" /><path d=\"M12 16v-4\" /><path d=\"M12 8h.01\" />", "lightbulb": "<path d=\"M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5\" /><path d=\"M9 18h6\" /><path d=\"M10 22h4\" />", "vault": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /><circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" /><path d=\"m7.9 7.9 2.7 2.7\" /><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" /><path d=\"m13.4 10.6 2.7-2.7\" /><circle cx=\"7.5\" cy=\"16.5\" r=\".5\" fill=\"currentColor\" /><path d=\"m7.9 16.1 2.7-2.7\" /><circle cx=\"16.5\" cy=\"16.5\" r=\".5\" fill=\"currentColor\" /><path d=\"m13.4 13.4 2.7 2.7\" /><circle cx=\"12\" cy=\"12\" r=\"2\" />", "house": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" /><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" />", "shopcart": "<circle cx=\"8\" cy=\"21\" r=\"1\" /><circle cx=\"19\" cy=\"21\" r=\"1\" /><path d=\"M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12\" />", "gamepad": "<line x1=\"6\" x2=\"10\" y1=\"11\" y2=\"11\" /><line x1=\"8\" x2=\"8\" y1=\"9\" y2=\"13\" /><line x1=\"15\" x2=\"15.01\" y1=\"12\" y2=\"12\" /><line x1=\"18\" x2=\"18.01\" y1=\"10\" y2=\"10\" /><path d=\"M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z\" />"};
 const I={};for(const k in IP)I[k]=`<svg class="ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IP[k]}</svg>`;
@@ -680,7 +680,7 @@ function normalize(d){const b=blank();if(!d||typeof d!=='object')return b;for(co
  if(!['list','cards','kanban'].includes(b.prefs.tview))b.prefs.tview='list';if(!['list','cards'].includes(b.prefs.sview))b.prefs.sview='list';if(!['month','week','day'].includes(b.prefs.cview))b.prefs.cview='week';if(!['system','light','dark'].includes(b.prefs.theme))b.prefs.theme='system';b.templates.forEach(t=>{if(!Array.isArray(t.items))t.items=[]});return b}
 let S;try{S=normalize(JSON.parse(localStorage.getItem(KEY)))}catch(e){S=blank()}
 let lastErr=0;
-function save(){window.__mpSched&&setTimeout(window.__mpSched,0);try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){if(Date.now()-lastErr>4000){toast('Не вдалося зберегти: можливо, закінчилось місце в браузері (фото займають найбільше)','err');lastErr=Date.now()}}}
+function save(){window.__mpSched&&setTimeout(window.__mpSched,0);try{if(window.__mpCloud)window.__mpCloud.storeLocal();else localStorage.setItem(KEY,JSON.stringify(S))}catch(e){if(Date.now()-lastErr>4000){toast('Не вдалося зберегти: можливо, закінчилось місце в браузері (фото займають найбільше)','err');lastErr=Date.now()}}}
 
 const U={view:'today',tf:'open',tp:'',calM:today().slice(0,8)+'01',calSel:today(),shopTab:'all',shopCat:'',wl:'all',wc:'',rtag:'',week:weekStart(today()),open:new Set(),openT:new Set(),serv:{},share:null,sr:[],sp:30,edit:false,swOpen:'',ws:'',showDone:false,qpre:null,nf:[],keepScroll:false};
 
@@ -1467,9 +1467,17 @@ function budgetOf(key){return S.finBudgets.find(b=>b.id===key)}
 function budgetLimits(key){const b=budgetOf(key);if(b)return b.limits||{};const o={};S.finCats.forEach(c=>{if(c.type==='expense'&&c.limit)o[c.id]=c.limit});return o}
 function bstate(p){const[t1,t2,t3]=fs().th||[75,90,100];return p>t3?['over','Перевищено','#E5322D']:p>=t3?['full','Ліміт вичерпано','#FF657D']:p>=t2?['near','Майже ліміт','#FF9854']:p>=t1?['warn','Увага','#FFE36B']:['ok','У межах','#70D4AB']}
 /* --- privacy for sync --- */
-window.__finPriv=(k,x)=>{if(k==='finAccounts')return!x.shared;const ap=id=>{const a=accOf(id);return a?!a.shared:null};
- if(k==='finTx'){const a1=ap(x.accId),a2=x.accTo?ap(x.accTo):null;if(a1===null&&a2===null)return x.scope==='personal';return(a1!==false)&&(a2===null||a2!==false)}
- if(k==='finPay')return ap(x.accId)===true||!!x.private;if(k==='finGoals')return x.family===false;return false};
+window.__finPriv=(k,x)=>{
+ if(x.private)return true;
+ if(k==='finAccounts')return x.shared!==true;
+ const privateRef=(kind,id)=>!!id&&(!find(S[kind],id)||Cloud.isPriv(kind,find(S[kind],id)));
+ if(k==='finTx')return x.scope==='personal'||privateRef('finAccounts',x.accId)||
+  privateRef('finAccounts',x.accTo)||privateRef('finGoals',x.goalId)||
+  privateRef('finPay',x.payId)||privateRef('wish',x.wishId);
+ if(k==='finPay')return privateRef('finAccounts',x.accId);
+ if(k==='finGoals')return x.family===false||privateRef('finAccounts',x.accId)||privateRef('wish',x.wishId);
+ return k==='finBudgets'&&x.scope==='personal';
+};
 /* --- UI helpers --- */
 const catIc=(c,sz=40)=>`<span class="cic" style="--c:${esc(c?.color||'#C9C9C2')};width:${sz}px;height:${sz}px">${I[c?.icon]||I.other}</span>`;
 const accOpts=(sel,flt=()=>true,empty)=>`${empty?`<option value="">${empty}</option>`:''}${visAccs().filter(flt).map(a=>`<option value="${esc(a.id)}"${a.id===sel?' selected':''}>${esc(a.name)} · ${esc(a.cur)}</option>`).join('')}`;
@@ -1913,84 +1921,295 @@ mq.addEventListener&&mq.addEventListener('change',()=>{if(S.prefs.theme==='syste
 const mm=matchMedia('(max-width:760px)');mm.addEventListener&&mm.addEventListener('change',()=>{if(U.view==='calendar')render()});
 $('#logo').innerHTML=I.dash;$('#sicon').innerHTML=I.search;$('#qaBtn').innerHTML=I.plus+'<span>Швидко додати</span>';$('#mx').innerHTML=I.x;$('#bellIc').innerHTML=I.bell;$('#msBtn').innerHTML=I.search;$('#setBtn').innerHTML=I.settings+'<span class="nlb">Налаштування</span>';$('#setBtnM').innerHTML=I.settings;$('#sbBtn').innerHTML=I[S.prefs.sbc?'expand':'collapse']+'<span class="nlb">Згорнути</span>';$('#footIc').innerHTML=I.lock;
 window.addEventListener('hashchange',route);
-window.addEventListener('storage',e=>{if(e.key===KEY){try{S=normalize(JSON.parse(e.newValue))}catch(_){}render()}});
+window.addEventListener('storage',e=>{if(e.key===KEY&&!window.__mpCloud?.profile){S=normalize(lsGet(KEY,null));render()}});
 
 /* ========== cloud: Supabase sync ========== */
 const KINDS=['people','finSet','finCats','finAccounts','finGoals','finPay','finBudgets','wishLists','tasks','events','shop','stock','recipes','menu','templates','wish','notes','hist','log','finTx','homeItems','trashItems','archiveItems'];
-const CLIENT=uid()+uid();
-const fnv=s=>{let h=0x811c9dc5;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)}return(h>>>0).toString(36)};
+const canonicalJSON=value=>JSON.stringify(value,(_key,item)=>{
+ if(!item||typeof item!=='object'||Array.isArray(item))return item;
+ return Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]]));
+});
+const recordFingerprint=(data,priv)=>{
+ const text=canonicalJSON([priv,data]);
+ let a=0x811c9dc5,b=0x9e3779b9;
+ for(let i=0;i<text.length;i++){
+  a=Math.imul(a^text.charCodeAt(i),0x01000193);
+  b=Math.imul(b^text.charCodeAt(i),0x85ebca6b);
+ }
+ return text.length+':'+(a>>>0).toString(36)+':'+(b>>>0).toString(36);
+};
 const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
-const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&c.supabaseAnonKey)}})();
+const authReturnUrl=()=>new URL('./',location.href).href;
+const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
 const SYNC_TXT={local:'Лише цей пристрій',out:'Не виконано вхід',nohh:'Без родини',ok:'Синхронізовано',sync:'Синхронізація…',offline:'Офлайн — зміни збережуться',err:'Помилка синхронізації',boot:'Підключення…'};
-const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:lsGet('mp-cloud-snap',{}),timer:null,pushing:false,chan:null,pendingJoin:'',lastErr:'',
- storeLocal(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}},
+const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},conflicts:[],profile:null,bootId:0,timer:null,running:null,chan:null,pendingJoin:'',lastErr:'',
+ storeLocal(){localStorage.setItem(this.profile||KEY,JSON.stringify(this.profile?{state:S,snap:this.snap}:S))},
  set(st,err){this.state=st;if(err)this.lastErr=String(err.message||err);window.__mpHH=!!(this.hh&&this.user);window.__mpUid=this.user?this.user.id:'';
   const b=$('#syncBtn');if(b){b.innerHTML=I[{local:'cloudoff',out:'cloudoff',nohh:'users',ok:'cloud',sync:'sync',offline:'cloudoff',err:'cloudalert',boot:'sync'}[st]||'cloud'];b.dataset.st=st;b.title=SYNC_TXT[st]||'';b.setAttribute('aria-label','Акаунт і родина: '+(SYNC_TXT[st]||''))}
   const ab=$('#acctState');if(ab)ab.textContent=SYNC_TXT[st]+(st==='err'&&this.lastErr?' — '+this.lastErr:'')},
  async init(){window.__mpSched=()=>this.schedule();window.__mpCloud=this;
   if(!CFG.url||!CFG.key||!window.supabase||!/^https:\/\//.test(CFG.url)){this.set('local');return}
   try{this.sb=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}})}catch(e){this.set('err',e);return}
-  const q=new URLSearchParams(location.search);const jc=q.get('join');if(jc){this.pendingJoin=jc.toUpperCase();history.replaceState(null,'',location.pathname+location.hash)}
+  const q=new URLSearchParams(location.search),jc=q.get('join');
+  if(jc&&/^[A-F0-9]{12}$/i.test(jc))this.pendingJoin=jc.toUpperCase();
   this.set('boot');
-  try{const{data}=await this.sb.auth.getSession();this.user=data.session?.user||null}catch(e){this.user=null}
-  this.sb.auth.onAuthStateChange((ev,sess)=>{const u=sess?.user||null;if((u&&u.id)!==(this.user&&this.user.id)){this.user=u;setTimeout(()=>{if(this.user===u)this.boot()},0)}});
-  window.addEventListener('online',()=>{if(this.hh){this.set('sync');this.pull().then(()=>this.push())}});
+  this.sb.auth.onAuthStateChange((event,session)=>{
+   const user=session?.user||null;
+   if(event!=='INITIAL_SESSION'&&user?.id!==this.user?.id){
+    this.user=user;
+    this.unsub();
+    this.hh=null;
+    this.switchStore(null);
+    closeModal();render();
+    setTimeout(()=>{if(this.user===user)this.boot()},0);
+   }
+   if(event==='PASSWORD_RECOVERY')setTimeout(()=>this.openRecovery(),0);
+  });
+  window.addEventListener('online',()=>{this.boot()});
   window.addEventListener('offline',()=>{if(this.hh)this.set('offline')});
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&this.hh)this.pull().then(()=>this.reconcile()).then(()=>this.push())});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&this.hh)this.sync()});
+  try{const{data}=await this.sb.auth.getSession();this.user=data.session?.user||null}catch(e){this.user=null}
   await this.boot();
   if(this.pendingJoin)this.openAccount()},
- async boot(){this.unsub();this.hh=null;this.members=[];
-  if(!this.user){this.set('out');render();return}
+ async boot(){
+  const user=this.user, bootId=++this.bootId;
+  this.unsub();
+  this.hh=null;
+  this.members=[];
+  this.switchStore(null);
+  if(!user){this.set('out');render();return}
   this.set('boot');
-  const{data,error}=await this.sb.from('members').select('household_id,name,role,households(name)').eq('user_id',this.user.id);
-  if(error){this.set(navigator.onLine===false?'offline':'err',error);return}
-  if(!data||!data.length){this.set('nohh');render();if(this.pendingJoin)this.openAccount();return}
-  const meta=lsGet('mp-cloud-meta',{}),m=data.find(x=>x.household_id===meta.hh)||data[0];
+  const{data,error}=await this.sb.from('members').select('household_id,name,role,households(name)').eq('user_id',user.id);
+  if(bootId!==this.bootId||user!==this.user)return;
+  if(error){
+   if(!navigator.onLine){
+    const household=lsGet(this.selectionKey(user.id),null);
+    const key=household&&this.profileKey(user.id,household);
+    if(key&&lsGet(key,null)){
+     this.hh={id:household,name:'Родина',role:'member'};
+     this.switchStore(key);this.set('offline');render();return;
+    }
+   }
+   this.set(navigator.onLine===false?'offline':'err',error);return;
+  }
+  if(!data?.length){this.set('nohh');render();if(this.pendingJoin)this.openAccount();return}
+  const selected=lsGet(this.selectionKey(user.id),null);
+  const m=data.find(x=>x.household_id===selected)||data[0];
   this.hh={id:m.household_id,name:m.households?.name||'Родина',role:m.role,myName:m.name};
-  if(meta.hh!==this.hh.id||meta.uid!==this.user.id){this.snap={};lsSet('mp-cloud-snap',{});lsSet('mp-cloud-meta',{hh:this.hh.id,uid:this.user.id,last:null})}
-  await this.loadMembers();await this.pull(true);this.lastRec=Date.now();this.subscribe();this.ensurePerson();await this.push();render()},
- async loadMembers(){if(!this.hh)return;const{data}=await this.sb.from('members').select('user_id,name,role').eq('household_id',this.hh.id);this.members=data||[]},
- ensurePerson(){if(!this.hh||!this.user)return;const me=this.user.id,nm=this.hh.myName||this.user.user_metadata?.name||'';if(S.people.some(p=>p.uid===me))return;
-  const cand=S.people.find(p=>!p.uid&&p.id===(this.hh.role==='owner'?'me':'husband'))||S.people.find(p=>!p.uid&&p.id!=='me');
-  if(cand){cand.uid=me;if(nm)cand.name=nm}else S.people.push({id:uid(),name:nm||'Учасник',uid:me});this.storeLocal();this.schedule()},
- isPriv(k,x){if(['trashItems','archiveItems'].includes(k))return true;if(k.startsWith('fin'))return window.__finPriv?window.__finPriv(k,x):false;if(k==='tasks'||k==='notes'||k==='events'||k==='wishLists')return!!x.private;if(k==='wish')return!!x.private||!!(S.wishLists.find(l=>l.id===x.listId)?.private);return false},
- diff(){const out=[],seen=new Set();for(const k of KINDS){for(const x of(S[k]||[])){if(!x||!x.id)continue;const key=k+':'+x.id,j=JSON.stringify(x),h=fnv(j+(this.isPriv(k,x)?'P':''));seen.add(key);if(this.snap[key]!==h)out.push({k,x,h,key})}}
-  for(const key in this.snap)if(!seen.has(key))out.push({del:true,key,k:key.slice(0,key.indexOf(':'))});return out},
- schedule(){if(!this.hh||!this.user)return;clearTimeout(this.timer);this.timer=setTimeout(()=>this.push(),700)},
- async push(){if(!this.hh||!this.user||this.pushing)return;if(navigator.onLine===false){this.set('offline');return}
-  const ch=this.diff();if(!ch.length){this.set('ok');return}
-  this.pushing=true;this.set('sync');
-  try{for(let i=0;i<ch.length;i+=400){const part=ch.slice(i,i+400);
-    const rows=part.map(c=>c.del?{household_id:this.hh.id,id:c.key,kind:c.k,owner_id:this.user.id,deleted:true,data:{},private:false,client_id:CLIENT}:{household_id:this.hh.id,id:c.key,kind:c.k,owner_id:this.user.id,deleted:false,data:c.x,private:this.isPriv(c.k,c.x),client_id:CLIENT});
-    const{error}=await this.sb.from('items').upsert(rows,{onConflict:'household_id,id'});
-    if(error&&(error.code==='42501'||/row-level security/i.test(error.message||''))){for(let n=0;n<rows.length;n++){const r=await this.sb.from('items').upsert([rows[n]],{onConflict:'household_id,id'});const c=part[n];
-      if(r.error){throw r.error}else{if(c.del)delete this.snap[c.key];else this.snap[c.key]=c.h}}continue}
+  this.switchStore(this.profileKey(user.id,this.hh.id));
+  lsSet(this.selectionKey(user.id),this.hh.id);
+  this.set('sync');
+  const result=await this.sb.from('members').select('user_id,name,role').eq('household_id',this.hh.id);
+  if(bootId!==this.bootId||user!==this.user)return;
+  this.members=result.data||[];
+  this.subscribe();
+  await this.sync();
+  if(bootId!==this.bootId||user!==this.user)return;
+  render();
+ },
+ selectionKey(uid){return KEY+':household:'+CFG.url+':'+uid},
+ profileKey(uid,hh){return KEY+':cloud:'+CFG.url+':'+uid+':'+hh},
+ switchStore(key){
+  if(key===this.profile)return;
+  this.profile=key;
+  const stored=key?lsGet(key,null):null;
+  this.snap=stored?.snap||{};
+  this.conflicts=[];
+  S=key?{...blank(),people:[],wishLists:[],...stored?.state}:normalize(lsGet(KEY,null));
+ },
+ setupHousehold(id,upload,create){
+  const user=this.user.id;
+  const state=upload?structuredClone(S):blank();
+  if(!create&&!upload){state.people=[];state.wishLists=[]}
+  if(create){
+   const list=state.wishLists.find(l=>l.id==='husband');
+   if(list)list.private=true;
+  }
+  const key=this.profileKey(user,id);
+  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({state,snap:{}}));
+  localStorage.setItem(this.selectionKey(user),JSON.stringify(id));
+ },
+ ensurePerson(){
+  const me=this.user.id;
+  if(S.people.some(p=>p.uid===me))return;
+  const preferred=this.hh.role==='owner'?'me':'husband';
+  const placeholder=S.people.find(p=>p.id===preferred&&!p.uid);
+  const name=this.hh.myName||this.user.user_metadata?.name||'Учасник';
+  if(placeholder)Object.assign(placeholder,{uid:me,name});
+  else S.people.push({id:uid(),name,uid:me});
+ },
+ isPriv(k,x){
+  if(['trashItems','archiveItems'].includes(k))return true;
+  if(k==='log'&&x.tid){const task=find(S.tasks,x.tid);if(!task||this.isPriv('tasks',task))return true}
+  if(k.startsWith('fin'))return window.__finPriv(k,x);
+  if(k==='tasks'&&x.payId){const pay=find(S.finPay,x.payId);if(!pay||window.__finPriv('finPay',pay))return true}
+  if(k==='events'&&x.listId){const list=find(S.wishLists,x.listId);if(!list||list.private)return true}
+  if(k==='wish'&&x.listId){const list=find(S.wishLists,x.listId);if(!list||list.private)return true}
+  return !!x.private;
+ },
+ localRows(){
+  const rows=new Map();
+  for(const k of KINDS){
+   for(const x of S[k]){
+    if(!x?.id)continue;
+    const id=k+':'+x.id,priv=this.isPriv(k,x);
+    rows.set(id,{id,kind:k,data:x,private:priv,fingerprint:recordFingerprint(x,priv)});
+   }
+  }
+  return rows;
+ },
+ applyRow(row){
+  if(!KINDS.includes(row.kind)||!row.id.startsWith(row.kind+':'))return;
+  const id=row.id.slice(row.kind.length+1),bucket=S[row.kind];
+  const index=bucket.findIndex(x=>x.id===id);
+  if(!row.deleted){
+   const data={...row.data,id};
+   if(index===-1)bucket.push(data);else bucket[index]=data;
+   this.snap[row.id]={revision:row.revision,fingerprint:recordFingerprint(data,row.private),private:row.private};
+  }else{
+   if(index!==-1)bucket.splice(index,1);
+   this.snap[row.id]={revision:row.revision,deleted:true,private:row.private};
+  }
+ },
+ changed(id,row){
+  const prev=this.snap[id];
+  return row?row.fingerprint!==prev?.fingerprint:!!prev&&!prev.deleted;
+ },
+ async readRows(household){
+  const rows=[];
+  let cursor;
+  do{
+   let query=this.sb.from('items').select('id,kind,data,deleted,private,revision').eq('household_id',household).order('id').limit(500);
+   if(cursor)query=query.gt('id',cursor);
+   const{data,error}=await query;
+   if(error)throw error;
+   if(!data.length)return rows;
+   rows.push(...data);
+   cursor=data.at(-1).id;
+  }while(true);
+ },
+ merge(rows){
+  const local=this.localRows(),visible=new Set(),conflicts=[];
+  for(const row of rows){
+   visible.add(row.id);
+   const prev=this.snap[row.id],draft=local.get(row.id);
+   if(prev?.revision===row.revision)continue;
+   const same=row.deleted?!draft:draft?.fingerprint===recordFingerprint({...row.data,id:row.id.slice(row.kind.length+1)},row.private);
+   if(!same&&prev&&this.changed(row.id,draft)){
+    conflicts.push(row);
+    continue;
+   }
+   if(!same&&!prev&&draft&&!this.isSeed(draft)){
+    conflicts.push(row);
+    continue;
+   }
+   this.applyRow(row);
+  }
+  for(const id of Object.keys(this.snap)){
+   if(visible.has(id))continue;
+   // An RLS-hidden row can no longer be displayed, edited or recreated.
+   this.applyRow({id,kind:id.slice(0,id.indexOf(':')),deleted:true});
+  }
+  this.conflicts=conflicts;
+ },
+ isSeed(draft){
+  const list=draft.kind==='people'?DEF_PEOPLE:draft.kind==='wishLists'?DEF_LISTS:[];
+  return list.some(seed=>recordFingerprint(seed,!!seed.private)===draft.fingerprint);
+ },
+ diff(){
+  const local=this.localRows(),changes=[];
+  for(const [id,row] of local){
+   if(this.changed(id,row)){
+    const{fingerprint,...data}=row;
+    changes.push({...data,expected:this.snap[id]?.revision??null,deleted:false});
+   }
+  }
+  for(const [id,prev] of Object.entries(this.snap)){
+   if(!prev.deleted&&!local.has(id)){
+    changes.push({id,kind:id.slice(0,id.indexOf(':')),data:{},private:prev.private,expected:prev.revision,deleted:true});
+   }
+  }
+  return changes;
+ },
+ schedule(){
+  if(!this.hh||!this.user)return;
+  clearTimeout(this.timer);
+  this.timer=setTimeout(()=>this.sync(),700);
+ },
+ sync(){
+  if(this.running)return this.running;
+  if(!this.hh||!this.user)return Promise.resolve(false);
+  const profile=this.profile,user=this.user,household=this.hh.id;
+  const current=()=>profile===this.profile&&user===this.user&&household===this.hh?.id;
+  this.running=this.exchange(household,current).finally(()=>{
+   this.running=null;
+   if(!current())this.schedule();
+  });
+  return this.running;
+ },
+ async exchange(household,current){
+  if(navigator.onLine===false){this.set('offline');return false}
+  this.set('sync');
+  try{
+   const rows=await this.readRows(household);
+   if(!current())return false;
+   this.merge(rows);
+   this.ensurePerson();
+   this.storeLocal();
+   this.softRender();
+   if(this.conflicts.length){
+    this.set('err','Записи змінено на іншому пристрої. Збережіть копію та вирішіть конфлікт у меню акаунта.');
+    return false;
+   }
+   const changes=this.diff();
+   if(changes.length){
+    // Clone before the network call so edits made while it is in flight stay pending.
+    const sent=structuredClone(changes);
+    const{data,error}=await this.sb.rpc('mp_sync_items',{p_household:household,p_changes:sent});
+    if(!current())return false;
     if(error)throw error;
-    part.forEach(c=>{if(c.del)delete this.snap[c.key];else this.snap[c.key]=c.h})}
-   lsSet('mp-cloud-snap',this.snap);this.pushing=false;this.set('ok');if(this.diff().length)this.schedule()}
-  catch(e){this.pushing=false;this.set(navigator.onLine===false?'offline':'err',e);clearTimeout(this.timer);this.timer=setTimeout(()=>this.push(),15000)}},
- async pull(full){if(!this.hh)return;const meta=lsGet('mp-cloud-meta',{});let last=full?null:meta.last,rows=[],from=0;
-  try{for(;;){let q=this.sb.from('items').select('id,kind,data,deleted,private,updated_at').eq('household_id',this.hh.id).order('updated_at',{ascending:true}).range(from,from+999);if(last)q=q.gt('updated_at',last);const{data,error}=await q;if(error)throw error;rows=rows.concat(data||[]);if(!data||data.length<1000)break;from+=1000}
-   if(full)this.prune(new Set(rows.filter(r=>!r.deleted).map(r=>r.id)));
-   this.apply(rows,true);
-   const mx=rows.reduce((a,r)=>r.updated_at>a?r.updated_at:a,last||'');lsSet('mp-cloud-meta',{...meta,hh:this.hh.id,uid:this.user.id,last:mx||last})}
-  catch(e){this.set(navigator.onLine===false?'offline':'err',e)}},
- prune(vis){let ch=false;for(const k of KINDS){const n=(S[k]||[]).length;S[k]=(S[k]||[]).filter(x=>{const key=k+':'+x.id;return!(key in this.snap)||vis.has(key)});if(S[k].length!==n)ch=true}for(const key in this.snap)if(!vis.has(key))delete this.snap[key];if(ch){this.storeLocal();lsSet('mp-cloud-snap',this.snap);this.softRender()}},
- async reconcile(){if(!this.hh||Date.now()-(this.lastRec||0)<60000)return;this.lastRec=Date.now();try{let ids=[],from=0;for(;;){const{data,error}=await this.sb.from('items').select('id,deleted').eq('household_id',this.hh.id).order('updated_at',{ascending:true}).range(from,from+999);if(error)return;ids=ids.concat(data||[]);if(!data||data.length<1000)break;from+=1000}this.prune(new Set(ids.filter(r=>!r.deleted).map(r=>r.id)))}catch(e){}},
- apply(rows,quiet){let ch=false;for(const r of rows){const i=r.id.indexOf(':'),k=r.id.slice(0,i),id=r.id.slice(i+1);if(!KINDS.includes(k)||!Array.isArray(S[k]))continue;const arr=S[k],j=arr.findIndex(x=>x.id===id);
-   if(r.deleted){if(j>=0){arr.splice(j,1);ch=true}delete this.snap[r.id];continue}
-   const d=r.data&&typeof r.data==='object'?{...r.data,id}:{id};if(k==='recipes'){if(!Array.isArray(d.ingredients))d.ingredients=[];if(!Array.isArray(d.steps))d.steps=[];if(!Array.isArray(d.tags))d.tags=[]}if(k==='tasks'&&!Array.isArray(d.subs))d.subs=[];if(k==='templates'&&!Array.isArray(d.items))d.items=[];
-   if(j>=0)arr[j]=d;else arr.push(d);ch=true;this.snap[r.id]=fnv(JSON.stringify(d)+(r.private?'P':''))}
-  if(ch){this.storeLocal();lsSet('mp-cloud-snap',this.snap);this.softRender()}},
+    const byId=new Map(sent.map(row=>[row.id,row]));
+    for(const row of data){
+     const draft=byId.get(row.id);
+     this.snap[row.id]={revision:row.revision,deleted:row.deleted,private:row.private,
+      fingerprint:row.deleted?undefined:recordFingerprint(draft.data,row.private)};
+    }
+    this.storeLocal();
+   }
+   this.set('ok');
+   if(this.diff().length)this.schedule();
+   return true;
+  }catch(e){
+   if(!current())return false;
+   this.set(navigator.onLine===false?'offline':'err',e);
+   clearTimeout(this.timer);
+   this.timer=setTimeout(()=>this.sync(),e.code==='40001'?1000:15000);
+   return false;
+  }
+ },
  softRender(){const a=document.activeElement;if(a&&a.closest&&a.closest('#app,#modal')&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){U.pendingRender=true;return}if(!$('#modal').hidden){U.pendingRender=true;return}render()},
- subscribe(){if(!this.hh)return;const lastMeta=()=>lsGet('mp-cloud-meta',{});
-  this.chan=this.sb.channel('items-'+this.hh.id).on('postgres_changes',{event:'*',schema:'public',table:'items',filter:'household_id=eq.'+this.hh.id},p=>{const r=p.new;if(!r||!r.id)return;if(r.client_id===CLIENT)return;this.apply([r]);const m=lastMeta();if(r.updated_at&&(!m.last||r.updated_at>m.last))lsSet('mp-cloud-meta',{...m,last:r.updated_at})}).subscribe()},
- unsub(){if(this.chan&&this.sb){try{this.sb.removeChannel(this.chan)}catch(e){}}this.chan=null},
+ subscribe(){
+  if(!this.hh)return;
+  this.chan=this.sb.channel('items-'+this.hh.id).on('postgres_changes',
+   {event:'*',schema:'public',table:'items',filter:'household_id=eq.'+this.hh.id},
+   ()=>this.schedule()).subscribe();
+  // Realtime can miss changes to rows that are no longer visible under RLS.
+  this.poll=setInterval(()=>{if(document.visibilityState==='visible')this.sync()},15000);
+ },
+ unsub(){
+  clearTimeout(this.timer);
+  clearInterval(this.poll);
+  if(this.chan&&this.sb)this.sb.removeChannel(this.chan);
+  this.chan=null;
+ },
+ openRecovery(){
+  openModal('Новий пароль',`<form data-form="newpw" class="fgrid"><label class="f f-wide"><span>Новий пароль</span><input name="password" type="password" autocomplete="new-password" minlength="8" required></label><div class="actions f-wide"><button class="btn pri">Зберегти пароль</button></div></form>`);
+ },
  openAccount(){openModal('Акаунт і родина',this.view(),'nofocus')},
  view(){const st=this.state,sync=`<p class="sub" style="display:flex;gap:8px;align-items:center">${I[st==='ok'?'cloud':st==='err'?'cloudalert':'sync']}<span id="acctState">${SYNC_TXT[st]||''}${st==='err'&&this.lastErr?' — '+esc(this.lastErr):''}</span></p>`;
   if(st==='local')return`<div class="card acc" style="--wc:#FFE36B;margin-bottom:14px"><h3 style="margin:0 0 6px">Спільний доступ ще не підключено</h3><p>Зараз записи живуть лише в цьому браузері. Щоб працювати разом із чоловіком з різних телефонів, підключіть безкоштовний сервер Supabase — інструкція в README.</p></div>
-${window.supabase?`<form data-form="cloudcfg" class="fgrid"><label class="f f-wide"><span>Project URL</span><input name="url" inputmode="url" placeholder="https://xxxx.supabase.co" value="${esc(CFG.url)}"></label><label class="f f-wide"><span>anon public key</span><input name="key" placeholder="eyJ…" value="${esc(CFG.key)}"></label><p class="hint f-wide">Краще вписати ці значення у файл config.js — тоді чоловікові нічого не доведеться вводити.</p><div class="actions f-wide"><button class="btn pri">Підключити</button></div></form>`:'<p class="sub">У цій версії (попередній перегляд у Claude) підключення до сервера недоступне. Встановіть застосунок зі свого сайту за інструкцією.</p>'}`;
+${window.supabase?`<form data-form="cloudcfg" class="fgrid"><label class="f f-wide"><span>Project URL</span><input name="url" inputmode="url" placeholder="https://xxxx.supabase.co" value="${esc(CFG.url)}"></label><label class="f f-wide"><span>Publishable key</span><input name="key" placeholder="sb_publishable_…" value="${esc(CFG.key)}"></label><p class="hint f-wide">Краще вписати ці значення у файл config.js — тоді чоловікові нічого не доведеться вводити.</p><div class="actions f-wide"><button class="btn pri">Підключити</button></div></form>`:'<p class="sub">У цій версії (попередній перегляд у Claude) підключення до сервера недоступне. Встановіть застосунок зі свого сайту за інструкцією.</p>'}`;
   if(st==='out'||!this.user)return`${this.pendingJoin?`<div class="card acc" style="--wc:#D4F84C;margin-bottom:14px">Вас запросили в родину. Увійдіть або створіть акаунт — і запрошення застосується.</div>`:''}
 <div class="seg full" role="group" style="margin-bottom:14px">${[['in','Вхід'],['up','Реєстрація']].map(([k,l])=>`<button data-act="authtab" data-v="${k}" aria-pressed="${(U.authTab||'in')===k}">${l}</button>`).join('')}</div>
 <form data-form="${(U.authTab||'in')==='up'?'signup':'signin'}" class="fgrid">${(U.authTab||'in')==='up'?`<label class="f f-wide"><span>Ваше ім’я</span><input name="name" required maxlength="30" autocomplete="given-name" placeholder="Юля"></label>`:''}
@@ -2003,47 +2222,65 @@ ${window.supabase?`<form data-form="cloudcfg" class="fgrid"><label class="f f-wi
 <div class="actions" style="margin-top:16px;justify-content:flex-start"><button class="btn ghost sm" data-act="signout">${I.logout}Вийти</button></div>`;
   return`<div class="card inkc" style="margin-bottom:14px"><p class="sub" style="text-transform:uppercase;font-weight:700;font-size:12px;letter-spacing:.08em">Родина</p><h3 style="margin:4px 0 10px;font-size:22px;text-transform:none;letter-spacing:-.02em">${esc(this.hh.name)}</h3>${sync}</div>
 <h3>Учасники</h3><ul class="list">${this.members.map(m=>`<li class="row"><span class="dbadge" style="--c:${m.user_id===this.user.id?'#D4F84C':'#7DD6F5'};width:40px;height:40px;display:grid;place-items:center;padding:0;border-radius:50%"><b style="font-size:16px">${esc((m.name||'?').slice(0,1).toUpperCase())}</b></span><div class="rb"><div class="rt">${esc(m.name||'Без імені')}${m.user_id===this.user.id?' · це ви':''}</div><div class="sub">${m.role==='owner'?'Власник':'Учасник'}</div></div></li>`).join('')}</ul>
-<div class="actions" style="justify-content:flex-start;margin-top:12px"><button class="btn pri" data-act="invite">${I.userplus}Запросити</button><button class="btn" data-act="syncnow">${I.sync}Синхронізувати</button></div><div id="invOut"></div>
+<div class="actions" style="justify-content:flex-start;margin-top:12px"><button class="btn pri" data-act="invite">${I.userplus}Запросити</button><button class="btn" data-act="syncnow">${I.sync}Синхронізувати</button></div>
+${this.conflicts.length?`<p class="sub">Конфліктних записів: ${this.conflicts.length}. Локальні зміни збережено на цьому пристрої.</p><div class="actions"><button class="btn" data-act="syncbackup">Зберегти локальну копію</button><button class="btn" data-act="syncaccept">Використати хмарну версію</button></div>`:''}<div id="invOut"></div>
 <h3>Приватність</h3><p class="sub">Справи, події та нотатки з позначкою «Особисте» бачите лише ви — це перевіряє сервер, а не лише застосунок. Колекції вішліста можна приховати від родини.</p>
 <div class="actions" style="margin-top:16px;justify-content:space-between"><span class="sub">${esc(this.user.email)}</span><span class="actions"><button class="btn ghost sm" data-act="leavehh">Вийти з родини</button><button class="btn sm" data-act="signout">${I.logout}Вийти з акаунта</button></span></div>`}
 };
 const authErr=e=>{const m=String(e&&e.message||e||'');return/Invalid login/i.test(m)?'Невірний email або пароль':/Email not confirmed/i.test(m)?'Підтвердіть email — лист уже в пошті':/already registered/i.test(m)?'Такий email уже зареєстровано — увійдіть':/expired invite/i.test(m)?'Запрошення недійсне або вже використане':/Password/i.test(m)?'Пароль має бути щонайменше 8 символів':m||'Щось пішло не так'};
 Object.assign(FORMS,{
  cloudcfg(fd){const url=String(fd.get('url')||'').trim(),key=String(fd.get('key')||'').trim();if(!/^https:\/\/.+/.test(url)||key.length<20){toast('Перевірте URL і ключ','err');return}lsSet('mp-cloud-cfg',{url,key});toast('Збережено — перезавантажую');setTimeout(()=>location.reload(),600);return},
+ async newpw(fd){
+  const{error}=await Cloud.sb.auth.updateUser({password:String(fd.get('password'))});
+  if(error){toast(authErr(error),'err');return}
+  closeModal();toast('Пароль оновлено');
+ },
  async signin(fd){const{error}=await Cloud.sb.auth.signInWithPassword({email:String(fd.get('email')).trim(),password:String(fd.get('password'))});if(error){toast(authErr(error),'err');return}toast('Ви увійшли');closeModal();return},
- async signup(fd){const name=String(fd.get('name')||'').trim();const{data,error}=await Cloud.sb.auth.signUp({email:String(fd.get('email')).trim(),password:String(fd.get('password')),options:{data:{name},emailRedirectTo:location.origin+location.pathname+(Cloud.pendingJoin?'?join='+Cloud.pendingJoin:'')}});if(error){toast(authErr(error),'err');return}
+ async signup(fd){const name=String(fd.get('name')||'').trim();const{data,error}=await Cloud.sb.auth.signUp({email:String(fd.get('email')).trim(),password:String(fd.get('password')),options:{data:{name},emailRedirectTo:authReturnUrl()}});if(error){toast(authErr(error),'err');return}
   if(!data.session){openModal('Перевірте пошту',`<p>Ми надіслали лист на <b>${esc(String(fd.get('email')))}</b>. Натисніть посилання в ньому, а потім поверніться сюди й увійдіть.</p><div class="actions" style="margin-top:16px"><button class="btn pri" data-act="close">Зрозуміло</button></div>`,'nofocus');return}toast('Акаунт створено');closeModal();return},
  async createhh(fd){const name=String(fd.get('name')||'').trim();const{data,error}=await Cloud.sb.rpc('create_household',{p_name:String(fd.get('hname')||''),p_member_name:name});if(error){toast(authErr(error),'err');return}
-  if(fd.get('upload')!=='on'){wipeLocal()}const h=S.wishLists.find(l=>l.id==='husband');if(h)h.private=true;const me=S.people.find(p=>p.id==='me');if(me){me.uid=Cloud.user.id;if(name)me.name=name}
-  Cloud.snap={};lsSet('mp-cloud-snap',{});lsSet('mp-cloud-meta',{hh:data,uid:Cloud.user.id,last:null});Cloud.storeLocal();await Cloud.boot();toast('Родину створено. Запросіть чоловіка');Cloud.openAccount();return},
+  Cloud.setupHousehold(data,fd.get('upload')==='on',true);
+  await Cloud.boot();
+  toast('Родину створено. Запросіть чоловіка');Cloud.openAccount();return},
  async joinhh(fd){const name=String(fd.get('name')||'').trim();const{data,error}=await Cloud.sb.rpc('join_household',{p_code:String(fd.get('code')||'').trim(),p_member_name:name});if(error){toast(authErr(error),'err');return}
-  Cloud.pendingJoin='';if(fd.get('upload')!=='on')wipeLocal();Cloud.snap={};lsSet('mp-cloud-snap',{});lsSet('mp-cloud-meta',{hh:data,uid:Cloud.user.id,last:null});Cloud.hh={id:data,myName:name,role:'member'};Cloud.storeLocal();await Cloud.boot();closeModal();toast('Ви в родині! Дані синхронізовано');return}
+  Cloud.pendingJoin='';
+  const url=new URL(location.href);url.searchParams.delete('join');history.replaceState(null,'',url);
+  Cloud.setupHousehold(data,fd.get('upload')==='on',false);
+  await Cloud.boot();
+  toast('Ви в родині!');Cloud.openAccount();return}
 });
-function wipeLocal(){const keep={prefs:S.prefs,goal:S.goal};S=blank();Object.assign(S,keep);Cloud.storeLocal()}
 Object.assign(ACT,{
  account:()=>Cloud.openAccount(),
  authtab:b=>{U.authTab=b.dataset.v;Cloud.openAccount()},
- async resetpw(){const em=$('#mb [name=email]')?.value.trim();if(!em){toast('Вкажіть email у полі вище','err');return}const{error}=await Cloud.sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});toast(error?authErr(error):'Лист для зміни пароля надіслано',error?'err':'')},
+ async resetpw(){const em=$('#mb [name=email]')?.value.trim();if(!em){toast('Вкажіть email у полі вище','err');return}const{error}=await Cloud.sb.auth.resetPasswordForEmail(em,{redirectTo:authReturnUrl()});toast(error?authErr(error):'Лист для зміни пароля надіслано',error?'err':'')},
  async signout(){
   if(!await ask('Вийти з акаунта? Синхронізовані записи залишаться в родині на сервері.','Вийти'))return;
-  const hadHousehold=!!Cloud.hh;
-  if(hadHousehold){
-   await Cloud.push();
-   if(Cloud.pushing||Cloud.diff().length){toast('Дочекайтеся синхронізації перед виходом','err');return}
-  }
   const{error}=await Cloud.sb.auth.signOut({scope:'local'});
   if(error){toast(authErr(error),'err');return}
-  clearTimeout(Cloud.timer);
-  Cloud.unsub();
-  if(hadHousehold)wipeLocal();
-  Cloud.snap={};lsSet('mp-cloud-snap',{});lsSet('mp-cloud-meta',{});
-  Cloud.user=null;Cloud.hh=null;closeModal();Cloud.set('out');render();toast('Ви вийшли')
+  Cloud.user=null;closeModal();await Cloud.boot();toast('Ви вийшли')
  },
- async leavehh(){if(!await ask('Вийти з родини? Спільні записи залишаться в інших учасників.','Вийти з родини'))return;const{error}=await Cloud.sb.from('members').delete().eq('household_id',Cloud.hh.id).eq('user_id',Cloud.user.id);if(error){toast(authErr(error),'err');return}wipeLocal();Cloud.snap={};lsSet('mp-cloud-snap',{});lsSet('mp-cloud-meta',{});await Cloud.boot();Cloud.openAccount()},
- async invite(){const{data,error}=await Cloud.sb.rpc('create_invite',{p_household:Cloud.hh.id});if(error){toast(authErr(error),'err');return}const link=location.origin+location.pathname+'?join='+data;
+ async leavehh(){
+  if(!await ask('Вийти з родини? Спільні записи залишаться в інших учасників.','Вийти'))return;
+  if(!await Cloud.sync()||Cloud.diff().length){toast('Спочатку завершіть синхронізацію або збережіть копію','err');return}
+  const{error}=await Cloud.sb.from('members').delete().eq('household_id',Cloud.hh.id).eq('user_id',Cloud.user.id);
+  if(error){toast(authErr(error),'err');return}
+  localStorage.removeItem(Cloud.profile);
+  await Cloud.boot();Cloud.openAccount()
+ },
+ async syncbackup(){
+  await saveFile('miy-prostir-local.json',JSON.stringify(S,null,2),'application/json');
+ },
+ async syncaccept(){
+  if(!Cloud.conflicts.length||Cloud.running)return;
+  if(!await ask('Замінити конфліктні записи версією з хмари? Спочатку збережіть локальну копію.','Використати хмарну версію'))return;
+  if(Cloud.running||!Cloud.hh)return;
+  for(const row of Cloud.conflicts)Cloud.applyRow(row);
+  Cloud.conflicts=[];Cloud.storeLocal();await Cloud.sync();Cloud.openAccount()
+ },
+ async invite(){const{data,error}=await Cloud.sb.rpc('create_invite',{p_household:Cloud.hh.id});if(error){toast(authErr(error),'err');return}const link=authReturnUrl()+'?join='+data;
   $('#invOut').innerHTML=`<div class="card acc" style="--wc:#D4F84C;margin-top:12px"><p style="font-weight:700">Код: <span class="num" style="font-size:22px">${esc(data)}</span></p><p class="sub">Діє 7 днів і лише для однієї людини.</p><div class="copyrow"><input readonly id="invLnk" value="${esc(link)}" aria-label="Посилання-запрошення"><button class="btn pri" data-act="copy" data-t="#invLnk">${I.copy}Копіювати</button></div>${navigator.share?`<button class="btn" data-act="shareinv" data-l="${esc(link)}">${I.share}Надіслати</button>`:''}</div>`},
  shareinv:b=>{navigator.share({title:'Мій простір',text:'Приєднуйся до нашої родини в «Мому просторі»',url:b.dataset.l}).catch(()=>{})},
- async syncnow(){await Cloud.pull();await Cloud.push();toast(Cloud.state==='ok'?'Синхронізовано':SYNC_TXT[Cloud.state],Cloud.state==='err'?'err':'')}
+ async syncnow(){await Cloud.sync();toast(Cloud.state==='ok'?'Синхронізовано':SYNC_TXT[Cloud.state],Cloud.state==='err'?'err':'')}
 });
 document.addEventListener('focusout',()=>{if(U.pendingRender)setTimeout(()=>{const a=document.activeElement;if(U.pendingRender&&!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))&&$('#modal').hidden){U.pendingRender=false;render()}},200)});
 if ('serviceWorker' in navigator && window.isSecureContext) {
@@ -2077,7 +2314,7 @@ const familyRows=ts=>ts.map(t=>`<div class="card" style="margin:8px 0;padding:12
 V.family=()=>{const ts=S.tasks.filter(t=>!t.private&&t.cat==='home');return `<h2>Спільні справи</h2><p class="sub">Єдиний список для родини</p><button class="btn pri" data-act="familynew">+ Спільна справа</button><h3>Вільні</h3>${familyRows(ts.filter(t=>!t.done&&!t.who))}<h3>Розподілені</h3>${familyRows(ts.filter(t=>!t.done&&t.who))}<h3>Виконані</h3>${familyRows(ts.filter(t=>t.done))}`};
 ACT.familynew=()=>openModal('Спільна справа',`<form class="fgrid" data-form="familynew"><label class="f f-wide">Назва<input name="title" required></label><label class="f">Дата<input name="due" type="date"></label><label class="f">Виконавець<select name="who">${peopleOpts('')}</select></label><button class="btn pri f-wide">Зберегти</button></form>`);
 FORMS.familynew=fd=>{const t=readTask(fd);if(!t)return;S.tasks.push(t);return 1};
-ACT.familyclaim=async(b,id)=>{const t=find(S.tasks,id),p=myPerson();if(!t||!p||t.private||t.done)return;if(Cloud.hh){if(!navigator.onLine){toast('Для розподілу спільних справ потрібен інтернет','err');return}await Cloud.push();const {error}=await Cloud.sb.rpc('claim_family_task',{p_household:Cloud.hh.id,p_item:'tasks:'+id,p_person:p.id});if(error){toast('Не вдалося взяти справу: '+error.message,'err');return}await Cloud.pull(true);render()}else{if(t.who&&t.who!==p.id){toast('Справу вже призначено','err');return}t.who=p.id;save();render()}};
+ACT.familyclaim=async(b,id)=>{const t=find(S.tasks,id),p=myPerson();if(!t||!p||t.private||t.done)return;if(Cloud.hh){if(!navigator.onLine){toast('Для розподілу спільних справ потрібен інтернет','err');return}if(!await Cloud.sync())return;const {error}=await Cloud.sb.rpc('claim_family_task',{p_household:Cloud.hh.id,p_item:'tasks:'+id,p_person:p.id});if(error){toast('Не вдалося взяти справу: '+error.message,'err');return}await Cloud.sync();render()}else{if(t.who&&t.who!==p.id){toast('Справу вже призначено','err');return}t.who=p.id;save();render()}};
 ACT.familyrelease=(b,id)=>{const t=find(S.tasks,id);if(t&&!t.private){t.who='';save();render()}};
 ACT.familyassign=(b,id)=>{const t=find(S.tasks,id);if(t&&!t.private)openModal('Призначити справу',`<form data-form="familyassign" class="fgrid"><input type="hidden" name="id" value="${esc(id)}"><label class="f f-wide">Виконавець<select name="who">${peopleOpts(t.who)}</select></label><button class="btn pri">Зберегти</button></form>`)};
 FORMS.familyassign=fd=>{const t=find(S.tasks,fd.get('id'));if(!t||t.private)return;t.who=String(fd.get('who')||'');return 1};
