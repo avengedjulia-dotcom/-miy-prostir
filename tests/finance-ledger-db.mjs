@@ -49,6 +49,8 @@ try {
  await load('supabase-stage3-ledger.sql');
  await load('supabase-stage32-operations.sql');
  await load('supabase-stage32-operations.sql');
+ await load('supabase-stage33-reserves.sql');
+ await load('supabase-stage33-reserves.sql');
  await as(0);
  assert.equal((await read()).rows.find(row=>row.id===transfer.id).data.amountTo,25000);
  assert.deepEqual((await read()).movements,[]);
@@ -99,5 +101,40 @@ try {
  await assert.rejects(write({...refund,id:'finTx:excess',data:{...refund.data,id:'excess',amount:40000}}),{code:'22023'});
  await write(item('finTx','service-fee',{type:'fee',date:'2026-01-10',accId:'common',cur:'UAH',amount:100}));
  assert.equal(total(await read()),64900);
- console.log('PostgreSQL projection: migration/replay, A and B visibility, third-party denial, private-account reference rejection, edit, atomic conflict, cancellation, deletion, protected refunds, splits and fees');
+ // Independent reserve journal and allocations retain the underlying account balance.
+ const bucket=(id,kind)=>({id,kind,status:'active',target:0,restore:true});
+ const date='2026-01-10',entry=(id,delta)=>({id,date,legs:[{id:'food',delta}]});
+ const commonBook=item('finReserves','common',{accId:'common',scope:'family',cur:'UAH',buckets:{food:bucket('food','envelope')},events:[entry('set',40000)]});
+ await write(commonBook);
+ assert.equal(total(await read()),64900);
+ const personalBook=item('finReserves','private-card',{accId:'private-card',scope:'personal',cur:'USD',buckets:{private:bucket('private','fund')},events:[]},{private:true});
+ await write(personalBook);
+ await as(1);
+ const visibleRows=(await read()).rows;
+ assert.ok(visibleRows.some(row=>row.id===commonBook.id));
+ assert.ok(!visibleRows.some(row=>row.id===personalBook.id));
+ assert.equal((await db.query("select id from public.items where id=$1",[personalBook.id])).rows.length,0);
+ await assert.rejects(write({...personalBook,expected:1}),{code:'42501'});
+ const expanded={...commonBook,expected:1,data:{...commonBook.data,events:[...commonBook.data.events,entry('more',5000)]}};
+ const first=await write(expanded);
+ assert.deepEqual((await write(expanded)).rows,first.rows);
+ await assert.rejects(write({...expanded,data:{...expanded.data,events:[...commonBook.data.events,entry('stale',1)]}}),{code:'40001'});
+ const unrelated=item('finTx','rollback-reserve',{type:'income',date,accId:'common',cur:'UAH',amount:1});
+ await assert.rejects(write({...expanded,expected:2,data:{...expanded.data,events:[...expanded.data.events,entry('over',50000)]}},unrelated),{code:'22023'});
+ assert.ok(!(await read()).rows.some(row=>row.id===unrelated.id));
+ const allocation=item('finTx','allocated',{type:'expense',date,accId:'common',cur:'UAH',amount:15000,reserveParts:[{id:'food',amount:15000}]});
+ await write(allocation);
+ assert.equal(total(await read()),49900);
+ const invalidAllocation=item('finTx','invalid-allocated',{type:'expense',date,accId:'common',cur:'UAH',amount:40000,reserveParts:[{id:'food',amount:40000}]});
+ await assert.rejects(write(invalidAllocation),{code:'40001'});
+ assert.ok(!(await read()).rows.some(row=>row.id===invalidAllocation.id));
+ const reserveRefund=item('finTx','reserve-refund',{type:'refund',date,accId:'common',cur:'UAH',amount:5000,refundOf:'allocated'});
+ await write(reserveRefund);
+ assert.equal(total(await read()),54900);
+ // A 5,000 refund restores 5,000 on the same source. Releasing exactly 35,000 is then possible.
+ await write({...expanded,expected:2,data:{...expanded.data,events:[...expanded.data.events,entry('release',-35000)]}});
+ assert.equal(total(await read()),54900);
+ await as(2);
+ assert.equal(await read(),null);
+ console.log('PostgreSQL projection: migration/replay, A and B visibility, third-party denial, private-account reference rejection, edit, atomic conflict, cancellation, deletion, protected refunds, splits, fees, reserve funding, idempotency, concurrency revisions and RLS');
 } finally { await db.close() }

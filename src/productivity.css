@@ -49,3 +49,5 @@
 .fund-cover[data-cover="lilac"] {background:linear-gradient(125deg,#A47AF5,#DED0FC)}
 .fund-cover[data-cover="garden"] {background:linear-gradient(125deg,#70D4AB,#D4F84C)}
 .fund-cover[data-cover="sea"] {background:linear-gradient(125deg,#7DD6F5,#70D4AB)}
+.reserve-card h2 {display:flex;align-items:center;gap:.55rem}
+.reserve-icon {width:2.4rem;height:2.4rem;flex:none}

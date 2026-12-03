@@ -13,7 +13,7 @@
   const expenses=new Map(rows.filter(row=>row.type==='expense'&&row.accId===book.accId&&row.reserveParts?.length&&visible(row,date)&&accept(row)).map(row=>[row.id,row]));
   const returned=new Map();
   for(const row of rows){
-   if(row.type!=='refund'||!expenses.has(row.refundOf)||!visible(row,date)||!accept(row)||!integer(row.amount))continue;
+   if(row.type!=='refund'||row.accId!==book.accId||!expenses.has(row.refundOf)||!visible(row,date)||!accept(row)||!integer(row.amount))continue;
    returned.set(row.refundOf,(returned.get(row.refundOf)||0n)+BigInt(row.amount));
   }
   for(const row of expenses.values()){
@@ -34,7 +34,7 @@
 
  function coverage(balance,reserved){
   if(!integer(balance)||reserved===null)return {free:null,deficit:null};
-  const difference=BigInt(balance)-reserved;
+  const difference=BigInt(Math.max(0,balance))-reserved;
   return {free:difference>=0n?difference:0n,deficit:difference<0n?-difference:0n};
  }
 
