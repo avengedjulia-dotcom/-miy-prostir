@@ -1,10 +1,10 @@
 // Мій простір — офлайн-ресурси застосунку
 const SCOPE = self.registration.scope;
 const CACHE_PREFIX = 'mp-shell:' + SCOPE + ':';
-const CACHE = CACHE_PREFIX + '17-finance-operations';
+const CACHE = CACHE_PREFIX + '18-finance-planning';
 const SHELL = new Set([
   './', './index.html', './config.js', './vendor/supabase.js',
-  './src/stage-one.js', './src/stage-one.css', './src/productivity.js', './src/finance-ledger.js', './src/productivity.css', './manifest.webmanifest', './icon-192.png', './icon-512.png',
+  './src/stage-one.js', './src/stage-one.css', './src/productivity.js', './src/finance-ledger.js', './src/finance-planning.js', './src/productivity.css', './manifest.webmanifest', './icon-192.png', './icon-512.png',
   './icon-maskable-512.png', './apple-touch-icon.png',
 ].map(path => new URL(path, SCOPE).href));
 

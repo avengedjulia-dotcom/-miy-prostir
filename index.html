@@ -610,6 +610,7 @@ details.more summary{cursor:pointer;font-weight:700;padding:8px 0;color:var(--in
 <script src="src/stage-one.js"></script>
 <script src="src/productivity.js"></script>
 <script src="src/finance-ledger.js"></script>
+<script src="src/finance-planning.js"></script>
 <script>
 {
 const KEY='miy-prostir-test-v1';
@@ -1498,7 +1499,7 @@ function forecast(){const td=today(),P=period(td),avail=available(),res=virtualR
  ev.sort((a,b)=>a[0].localeCompare(b[0]));let bal=avail-res,deficitDate=null;const series=[];for(let i=0;i<left;i++){const d=addDays(td,i);for(const e of ev)if(e[0]===d)bal+=e[1];series.push([d,bal]);if(bal<0&&!deficitDate)deficitDate=d}
  return{P,avail,res,oblig,expInc,free,proj,left,daily,series,deficitDate}}
 function budgetOf(key){return S.finBudgets.find(b=>b.id===key)}
-function budgetLimits(key){const b=budgetOf(key);if(b)return b.limits||{};const o={};S.finCats.forEach(c=>{if(c.type==='expense'&&c.limit)o[c.id]=c.limit});return o}
+function budgetLimits(key){const b=budgetOf(key);if(b&&!b.plan)return b.limits||{};const o={};S.finCats.forEach(c=>{if(c.type==='expense'&&c.limit)o[c.id]=c.limit});return o}
 function bstate(p){const[t1,t2,t3]=fs().th||[75,90,100];return p>t3?['over','Перевищено','#E5322D']:p>=t3?['full','Ліміт вичерпано','#FF657D']:p>=t2?['near','Майже ліміт','#FF9854']:p>=t1?['warn','Увага','#FFE36B']:['ok','У межах','#70D4AB']}
 /* --- privacy for sync --- */
 window.__finPriv=(k,x,privateRef)=>{
@@ -1509,7 +1510,8 @@ window.__finPriv=(k,x,privateRef)=>{
   privateRef('finPay',x.payId)||privateRef('wish',x.wishId);
  if(k==='finPay')return privateRef('finAccounts',x.accId);
  if(k==='finGoals')return x.family===false||privateRef('finAccounts',x.accId)||privateRef('wish',x.wishId);
- return k==='finBudgets'&&x.scope==='personal';
+ if(k==='finBudgets')return x.scope==='personal'||(x.accounts||[]).some(id=>privateRef('finAccounts',id))||privateRef('finGoals',x.goalId);
+ return false;
 };
 /* --- UI helpers --- */
 const catIc=(c,sz=40)=>`<span class="cic" style="--c:${esc(c?.color||'#C9C9C2')};width:${sz}px;height:${sz}px">${I[c?.icon]||I.other}</span>`;
@@ -1517,7 +1519,7 @@ const accOpts=(sel,flt=()=>true,empty)=>`${empty?`<option value="">${empty}</opt
 const sortedCategories=rows=>rows.slice().sort((a,b)=>(a.order??9999)-(b.order??9999));
 const catOpts=(type,sel)=>sortedCategories(S.finCats.filter(c=>c.type===type&&(!c.archived||c.id===sel))).map(c=>`<option value="${esc(c.id)}"${c.id===sel?' selected':''}>${esc(c.name)}</option>`).join('');
 const goalOpts=sel=>`<option value="">— без цілі —</option>`+S.finGoals.filter(g=>g.status!=='done').map(g=>`<option value="${esc(g.id)}"${g.id===sel?' selected':''}>${esc(g.title)}</option>`).join('');
-const FTABS=[['overview','Огляд','dash'],['ops','Операції','receipt'],['budget','Бюджет','scale'],['accounts','Рахунки','card'],['pay','Платежі','calclock'],['goals','Цілі','target'],['fana','Аналітика','stats'],['fset','Налаштування','sliders']];
+const FTABS=[['overview','Огляд','dash'],['ops','Операції','receipt'],['budget','Бюджети','scale'],['accounts','Рахунки','card'],['pay','Платежі','calclock'],['goals','Цілі','target'],['fana','Аналітика','stats'],['fset','Налаштування','sliders']];
 /* --- forms --- */
 function txSplitFields(t,cur){
  return `<details class="f-wide" ${t.splits?.length?'open':''}><summary>Розподіл витрати</summary><div id="fin-split-rows">${(t.splits||[]).map(row=>txSplitRow(row,cur)).join('')}</div><button type="button" class="btn sm" data-act="fin-split-add">Додати частину</button></details>`;
@@ -1750,7 +1752,7 @@ function fBudget(){const P=period(U.fref||today()),lim=budgetLimits(P.key),b=bud
  const el=Math.max(1,Math.min(P.days,diffDays(td<P.to?td:P.to,P.from)+1)),started=td>=P.from;
  const cats=S.finCats.filter(c=>c.type==='expense'&&!c.archived);const rows=cats.map(c=>({c,l:lim[c.id]||0,s:Math.max(0,cs[c.id]||0)})).sort((a,b)=>(b.l?1:0)-(a.l?1:0)||b.s-a.s);
  const tl=rows.reduce((a,r)=>a+r.l,0),ts=rows.filter(r=>r.l).reduce((a,r)=>a+r.s,0),unpl=rows.filter(r=>!r.l).reduce((a,r)=>a+r.s,0);
- const hist=S.finBudgets.filter(x=>x.id<P.key).sort((a,b)=>b.id.localeCompare(a.id)).slice(0,6);
+ const hist=S.finBudgets.filter(x=>!x.plan&&x.id<P.key).sort((a,b)=>b.id.localeCompare(a.id)).slice(0,6);
  return fhead('Бюджет')+`<div class="periodbar"><button class="ib bd" data-act="fper" data-d="-1" aria-label="Попередній період">${I.chl}</button><b>${esc(fmtD(P.from,{day:'numeric',month:'long'}))} – ${esc(fmtD(P.to,{day:'numeric',month:'long',year:'numeric'}))}</b><button class="ib bd" data-act="fper" data-d="1" aria-label="Наступний період">${I.chr}</button></div>
 <div class="sstats"><div class="sstat acc" style="--wc:#FF9854"><b class="money">${esc(money(tl,base(),{dec:0}))}</b><span>заплановано</span></div><div class="sstat"><b class="money">${esc(money(ts,base(),{dec:0}))}</b><span>витрачено в лімітах${unpl?` · поза лімітами ${esc(money(unpl,base(),{dec:0}))}`:''}</span></div><div class="sstat"><b class="money">${esc(money(tl-ts,base(),{dec:0}))}</b><span>залишок лімітів</span><div class="pbar" style="margin-top:8px"><i style="width:${tl?Math.min(100,ts/tl*100):0}%;background:${bstate(tl?ts/tl*100:0)[2]}"></i></div></div></div>
 <div class="mtools" style="margin:0 0 16px">${!b?`<button class="btn sm pri" data-act="bcopy">${I.copy}Скопіювати минулий місяць</button>`:''}<button class="btn sm" data-act="bcarry">Перенести невикористані залишки</button><button class="btn sm" data-act="bmove">${I.swap}Перерозподілити</button><button class="btn sm" data-act="btplsave">Зберегти як шаблон</button>${(fs().btpl||[]).length?`<button class="btn sm" data-act="btplapply">Застосувати шаблон</button>`:''}</div>
@@ -4142,6 +4144,100 @@ FORMS['finance32-view']=fd=>{
  Object.assign(U,{finPeriod:preset,finFrom:from,finTo:to});S.prefs.finDisplayCurrency=fd.get('currency');return 1;
 };
 
+const planning=window.MPFinancePlanning;
+const budgetPeriods={week:'Тиждень',month:'Фінансовий місяць',quarter:'Квартал',year:'Рік',custom:'Свій період'};
+const budgetScopes={personal:'Особистий',family:'Сімейний',all:'Загальний огляд'};
+function budgetWindow(kind,ref){
+ if(kind==='week'){const from=weekStart(ref);return {from,to:addDays(from,6)}}
+ if(kind==='year')return {from:ref.slice(0,4)+'-01-01',to:ref.slice(0,4)+'-12-31'};
+ if(kind==='quarter'){
+  const from=ref.slice(0,4)+'-'+pad(1+3*Math.floor((+ref.slice(5,7)-1)/3))+'-01';
+  return {from,to:addDays(addMonths(from,3),-1)};
+ }
+ return period(ref);
+}
+function budgetStats(b){
+ const usage=planning.budgetUsage(b,S.finTx,historicalRate,row=>{
+  const personal=Cloud.isPriv('finTx',row)||Cloud.snap['finTx:'+row.id]?.private;
+  return b.scope==='all'||(b.scope==='personal'?personal:!personal);
+ },today());
+ const elapsed=Math.max(1,Math.min(diffDays(b.to,b.from)+1,diffDays(today(),b.from)+1));
+ const days=diffDays(b.to,b.from)+1;
+ const expected=usage.actual===null||usage.planned===null?null:Math.max(usage.actual+usage.planned,
+  financeLedger.round({n:BigInt(usage.actual)*BigInt(days),d:BigInt(elapsed)}));
+ const limit=b.limit+(b.carried||0);
+ return {...usage,limit,expected,left:usage.actual===null?null:limit-usage.actual,percent:usage.actual===null?null:Math.round(100*usage.actual/limit)};
+}
+function budgetCards(rows){
+ return rows.map(b=>{
+  const m=budgetStats(b),shade=bstate(m.percent||0)[2];
+  return `<article class="card stage-record"><div class="ch"><h2>${catIc(b,30)} ${esc(b.title)}</h2><button class="btn sm" data-act="plan-edit" data-id="${esc(b.id)}">Відкрити</button></div>
+  <p class="sub">${esc(b.from+' — '+b.to+' · '+budgetScopes[b.scope])}</p>
+  <p><b>${esc(money(m.actual,b.cur))}</b> / ${esc(money(m.limit,b.cur))} · ${m.percent===null?'Немає курсу':esc(bstate(m.percent)[1])+' · '+m.percent+'%'}</p>
+  <progress aria-label="Використання ліміту" value="${Math.min(100,Math.max(0,m.percent||0))}" max="100" style="accent-color:${shade};width:100%"></progress>
+  <p>${m.left<0?'Перевищення':'Залишок ліміту'} ${esc(money(m.left===null?null:Math.abs(m.left),b.cur))} · Очікується ${esc(money(m.planned,b.cur))} · Прогноз ${esc(money(m.expected,b.cur))}</p></article>`;
+ }).join('');
+}
+function budgetScreen(){
+ const all=S.finBudgets.filter(row=>row.plan&&(U.planStatus==='all'||row.status===(U.planStatus||'active'))&&(!U.planScope||row.scope===U.planScope));
+ all.sort((a,b)=>U.planSort==='title'?a.title.localeCompare(b.title):b.from.localeCompare(a.from));
+ return fhead('Бюджети')+`<div class="daily-toolbar"><button class="btn pri" data-act="plan-edit">+ Бюджет</button><button class="btn" data-act="plan-template">Бюджет місяця</button><button class="btn" data-act="ftab" data-v="legacy-budget">Попередні ліміти</button></div>
+ <form class="daily-controls" data-form="plan-filter">${filterField('Статус','status',{active:'Активні',archive:'Архів',all:'Усі'},U.planStatus||'active')}
+ ${filterField('Простір','scope',{'':'Усі',...budgetScopes},U.planScope)}${filterField('Сортувати','sort',{date:'Період',title:'Назва'},U.planSort)}<button class="btn">Показати</button></form>
+ <p class="sub">Ліміти можуть перетинатися. Кожна картка має власний розрахунок.</p><div class="g2">${budgetCards(all)||empty('Бюджетів немає','Створіть ліміт на період або за категорією.')}</div>`;
+}
+const planningCategories=()=>Object.fromEntries(S.finCats.filter(c=>c.type==='expense').map(c=>[c.id,c.name]));
+function planningOptions(values,selected=[]){return Object.entries(values).map(([id,label])=>`<option value="${esc(id)}" ${selected.includes(id)?'selected':''}>${esc(label)}</option>`).join('')}
+function planModal(b={},copy=false){
+ const m=b.id&&budgetStats(b),range=b.from?b:period(today()),cur=b.cur||base();
+ const multiple=(name,label,values)=>`<label class="f"><span>${label}</span><select name="${name}" multiple>${planningOptions(values,b[name])}</select></label>`;
+ openModal(b.id?'Бюджет':'Новий бюджет',`<form class="fgrid" data-form="plan-save">
+ <input type="hidden" name="id" value="${esc(b.id||'')}"><input type="hidden" name="series" value="${esc(b.series||'')}"><input type="hidden" name="carried" value="${esc(b.carried||0)}">
+ <label class="f f-wide"><span>Назва</span><input name="title" required maxlength="80" value="${esc(b.title||'')}"></label>
+ ${filterField('Період','kind',budgetPeriods,b.kind||'month')}
+ <label class="f"><span>Дата в періоді / від</span><input name="from" type="date" required value="${esc(range.from)}"></label><label class="f"><span>До (для свого періоду)</span><input name="to" type="date" value="${esc(range.to)}"></label>
+ ${filterField('Валюта','cur',Object.fromEntries(Object.keys(CURS).map(code=>[code,code])),cur)}
+ <label class="f"><span>Ліміт</span><input name="limit" inputmode="decimal" required value="${b.limit?esc(financeLedger.input(b.limit,cur)):''}"></label>
+ ${filterField('Простір','scope',budgetScopes,b.scope||'personal')}${multiple('categories','Категорії',planningCategories())}
+ <label class="f"><span>Підкатегорія (точна назва)</span><input name="sub" value="${esc(b.sub||'')}"></label>
+ ${multiple('accounts','Рахунки',Object.fromEntries(S.finAccounts.map(a=>[a.id,a.name])))}${multiple('people','Учасники',Object.fromEntries(S.people.map(a=>[a.id,a.name])))}
+ ${filterField('Фінансова ціль','goalId',{'':'Без зв’язку',...Object.fromEntries(S.finGoals.map(g=>[g.id,g.title]))},b.goalId)}
+ ${filterField('Перенесення ліміту','carry',{none:'Без перенесення',positive:'Невикористаний ліміт'},b.carry||'none')}
+ ${filterField('Статус','status',{active:'Активний',archive:'Архів'},b.status||'active')}
+ ${filterField('Іконка','icon',finAccountIcons,b.icon||'wallet')}
+ <label class="f"><span>Колір</span><input type="color" name="color" value="${esc(b.color||'#FF9854')}"></label>
+ ${m?`<details class="f-wide"><summary>Витрати та історія змін</summary><ul>${m.details.map(({row,amount})=>`<li>${esc(row.date)} · ${esc(money(amount,row.cur))} · ${row.status==='planned'?'Заплановано':'Записано'}</li>`).join('')}</ul><ul>${(b.history||[]).map(row=>`<li>${esc(row.date)} · ${esc(money(row.limit,row.cur))}</li>`).join('')}</ul></details>
+ <div class="daily-toolbar f-wide"><button class="btn" type="button" data-act="plan-copy" data-id="${esc(b.id)}">Копія наступного періоду</button><button class="btn" type="button" data-act="plan-compare" data-id="${esc(b.id)}">Порівняти періоди</button></div>`:''}
+ ${saveBtns()}</form>`);
+}
+ACT['plan-edit']=(_b,id)=>planModal(find(S.finBudgets,id)||{});
+ACT['plan-template']=()=>planModal({title:'Бюджет місяця',kind:'month',scope:'all'});
+ACT['plan-copy']=(_b,id)=>{
+ const b=find(S.finBudgets,id);if(!b)return;
+ const ref=addDays(b.to,1), range=b.kind==='custom'?{from:ref,to:addDays(ref,diffDays(b.to,b.from))}:budgetWindow(b.kind,ref);
+ const stat=budgetStats(b);
+ planModal({...b,...range,id:'',history:[],carried:b.carry==='positive'&&b.to<today()?Math.max(stat.left||0,0):0},true);
+};
+ACT['plan-compare']=(_b,id)=>{
+ const b=find(S.finBudgets,id);if(!b)return;
+ const rows=S.finBudgets.filter(row=>row.plan&&row.series===b.series).sort((a,c)=>c.from.localeCompare(a.from));
+ openModal('Порівняння періодів',budgetCards(rows));
+};
+FORMS['plan-filter']=fd=>{U.planStatus=fd.get('status');U.planScope=fd.get('scope');U.planSort=fd.get('sort');return 1};
+FORMS['plan-save']=fd=>{
+ const old=find(S.finBudgets,fd.get('id')),id=old?.id||uid(),kind=fd.get('kind'),cur=fd.get('cur');
+ const limit=financeLedger.parse(fd.get('limit'),cur),title=fd.get('title').trim();
+ const range=kind==='custom'?{from:fd.get('from'),to:fd.get('to')}:budgetWindow(kind,fd.get('from'));
+ if(!title||!Number.isSafeInteger(limit)||limit<=0||!range.from||!range.to||range.from>range.to){toast('Перевірте суму й дати','err');return}
+ const series=fd.get('series')||id;
+ if(S.finBudgets.some(b=>b.id!==id&&b.series===series&&b.from===range.from)){toast('Бюджет цього періоду вже існує','err');return}
+ const record={id,plan:true,title,series,kind,...range,limit,cur,scope:fd.get('scope'),categories:fd.getAll('categories'),sub:fd.get('sub').trim(),
+  accounts:fd.getAll('accounts'),people:fd.getAll('people'),goalId:fd.get('goalId'),carry:fd.get('carry'),status:fd.get('status'),
+  icon:fd.get('icon'),color:fd.get('color'),carried:old&&old.cur!==cur?0:Number(fd.get('carried'))||0,
+  history:[...(old?.history||[]),{date:today(),limit,cur}]};
+ if(old)Object.assign(old,record);else S.finBudgets.push(record);
+ return 1;
+};
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
  if(!S.prefs.finance32Version){
@@ -4150,6 +4246,8 @@ V.fin=()=>{
  }
  const malformed=S.finTx.some(tx=>!Number.isSafeInteger(tx.amount));
  const incomplete=Cloud.hh&&!Cloud.ledger;
+ if(isFin()&&U.ft==='budget'){finEnsure();return budgetScreen()}
+ if(isFin()&&U.ft==='legacy-budget'){finEnsure();return fBudget()}
  const notice=incomplete?'<p class="alert w" role="status">Родинні залишки потребують підтвердженої синхронізації. Операції інших учасників можуть бути відсутні.</p>':'';
  return (malformed?'<p class="alert w">Перевірте історичні суми: деякі записи потребують звірки.</p>':'')+notice+(isFin()&&(!U.ft||U.ft==='overview')?(finEnsure(),financeOverview32()):previousFinanceScreen());
 };
