@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const context={window:{},URL};
+const context={window:{},URL,crypto:require("node:crypto").webcrypto,TextEncoder,TextDecoder,btoa,atob};
 vm.runInNewContext(fs.readFileSync(require.resolve('../src/productivity.js'),'utf8'),context);
 const p=context.window.MPProductivity;
 
@@ -88,4 +88,14 @@ test('rich notes escape HTML, reject non-HTTP links and preserve formatting',()=
  assert.doesNotMatch(html,/<script|href="javascript:/);
  assert.match(html,/href="https:\/\/example.test\//);
  assert.match(html,/<ol><li>Список<\/li><\/ol>/);
+});
+
+test('private backup is encrypted and rejects a wrong password or schema version',async()=>{
+ const payload={schema:1,scope:'guest',note:'текст для приватної перевірки'};
+ const encrypted=await p.encodeBackup(payload,'example-only-password');
+ assert.ok(!encrypted.includes(payload.note));
+ assert.deepEqual(JSON.parse(JSON.stringify(await p.decodeBackup(encrypted,'example-only-password'))),payload);
+ await assert.rejects(p.decodeBackup(encrypted,'another-password-2'));
+ const future={...JSON.parse(encrypted),version:50};
+ await assert.rejects(p.decodeBackup(JSON.stringify(future),'example-only-password'));
 });

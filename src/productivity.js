@@ -196,5 +196,32 @@
   }
   closeList();return result.join('');
  }
- window.MPProductivity={categories,presets,dayNumber,dayString,weekday,hasCycle,matches,elapsed,clockLabel,dateValid,monthStep,nextDate,nextTaskInstance,parseIcs,habitPlan,habitSuccess,habitPeriod,habitStats,habitRule,noteMarkup};
+ const backupAAD='miy-prostir:local-backup:1';
+ async function backupKey(password,salt){
+  const secret=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:250000},secret,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ }
+ function base64(bytes){
+  let binary='';
+  for(let offset=0;offset<bytes.length;offset+=8192)binary+=String.fromCharCode(...bytes.subarray(offset,offset+8192));
+  return btoa(binary);
+ }
+ const bytes=value=>Uint8Array.from(atob(value),char=>char.charCodeAt(0));
+ async function encodeBackup(state,password){
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12)),key=await backupKey(password,salt);
+  const data=new TextEncoder().encode(JSON.stringify(state));
+  const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode(backupAAD)},key,data);
+  return JSON.stringify({app:'miy-prostir',format:'local-backup',version:1,salt:base64(salt),iv:base64(iv),data:base64(new Uint8Array(ciphertext))});
+ }
+ async function decodeBackup(serialized,password){
+  const pack=JSON.parse(serialized);
+  if(pack?.app!=='miy-prostir'||pack.format!=='local-backup'||pack.version!==1||
+   typeof pack.salt!=='string'||typeof pack.iv!=='string'||typeof pack.data!=='string')throw new Error('Unsupported local backup');
+  const salt=bytes(pack.salt),iv=bytes(pack.iv);
+  if(salt.length!==16||iv.length!==12||pack.data.length>12000000)throw new Error('Invalid local backup');
+  const key=await backupKey(password,salt);
+  const payload=await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode(backupAAD)},key,bytes(pack.data));
+  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(payload));
+ }
+ window.MPProductivity={categories,presets,dayNumber,dayString,weekday,hasCycle,matches,elapsed,clockLabel,dateValid,monthStep,nextDate,nextTaskInstance,parseIcs,habitPlan,habitSuccess,habitPeriod,habitStats,habitRule,noteMarkup,encodeBackup,decodeBackup};
 })();

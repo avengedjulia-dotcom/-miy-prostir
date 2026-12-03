@@ -618,7 +618,7 @@ const I={};for(const k in IP)I[k]=`<svg class="ic" viewBox="0 0 24 24" width="20
 
 const V={};
 const SECT=[['today','Мій день','#D4F84C'],['tasks','Справи','#70D4AB'],['calendar','Календар','#7DD6F5'],['shop','Покупки','#FFE36B'],['fin','Фінанси','#FF9854'],['recipes','Рецепти','#FF657D'],['wish','Вішліст','#F5ACD7'],['notes','Нотатки','#DED0FC'],['stats','Аналітика','#A47AF5'],['family','Родина','#7DD6F5'],['home','Наш дім','#70D4AB'],
- ['storage','Архів і кошик','#DED0FC'],['inbox','Вхідні','#FFE36B'],['supplies','Домашні запаси','#FFE36B']];
+ ['storage','Архів і кошик','#DED0FC'],['inbox','Вхідні','#FFE36B'],['habits','Звички','#FF657D'],['goals','Цілі','#FF9854'],['supplies','Домашні запаси','#FFE36B']];
 const PRIO={critical:'Критичний',high:'Високий',mid:'Середній',low:'Низький',none:'Без пріоритету'},PR={critical:-1,high:0,mid:1,low:2,none:3};
 const REP={daily:'Щодня',weekdays:'По буднях',weekly:'Щотижня',monthly:'Щомісяця',yearly:'Щороку',custom:'Свій інтервал'};
 const UNIT={day:['день','дні','днів'],week:['тиждень','тижні','тижнів'],month:['місяць','місяці','місяців']};
@@ -1090,7 +1090,7 @@ const ACT={
  nchk:b=>{const ta=b.closest('form')?.querySelector('textarea[name=text]');if(!ta)return;const v=ta.value;ta.value=v+(v&&!v.endsWith('\n')?'\n':'')+'[ ] ';ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)},
  menu:()=>menuModal(),
  pdel:async(b,id)=>{const p=find(S.people,id);if(!p||id==='me')return;if(await ask(`Видалити «${p.name}»? Його справи залишаться без відповідального.`)){S.people=S.people.filter(x=>x!==p);S.tasks.forEach(t=>{if(t.who===id)t.who=''});if(U.tp===id)U.tp='';save();render();menuModal();toast('Видалено')}else menuModal()},
- export:()=>{const j=JSON.stringify({app:'miy-prostir',version:2,exported:new Date().toISOString(),data:S},null,2);$('#expOut').innerHTML=`<textarea id="expT" rows="5" readonly style="margin-top:10px;font-size:13px">${esc(j)}</textarea><div class="actions" style="justify-content:flex-start;margin-top:8px"><button class="btn sm pri" data-act="copy" data-t="#expT">Копіювати</button><button class="btn sm" data-act="dl">Завантажити файл</button></div>`},
+ export:()=>{const j=JSON.stringify({app:'miy-prostir',version:2,exported:new Date().toISOString(),data:publicBackupData()},null,2);$('#expOut').innerHTML=`<textarea id="expT" rows="5" readonly style="margin-top:10px;font-size:13px">${esc(j)}</textarea><div class="actions" style="justify-content:flex-start;margin-top:8px"><button class="btn sm pri" data-act="copy" data-t="#expT">Копіювати</button><button class="btn sm" data-act="dl">Завантажити файл</button></div>`},
  dl:async()=>{const ok=await saveFile(`miy-prostir-${today()}.json`,$('#expT').value,'application/json');if(!ok)toast('Не вдалося зберегти файл — скопіюйте текст','err')},
  copy:b=>{const el=$(b.dataset.t);el&&copyText(el.value,el)},
  import:async()=>{const txt=$('#impText').value.trim();if(!txt){toast('Оберіть файл або вставте JSON','err');return}let p;try{p=JSON.parse(txt)}catch(e){toast('Це не схоже на JSON резервної копії','err');return}
@@ -1232,7 +1232,7 @@ ${U.edit?`<div class="hidw"><p class="grp">Сховані віджети</p>${hi
 const TGROUPS=[['over','Прострочені','#E5322D'],['today','Сьогодні','#D4F84C'],['soon','Найближчі 7 днів','#7DD6F5'],['later','Пізніше','#DED0FC'],['nodate','Без дати','#EAEAE5'],['done','Виконані','#70D4AB']];
 function tgroup(t){const td=today();if(t.done)return'done';if(!t.due)return'nodate';if(t.due<td)return'over';if(t.due===td)return'today';return t.due<=addDays(td,7)?'soon':'later'}
 /* ========== calendar ========== */
-const H0=6,H1=24;
+const H0=0,H1=24;
 function calItems(d){const ev=eventsOn(d).filter(e=>calendarAllowed('event',e)).map(e=>({id:'e:'+e.id,t:e.title,time:occurrenceCover(e,d)===d?e.time:'',duration:calendarDuration(e),color:e.color,cls:'e-'+(ECOL[e.type]?e.type:'remind'),x:evDone(e,d)}));const ts=S.tasks.filter(t=>t.due===d&&t.status!=='cancelled'&&calendarAllowed('task',t)).map(t=>({id:'t:'+t.id,t:t.title,time:t.time,duration:t.planned||60,cls:t.cat==='work'?'t-work':'t',x:t.done}));const fp=S.prefs.calFin!==false?S.finPay.filter(p=>p.status!=='cancelled'&&p.status!=='done'&&calendarAllowed('payment',p)).flatMap(p=>occurrences(p,d,d).filter(x=>payState(p,x)!=='paid').map(()=>({id:'p:'+p.id,t:(p.kind==='income'?'+ ':'')+p.title+' · '+money(p.amount,p.cur),time:'',cls:'f-pay'+(p.kind==='income'?' f-inc':''),x:false}))):[];const hb=activeHabits().filter(h=>Daily.habitPlan(h,d,today())!=='rest'&&calendarAllowed('habit',h)).map(h=>({id:'h:'+h.id,t:h.title,time:Daily.habitRule(h,d).time||'',cls:'e-holiday',color:h.color,x:Daily.habitPlan(h,d,today())==='done',fixed:true}));const goalsForDay=goals().filter(goal=>goal.status==='active'&&calendarAllowed('goal',goal)).flatMap(goal=>(goal.steps||[]).filter(step=>step.due===d).map(step=>({id:'g:'+goal.id,t:goal.title+' · '+step.title,time:'',cls:'e-meet',color:goal.color,x:step.done,fixed:true})));return[...ev,...ts,...fp,...hb,...goalsForDay]}
 function timeGrid(nd){const td=today(),start=nd===7?calendarWeekStart(U.calSel):U.calSel,days=[...Array(nd)].map((_,i)=>addDays(start,i)),now=new Date(),nm=now.getHours()*60+now.getMinutes();
  const col=d=>{const it=calItems(d).filter(x=>x.time).map(x=>{const[h,m]=x.time.split(':').map(Number);return{...x,s:h*60+m}}).sort((a,b)=>a.s-b.s);const lanes=[];it.forEach(x=>{let l=lanes.findIndex(e=>e<=x.s);if(l<0){l=lanes.length;lanes.push(0)}lanes[l]=x.s+(x.duration||60);x.l=l});const L=Math.max(1,lanes.length);
@@ -1243,7 +1243,7 @@ function timeGrid(nd){const td=today(),start=nd===7?calendarWeekStart(U.calSel):
 function monthGrid(){const td=today(),first=U.calM,[y,mo]=first.split('-').map(Number),off=(pd(first).getDay()+(calendarFilter().monday===false?0:6))%7,dim=new Date(y,mo,0).getDate(),total=Math.ceil((off+dim)/7)*7,start=addDays(first,-off);let cells='';
  for(let i=0;i<total;i++){const d=addDays(start,i),items=calItems(d);cells+=`<button class="day${d.slice(0,7)!==first.slice(0,7)?' out':''}${d===td?' today':''}${d===U.calSel?' sel':''}" data-act="calsel" data-d="${d}" aria-pressed="${d===U.calSel}" aria-label="${esc(fmtD(d,{day:'numeric',month:'long'}))}${items.length?', записів: '+items.length:''}"><span class="dn">${+d.slice(8)}</span><span class="dl">${items.slice(0,3).map(x=>`<span class="lbl ${x.cls}${x.x?' x':''}">${esc(x.t)}</span>`).join('')}${items.length>3?`<span class="more">+${items.length-3}</span>`:''}</span><span class="dots">${items.slice(0,4).map(x=>`<i class="dot ${x.cls}"></i>`).join('')}</span></button>`}
  return`<div class="wkd" aria-hidden="true">${(calendarFilter().monday===false?weekdaysUa:[...weekdaysUa.slice(1),'Нд']).map(label=>'<span>'+label+'</span>').join('')}</div><div class="cal">${cells}</div>`}
-const calND=()=>S.prefs.cview==='day'?1:S.prefs.cview==='week'?(isMob()?3:7):0;
+const calND=()=>S.prefs.cview==='day'?1:S.prefs.cview==='week'?7:0;
 V.calendar=()=>{const td=today(),v=S.prefs.cview,nd=calND(),sel=U.calSel;let label;
  if(v==='month'){const[y,mo]=U.calM.split('-').map(Number);label=`${MONTHS[mo-1]} ${y}`}
  else{const s=nd===7?calendarWeekStart(sel):sel,e=addDays(s,nd-1);label=nd===1?cap(fmtD(s,{weekday:'long',day:'numeric',month:'long'})):`${fmtD(s,{day:'numeric',month:'short'})} – ${fmtD(e,{day:'numeric',month:'short'})}`}
@@ -1379,7 +1379,7 @@ function settingsModal(){const p=S.prefs;openModal('Налаштування',`<
 <div class="actions f-wide"><button type="button" class="btn sm ghost" data-act="wresetq">${I.reset}Стандартна головна</button><button class="btn pri">Зберегти вигляд</button></div></form>
 <h3>Члени родини</h3><p class="sub">Їм можна призначати справи. У рядку пишіть @ім’я.</p><form data-form="people" class="fgrid" style="margin-top:10px">${S.people.map(x=>`<div class="f-wide" style="display:flex;gap:8px"><input name="p_${esc(x.id)}" value="${esc(x.name)}" maxlength="30" aria-label="Ім’я">${x.id!=='me'?`<button type="button" class="ib del" data-act="pdel" data-id="${esc(x.id)}" aria-label="Видалити ${esc(x.name)}">${I.trash}</button>`:''}</div>`).join('')}<label class="f f-wide"><span>Додати людину</span><input name="newp" maxlength="30" placeholder="Напр. Мама"></label><button class="btn f-wide">Зберегти родину</button></form>
 <h3>Сімейний режим</h3><p class="sub">Посилання-знімок з відкритими справами й покупками — для перегляду рідними, без редагування.</p><div class="actions" style="justify-content:flex-start;margin-top:10px"><button class="btn pri" data-act="famlink">${I.share}Створити посилання</button></div>
-<h3>Резервна копія</h3><p class="sub">Усі записи в одному JSON-файлі — щоб перенести дані в інший браузер.</p><div class="actions" style="justify-content:flex-start;margin-top:10px"><button class="btn" data-act="export">Експортувати JSON</button></div><div id="expOut"></div>
+<h3>Резервна копія</h3><p class="sub">Файл спільних записів не містить особистих даних. Для своїх локальних даних є копія з паролем.</p><div class="actions" style="justify-content:flex-start;margin-top:10px"><button class="btn" data-act="export">Експортувати спільні</button><button class="btn" data-act="daily-backup">Зашифрована копія</button></div><div id="expOut"></div>
 <h3>Відновлення з копії</h3><label class="f"><span>Файл резервної копії</span><input type="file" id="impFile" accept=".json,application/json"></label><label class="f" style="margin-top:10px"><span>Або вставте JSON</span><textarea id="impText" rows="3" placeholder="{ … }"></textarea></label><div class="actions" style="justify-content:flex-start;margin-top:10px"><button class="btn" data-act="import">Відновити дані</button></div>
 <h3>Інше</h3><div class="actions" style="justify-content:flex-start"><button class="btn" data-act="demo">Додати приклади</button><button class="btn ghost" data-act="wipe">${I.trash}Видалити всі дані</button></div>
 <p class="hint" style="margin-top:16px;display:flex;gap:8px">${I.lock}${Cloud.hh?'Записи синхронізуються з родиною через ваш сервер і зберігаються на цьому пристрої для роботи офлайн.':'Записи зберігаються лише в цьому браузері. Для спільного доступу підключіть акаунт.'}</p>`,'nofocus')}
@@ -2259,7 +2259,7 @@ Object.assign(ACT,{
   await Cloud.boot();Cloud.openAccount()
  },
  async syncbackup(){
-  await saveFile('miy-prostir-local.json',JSON.stringify(S,null,2),'application/json');
+  ACT['daily-backup']();
  },
  async syncaccept(){
   if(!Cloud.conflicts.length||Cloud.running)return;
@@ -2451,12 +2451,7 @@ function inboxEditor(entry={}) {
  ${saveBtns('Зберегти')}</form>`);
 }
 ACT.inboxnew = () => inboxEditor();
-ACT.inboxexport = async () => {
- const entries=readInbox();
- if(!entries?.length)return;
- const copy=entries.map(({target,...entry})=>entry);
- await saveFile('vkhidni-'+today()+'.json',JSON.stringify({version:1,entries:copy},null,2),'application/json');
-};
+ACT.inboxexport = () => ACT['daily-backup']();
 ACT.inboxedit = (_button,id) => {const entry=readInbox()?.find(row=>row.id===id);if(entry)inboxEditor(entry)};
 FORMS['inbox-edit'] = fd => {
  const profile=profileIdentity(), rows=readInbox(), id=String(fd.get('id')||'');
@@ -2483,7 +2478,7 @@ V.inbox = () => {
  const rows=readInbox(), filter=U.inboxFilter||'new';
  if(!rows)return empty('Не вдалося відкрити «Вхідні»','Перевірте доступ до сховища браузера.');
  const visible=rows.filter(row=>row.status===filter);
- return `<div class="stage-head"><div><h1>Вхідні</h1><p class="sub">Думки, ідеї та посилання на цьому пристрої</p></div><div class="actions">${rows.length?`<button class="btn" data-act="inboxexport">Експортувати JSON</button>`:''}<button class="btn pri" data-act="inboxnew">${I.plus}Додати запис</button></div></div>
+ return `<div class="stage-head"><div><h1>Вхідні</h1><p class="sub">Думки, ідеї та посилання на цьому пристрої</p></div><div class="actions">${rows.length?`<button class="btn" data-act="inboxexport">Зашифрована копія</button>`:''}<button class="btn pri" data-act="inboxnew">${I.plus}Додати запис</button></div></div>
  <div class="actions stage-filters">${Object.entries(inboxStatuses).map(([id,label])=>`<button class="btn sm" data-act="inboxfilter" data-v="${id}" aria-pressed="${filter===id}">${label === 'Новий' ? 'Нові' : label === 'Опрацьований' ? 'Опрацьовані' : label}</button>`).join('')}</div>
  <div class="stage-grid">${visible.map(entry=>`<article class="card stage-record"><div class="meta"><span class="tag">${esc(PRIO[entry.priority]||'')}</span><time>${esc(fmtD(ymd(new Date(entry.created)),{day:'numeric',month:'short',year:'numeric'}))}</time></div>
  <p class="stage-text">${esc(entry.text)}</p>${safeUrl(entry.url)?`<a href="${esc(entry.url)}" target="_blank" rel="noopener noreferrer">${esc(entry.url)}</a>`:''}
@@ -2578,7 +2573,8 @@ const energyLevels={low:'Низькі',medium:'Середні',high:'Висок�
 const taskColors=['#A47AF5','#7DD6F5','#70D4AB','#FFE36B','#FF9854','#F5ACD7'];
 const categoryIcons={home:'Дім',star:'Зірка',flag:'Прапорець',heart:'Серце',calendar:'Календар',grid:'Сітка'};
 function workPrefs(){
- const prefs=S.prefs.productivity??=( {version:1,categories:[],projects:[],views:[],templates:[],sessions:[]} );
+ if(!S.prefs.productivity||typeof S.prefs.productivity!=='object'||Array.isArray(S.prefs.productivity))S.prefs.productivity={version:1};
+ const prefs=S.prefs.productivity;
  for(const key of ['categories','projects','views','templates','sessions','habits','goals','noteLinks'])if(!Array.isArray(prefs[key]))prefs[key]=[];
  return prefs;
 }
@@ -3574,16 +3570,23 @@ ACT['note-link-target']=(button,id)=>{
  if(kind==='goals'){openModal('Ціль із нотатки',goalForm({title:note.title,description:note.text,noteIds:[id]}));return}
  if(!noteLinkActions[kind])return;
  const title=String(note.title||note.text||'').trim().slice(0,100);
- if(kind==='wish'&&!S.wishLists.length){toast('Спочатку створіть колекцію вішліста','err');return}
+ const personal=Cloud.isPriv('notes',note);
+ const lists=S.wishLists.filter(list=>!personal||list.private);
+ if(kind==='wish'&&!lists.length){toast(personal?'Створіть приховану колекцію у вішлісті':'Спочатку створіть колекцію вішліста','err');return}
  const fields={tasks:()=>taskFields({title,note:note.text,private:true}),events:()=>eventFields({title,note:note.text,private:true},today()),
-  shop:()=>shopFields('note','all'),wish:()=>giftFields({title,note:note.text},S.wishLists[0]?.id,false)};
- openModal('Пов’язаний запис',`<form data-form="note-link-save" class="fgrid"><input name="sourceNote" type="hidden" value="${esc(id)}"><input name="kind" type="hidden" value="${kind}">${fields[kind]()}${saveBtns()}</form>`);
+  shop:()=>shopFields('note','all'),wish:()=>giftFields({title,note:note.text},lists[0]?.id,false)};
+ openModal('Пов’язаний запис',`<form data-form="note-link-save" class="fgrid"><input name="sourceNote" type="hidden" value="${esc(id)}"><input name="kind" type="hidden" value="${kind}">${personal&&kind==='shop'?'<p class="f-wide sub">Покупка буде родинною. Перевірте назву перед збереженням.</p>':''}${fields[kind]()}${saveBtns()}</form>`);
  if(kind==='shop')$('#mb [name=name]').value=title;
+ if(kind==='wish'&&personal)for(const option of $('#mb [name=listId]').options)option.disabled=!find(lists,option.value);
 };
 FORMS['note-link-save']=async (fd,form)=>{
  if(form.dataset.busy)return;
  const note=find(S.notes,fd.get('sourceNote')),kind=fd.get('kind'),profile=profileIdentity(),bucket=S[kind];
  if(!note||!noteLinkActions[kind])return;
+ if(Cloud.isPriv('notes',note)){
+  if(kind==='wish'&&!find(S.wishLists,fd.get('listId'))?.private){toast('Оберіть приховану колекцію','err');return}
+  if(kind==='tasks'||kind==='events'){fd.set('_pv','1');fd.set('private','on')}
+ }
  form.dataset.busy='1';
  const before=structuredClone(S),count=bucket.length;
  try{
@@ -3738,6 +3741,119 @@ WR.focusWidget=()=>{
  const focus=readFocus();
  return `<p>${focus?esc(focusClock(focus)):'Почніть, коли будете готові.'}</p><button class="btn sm" data-act="reminder-workspace" data-id="focus">Відкрити таймер</button>`;
 };
+
+function publicBackupData(){
+ const copy=structuredClone(S);
+ for(const kind of KINDS)copy[kind]=copy[kind].filter(row=>!row.secret&&!Cloud.isPriv(kind,row)&&!Cloud.snap[kind+':'+row.id]?.private);
+ delete copy.prefs.productivity;
+ return copy;
+}
+const backupMode=()=>Cloud.profile?'profile':'guest';
+const backupScope=()=>Cloud.profile||'guest';
+function backupDrafts(){
+ const prefix=noteDraftKey('').slice(0,-3);
+ const records=[];
+ for(let index=0;index<localStorage.length;index++){
+  const key=localStorage.key(index);
+  if(key?.startsWith(prefix)){
+   const id=key.slice(prefix.length);
+   const data=lsGet(key,null);
+   if(data&&id&&id.length<300)records.push({id,data});
+  }
+ }
+ return records;
+}
+function backupEntries(oldRows,newRows){
+ const ids=new Set(oldRows.map(row=>row.id));
+ const rows=[...oldRows];
+ for(const row of newRows){
+  if(!row||typeof row.id!=='string'||!row.id||row.id.length>300||ids.has(row.id))continue;
+  ids.add(row.id);rows.push(row);
+ }
+ return rows;
+}
+ACT['daily-backup']=()=>openModal('Локальна резервна копія',`<form data-form="daily-backup" class="fgrid">
+ <p class="f-wide sub">Копія зашифрована паролем. Для відновлення потрібні цей самий профіль і пароль. У хмарному профілі копія відновлює локальні доповнення, а не хмарні записи. Записи з копії можна переглянути після введення пароля.</p>
+ <label class="f f-wide"><span>Пароль копії (від 10 символів)</span><input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+ <button class="btn pri f-wide">Завантажити зашифрований JSON</button></form>
+ <form data-form="daily-restore" class="fgrid"><label class="f f-wide"><span>Зашифрована копія</span><input name="file" type="file" accept=".json,application/json" required></label>
+ <label class="f f-wide"><span>Пароль копії</span><input name="password" type="password" autocomplete="current-password" required></label><label class="cb f-wide"><input name="inspect" type="checkbox">Лише переглянути вміст копії</label><button class="btn f-wide">Перевірити копію</button></form>`);
+FORMS['daily-backup']=async (fd,form)=>{
+ if(form.dataset.busy)return;
+ if(!crypto?.subtle){toast('Резервна копія потребує HTTPS','err');return}
+ form.dataset.busy='1';
+ const scope=backupScope(),now=Date.now(),focus=readFocus();
+ try{
+  const payload={schema:1,scope,mode:backupMode(),created:now,
+   state:S,prefs:S.prefs,inbox:readInbox()||[],drafts:backupDrafts(),
+   focus:focus?{...focus,elapsed:Daily.elapsed(focus,now),started:null}:null};
+  const serialized=await Daily.encodeBackup(payload,String(fd.get('password')||''));
+  if(scope===backupScope()&&form.isConnected)await saveFile('miy-prostir-backup-'+today()+'.json',serialized,'application/json');
+ }catch(_){toast('Не вдалося створити копію','err')}
+ finally{delete form.dataset.busy}
+};
+function compatibleBackup(data){
+ return data?.schema===1&&data.scope===backupScope()&&data.mode===backupMode()&&data.prefs&&
+  Array.isArray(data.inbox)&&Array.isArray(data.drafts)&&
+  (data.mode==='profile'||data.state&&typeof data.state==='object'&&Object.keys(blank()).every(key=>!Array.isArray(blank()[key])||Array.isArray(data.state[key])));
+}
+FORMS['daily-restore']=async (fd,form)=>{
+ const file=fd.get('file'),scope=backupScope();
+ if(form.dataset.busy)return;
+ if(!file?.size||file.size>12000000){toast('Оберіть файл копії до 12 МБ','err');return}
+ form.dataset.busy='1';
+ try{
+  const data=await Daily.decodeBackup(await file.text(),String(fd.get('password')||''));
+  if(!form.isConnected||scope!==backupScope())return;
+  if(!compatibleBackup(data)){toast('Копія іншого профілю або несумісної версії','err');return}
+  if(fd.has('inspect')){
+   openModal('Вміст особистої копії',`<p class="sub">Показано лише на цьому пристрої. Хмарні записи не змінено.</p><label class="f"><span>Локальні дані</span><textarea readonly rows="12">${esc(JSON.stringify(data.state||{},null,2))}</textarea></label>`);
+   return;
+  }
+  if(!await ask('Додати відсутні записи й відновити параметри? Наявні записи збережуться.','Відновити')||scope!==backupScope())return;
+  restoreDailyBackup(data);
+ }catch(_){toast('Не вдалося відкрити копію. Перевірте пароль і файл.','err')}
+ finally{delete form.dataset.busy}
+};
+function restoreDailyBackup(data){
+ const before=structuredClone(S),work=workPrefs(),source=data.prefs.productivity||{};
+ const profile=profileIdentity(), inbox=readInbox();
+ if(!inbox){toast('Сховище «Вхідні» недоступне','err');return}
+ const missingDrafts=data.drafts.filter(row=>row?.data&&typeof row.id==='string'&&row.id.length<300&&!readNoteDraft(row.id));
+ const draftKeys=[],focusBefore=readFocus();
+ try{
+  if(data.mode==='guest'){
+   const incoming=normalize(data.state);
+   for(const key of Object.keys(blank()))if(Array.isArray(S[key]))S[key]=backupEntries(S[key],incoming[key]);
+  }
+  for(const key of ['categories','projects','views','templates','habits','goals']){
+   if(Array.isArray(source[key]))work[key]=backupEntries(work[key],source[key]);
+  }
+  if(Array.isArray(source.noteLinks))for(const item of source.noteLinks){
+   if(typeof item?.noteId==='string'&&Array.isArray(item.links)&&!work.noteLinks.some(row=>row.noteId===item.noteId))work.noteLinks.push(item);
+  }
+  if(Array.isArray(source.sessions)){
+   const sessions=new Set(work.sessions.map(row=>row.finished+':'+row.task));
+   for(const row of source.sessions)if(Number.isFinite(row?.finished)&&!sessions.has(row.finished+':'+row.task)){
+    work.sessions.push(row);sessions.add(row.finished+':'+row.task);
+   }
+  }
+  if(['light','dark','system'].includes(data.prefs.theme))S.prefs.theme=data.prefs.theme;
+  if(Array.isArray(data.prefs.pins))S.prefs.pins=data.prefs.pins.filter(id=>lookupModule(id)).slice(0,6);
+  if(Array.isArray(data.prefs.dash))S.prefs.dash=normalize({prefs:{dash:data.prefs.dash}}).prefs.dash;
+  if(!writeInbox(profile,backupEntries(inbox,data.inbox)))throw new Error('Inbox write failed');
+  for(const row of missingDrafts){
+   const key=noteDraftKey(row.id);
+   localStorage.setItem(key,JSON.stringify(row.data));draftKeys.push(key);
+  }
+  if(!focusBefore&&data.focus&&!updateFocus({...data.focus,started:null}))throw new Error('Focus write failed');
+  if(!save())throw new Error('Backup write failed');
+ }catch(_){
+  S=before;writeInbox(profile,inbox);draftKeys.forEach(key=>localStorage.removeItem(key));updateFocus(focusBefore);
+  toast('Відновлення не збережено. Перевірте місце на пристрої.','err');return;
+ }
+ closeModal();render();toast('Копію відновлено');
+}
 
 const searchSources = {
  tasks:[['tasks','tedit',row=>taskCategories(row,true)[row.cat]]],
