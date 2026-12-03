@@ -1532,7 +1532,7 @@ const accOpts=(sel,flt=()=>true,empty)=>`${empty?`<option value="">${empty}</opt
 const sortedCategories=rows=>rows.slice().sort((a,b)=>(a.order??9999)-(b.order??9999));
 const catOpts=(type,sel)=>sortedCategories(S.finCats.filter(c=>c.type===type&&(!c.archived||c.id===sel))).map(c=>`<option value="${esc(c.id)}"${c.id===sel?' selected':''}>${esc(c.name)}</option>`).join('');
 const goalOpts=sel=>`<option value="">— без цілі —</option>`+S.finGoals.filter(g=>g.status!=='done').map(g=>`<option value="${esc(g.id)}"${g.id===sel?' selected':''}>${esc(g.title)}</option>`).join('');
-const FTABS=[['overview','Огляд','dash'],['ops','Операції','receipt'],['budget','Бюджети','scale'],['envelopes','Конверти','wallet'],['funds','Накопичення','piggy'],['debts','Борги','receipt'],['loans','Кредити','landmark'],['installments','Розстрочки','calendar'],['accounts','Рахунки','card'],['pay','Платежі','calclock'],['goals','Цілі','target'],['fana','Аналітика','stats'],['fset','Налаштування','sliders']];
+const FTABS=[['overview','Огляд','dash'],['ops','Операції','receipt'],['budget','Бюджети','scale'],['envelopes','Конверти','wallet'],['funds','Накопичення','piggy'],['debts','Борги','receipt'],['loans','Кредити','landmark'],['installments','Розстрочки','calendar'],['shared-expenses','Спільні витрати','people'],['accounts','Рахунки','card'],['pay','Платежі','calclock'],['goals','Цілі','target'],['fana','Аналітика','stats'],['fset','Налаштування','sliders']];
 /* --- forms --- */
 function txSplitFields(t,cur){
  return `<details class="f-wide" ${t.splits?.length?'open':''}><summary>Розподіл витрати</summary><div id="fin-split-rows">${(t.splits||[]).map(row=>txSplitRow(row,cur)).join('')}</div><button type="button" class="btn sm" data-act="fin-split-add">Додати частину</button></details>`;
@@ -3970,6 +3970,8 @@ function publicBackupData(){
  const copy=structuredClone(S);
  for(const kind of KINDS)copy[kind]=copy[kind].filter(row=>!row.secret&&!Cloud.isPriv(kind,row)&&!Cloud.snap[kind+':'+row.id]?.private);
  delete copy.prefs.productivity;
+ copy.finShared=[];
+ for(const tx of copy.finTx){delete tx.sharedId;delete tx.sharedRole;delete tx.settlementId}
  return copy;
 }
 const backupMode=()=>Cloud.profile?'profile':'guest';
@@ -4976,6 +4978,127 @@ function installmentOverview(d,rows,terms){
  <p>Платежів залишилося ${open.length} · Переплата за графіком ${esc(money(projected-d.cost,d.cur))}</p>`;
 }
 
+const shareMethods={equal:'Порівну',percent:'За відсотками',fixed:'Фіксовані суми',weighted:'За вагами'};
+const memberName=id=>find(S.people,id)?.name||'Учасник';
+const signedMember=()=>S.people.find(row=>row.uid&&row.uid===Cloud.user?.id)?.id;
+const sharedPeople=()=>S.people.filter(row=>!Cloud.hh||row.uid&&Cloud.members.some(member=>member.user_id===row.uid));
+const sharedRows=()=>S.finShared.filter(row=>(U.fscope==='family'?row.scope==='family':U.fscope==='personal'?row.scope!=='family':true)&&row.status!=='archive');
+const settledAmount=(row,id)=>row.settlements.filter(x=>x.person===id&&!x.cancelled).reduce((sum,x)=>sum+x.amount,0);
+function sharedScreen(){
+ const rows=sharedRows();
+ return fhead('Спільні витрати')+`<div class="daily-toolbar"><button class="btn pri" data-act="shared-new" ${canWriteDebt()?'':'disabled'}>+ Спільна витрата</button></div>
+ <div class="g2">${rows.map(row=>`<article class="card stage-record"><div class="ch"><h2>${esc(row.title)}</h2><button class="btn sm" data-act="shared-open" data-id="${esc(row.id)}">Частки</button></div>
+ <p>${esc(money(row.amount,row.cur))} · ${esc(memberName(row.payer))}</p><p class="sub">${esc(row.date)} · Учасників ${row.shares.length}</p>
+ <p>До компенсації ${esc(money(row.shares.filter(s=>s.id!==row.payer).reduce((sum,s)=>sum+s.amount-settledAmount(row,s.id),0),row.cur))}</p></article>`).join('')||empty('Спільних витрат поки немає','Розподіліть одну фактичну покупку між учасниками.')}</div>
+ <section class="card stage-record"><h2>Взаєморозрахунки</h2>
+ <p class="sub">Показано чисту суму для кожної пари в одній валюті.</p>
+ <ul class="list">${obligations.balances(rows).map(item=>`<li class="row">${esc(memberName(item.from)+' → '+memberName(item.to))} <b>${esc(money(item.amount,item.cur))}</b></li>`).join('')||'<li>Відкритих взаємних боргів немає</li>'}</ul></section>`;
+}
+function sharedModal(row={}){
+ const choices=sharedPeople(),cur=row.cur||base(),source=S.finTx.find(tx=>tx.sharedId===row.id&&tx.sharedRole==='original');
+ const transactions=S.finTx.filter(tx=>tx.type==='expense'&&financeLedger.posted(tx)&&!tx.sharedId&&!tx.debtId);
+ const payer=row.payer||signedMember()||choices[0]?.id;
+ openModal(row.id?'Деталі розподілу':'Спільна витрата',`<form class="fgrid" data-form="shared-save">
+ <input type="hidden" name="id" value="${esc(row.id||uid())}">
+ <label class="f f-wide"><span>Назва для учасників</span><input name="title" maxlength="80" required value="${esc(row.title||'')}"></label>
+ ${filterField('Доступ','scope',{family:'Учасники розподілу',personal:'Лише я'},row.scope||'family')}
+ ${filterField('Хто оплатив','payer',Object.fromEntries(choices.map(p=>[p.id,p.name])),payer)}
+ ${filterField('Валюта','cur',debtCurrencies(),cur)}
+ <label class="f"><span>Сума витрати</span><input name="amount" inputmode="decimal" value="${esc(debtValue(row.amount,cur))}"></label>
+ <label class="f"><span>Дата</span><input type="date" name="date" required value="${esc(row.date||today())}"></label>
+ ${filterField('Категорія','catId',{'':'Без категорії',...planningCategories()},row.catId)}
+ ${filterField('Розподіл','method',shareMethods,row.id?'fixed':'equal')}
+ ${source?`<p class="sub f-wide">Початкова операція пов’язана на вашому боці.</p>`:
+ filterField('Існуюча проведена витрата','source',{'':'Витрата оплачена поза застосунком',...Object.fromEntries(transactions.map(tx=>[tx.id,tx.date+' · '+money(tx.amount,tx.cur)]))},'')}
+ <fieldset class="f f-wide"><legend>Учасники та значення для вибраного розподілу</legend>
+ ${choices.map(p=>`<div class="actions"><label class="cb"><input type="checkbox" name="people" value="${esc(p.id)}" ${row.shares?.some(share=>share.id===p.id)||!row.id?'checked':''}> ${esc(p.name)}</label>
+ <input name="share:${esc(p.id)}" inputmode="decimal" aria-label="Частка ${esc(p.name)}" value="${esc(debtValue(row.shares?.find(share=>share.id===p.id)?.amount,cur))}"></div>`).join('')}
+ </fieldset><p class="sub f-wide">Розподіл зберігає частки окремо від вихідної операції та її рахунку.</p>${saveBtns()}</form>`);
+}
+ACT['shared-new']=()=>{if(canWriteDebt())sharedModal()};
+ACT['shared-edit']=(_b,id)=>{const row=find(S.finShared,id);if(row&&canWriteDebt()&&!row.settlements.length)sharedModal(row)};
+FORMS['shared-save']=fd=>{
+ if(!canWriteDebt())return;
+ const id=fd.get('id'),old=find(S.finShared,id);
+ if(old?.settlements.length)return;
+ const source=find(S.finTx,fd.get('source'))||S.finTx.find(tx=>tx.sharedId===id&&tx.sharedRole==='original');
+ const cur=source?.cur||fd.get('cur'),amount=source?.amount??debtAmount(fd.get('amount'),cur),title=fd.get('title').trim();
+ const payer=fd.get('payer'),scope=fd.get('scope'),method=fd.get('method');
+ const shares=obligations.distribute(amount,fd.getAll('people').map(id=>{
+  const field=fd.get('share:'+id);
+  return {id,amount:debtAmount(field,cur),weight:field};
+ }),method);
+ if(!title||!shares?.some(person=>person.id===payer)||shares.some(person=>!sharedPeople().some(p=>p.id===person.id))||
+   scope==='family'&&Cloud.hh&&payer!==signedMember()||source&&(!financeLedger.posted(source)||source.type!=='expense'||source.sharedId&&source.sharedId!==id)){
+  toast('Частки мають збігатися із сумою, а платник має бути учасником','err');return;
+ }
+ const row={id,title,cur,amount,date:source?.date||fd.get('date'),payer,scope,method,catId:fd.get('catId'),shares,settlements:[],status:'active'};
+ saveDebtChange(()=>{
+  if(old)Object.assign(old,row);else S.finShared.push(row);
+  if(source){source.sharedId=id;source.sharedRole='original'}
+ });
+};
+ACT['shared-open']=(_b,id)=>{
+ const row=find(S.finShared,id);if(!row)return;
+ const current=signedMember();
+ openModal(row.title,`<p>${esc(row.date)} · ${esc(money(row.amount,row.cur))} · Сплачено: ${esc(memberName(row.payer))}</p>
+ <ul class="list">${row.shares.map(share=>{
+  const left=share.id===row.payer?0:share.amount-settledAmount(row,share.id);
+  return `<li class="row"><div><b>${esc(memberName(share.id))}</b><div class="sub">Частка ${esc(money(share.amount,row.cur))} · До компенсації ${esc(money(left,row.cur))}</div></div>
+  ${left>0&&canWriteDebt()&&(!Cloud.hh||current===share.id)?`<button class="btn sm" data-act="shared-pay" data-id="${esc(id)}" data-v="${esc(share.id)}">Компенсувати</button>`:''}</li>`;
+ }).join('')}</ul><h3>Компенсації</h3><ul class="list">${row.settlements.map(payment=>`<li class="row">${esc(payment.date+' · '+memberName(payment.person)+' · '+money(payment.amount,row.cur))}${payment.cancelled?' · Скасовано':''}
+ ${!payment.cancelled&&(!Cloud.hh||current===payment.person)?`<button class="btn sm" data-act="shared-cancel" data-id="${esc(id)}" data-v="${esc(payment.id)}">Скасувати</button>`:''}
+ ${!payment.cancelled&&current===row.payer&&!S.finTx.some(tx=>tx.settlementId===payment.id&&tx.type==='settlementIn'&&financeLedger.posted(tx))?`<button class="btn sm" data-act="shared-receive" data-id="${esc(id)}" data-v="${esc(payment.id)}">Записати надходження</button>`:''}</li>`).join('')||'<li>Компенсацій поки немає</li>'}</ul>
+ ${!row.settlements.length&&(!Cloud.hh||current===row.payer)?`<button class="btn" data-act="shared-edit" data-id="${esc(id)}">Редагувати частки</button>`:''}`);
+};
+function compensationAccounts(row){
+ return visAccs().filter(a=>a.cur===row.cur&&a.shared!==true&&a.type!=='credit');
+}
+function sharedPaymentModal(row,person,receipt){
+ const accounts=compensationAccounts(row),cur=row.cur;
+ openModal(receipt?'Записати надходження':'Підтвердити компенсацію',`<form class="fgrid" data-form="shared-payment">
+ <input type="hidden" name="id" value="${esc(row.id)}"><input type="hidden" name="person" value="${esc(person)}">
+ <input type="hidden" name="event" value="${esc(receipt?.id||uid())}"><input type="hidden" name="tx" value="${esc(uid())}">
+ <input type="hidden" name="receive" value="${receipt?'1':''}">
+ ${filterField('Особистий рахунок','accId',Object.fromEntries(accounts.map(a=>[a.id,a.name])),accounts[0]?.id)}
+ <label class="f"><span>Сума, ${esc(cur)}</span><input name="amount" inputmode="decimal" ${receipt?'readonly':''} value="${esc(debtValue(receipt?.amount??row.shares.find(s=>s.id===person).amount-settledAmount(row,person),cur))}"></label>
+ <label class="f"><span>Дата фактичного руху</span><input type="date" name="date" required value="${esc(today())}"></label>
+ <p class="sub f-wide">Підтвердіть після фактичного розрахунку між учасниками.</p>${saveBtns('Підтвердити')}</form>`);
+}
+ACT['shared-pay']=(button,id)=>{
+ const row=find(S.finShared,id),person=button.dataset.v;
+ if(row&&canWriteDebt()&&(!Cloud.hh||signedMember()===person))sharedPaymentModal(row,person);
+};
+ACT['shared-receive']=(button,id)=>{
+ const row=find(S.finShared,id),receipt=row?.settlements.find(item=>item.id===button.dataset.v&&!item.cancelled);
+ if(row&&receipt&&canWriteDebt()&&signedMember()===row.payer)sharedPaymentModal(row,receipt.person,receipt);
+};
+FORMS['shared-payment']=fd=>{
+ if(!canWriteDebt())return;
+ const row=find(S.finShared,fd.get('id')),person=fd.get('person'),event=fd.get('event'),txId=fd.get('tx');
+ const receipt=fd.get('receive')==='1',account=accOf(fd.get('accId')),date=fd.get('date');
+ if(!row||!account||!compensationAccounts(row).includes(account)||person===row.payer||
+   Cloud.hh&&signedMember()!==(receipt?row.payer:person)||find(S.finTx,txId))return;
+ const amount=debtAmount(fd.get('amount'),row.cur),share=row.shares.find(s=>s.id===person),prior=row.settlements.find(item=>item.id===event);
+ if(!Number.isSafeInteger(amount)||amount<=0||!share||date>today()||date<row.date||account.openedOn&&date<account.openedOn||
+   (receipt?(!prior||prior.cancelled||prior.amount!==amount||S.finTx.some(tx=>tx.settlementId===event&&tx.type==='settlementIn'&&financeLedger.posted(tx))):prior||amount>share.amount-settledAmount(row,person))){
+  toast('Перевірте суму й дату компенсації','err');return;
+ }
+ const record={id:txId,type:receipt?'settlementIn':'settlementOut',sharedId:row.id,settlementId:event,amount,cur:row.cur,accId:account.id,
+  scope:'personal',status:'posted',rate:date===today()?rateOf(row.cur):null,rateBase:base(),date,note:'Компенсація спільної витрати',tags:[],splits:[],shopIds:[]};
+ saveDebtChange(()=>{
+  if(!receipt)row.settlements.push({id:event,person,amount,date,cancelled:false});
+  S.finTx.push(record);
+ });
+};
+ACT['shared-cancel']=async(button,id)=>{
+ const row=find(S.finShared,id),payment=row?.settlements.find(item=>item.id===button.dataset.v&&!item.cancelled);
+ const tx=S.finTx.find(t=>t.sharedId===id&&t.settlementId===payment?.id&&t.type==='settlementOut');
+ if(!payment||!tx||!canWriteDebt()||Cloud.hh&&signedMember()!==payment.person)return;
+ if(!await ask('Скасувати компенсацію й відновити залишок?','Скасувати'))return;
+ saveDebtChange(()=>{payment.cancelled=true;tx.status='cancelled'});
+};
+
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
  if(!S.prefs.finance34Version)S.prefs.finance34Version=1;
@@ -4986,6 +5109,7 @@ V.fin=()=>{
  }
  const malformed=S.finTx.some(tx=>!Number.isSafeInteger(tx.amount));
  const incomplete=Cloud.hh&&!Cloud.ledger;
+ if(isFin()&&U.ft==='shared-expenses'){finEnsure();return sharedScreen()}
  if(isFin()&&['debts','loans','installments'].includes(U.ft)){finEnsure();return debtScreen(U.ft)}
  if(isFin()&&U.ft==='funds'){finEnsure();return reserveScreen('fund')}
  if(isFin()&&U.ft==='envelopes'){finEnsure();return reserveScreen('envelope')}
