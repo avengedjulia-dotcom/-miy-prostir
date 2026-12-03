@@ -611,6 +611,7 @@ details.more summary{cursor:pointer;font-weight:700;padding:8px 0;color:var(--in
 <script src="src/productivity.js"></script>
 <script src="src/finance-ledger.js"></script>
 <script src="src/finance-planning.js"></script>
+<script src="src/finance-reserves.js"></script>
 <script>
 {
 const KEY='miy-prostir-test-v1';
@@ -674,7 +675,7 @@ function logEv(o){S.log.push({id:uid(),at:Date.now(),d:today(),...o});if(S.log.l
 function unlog(k,key,val){for(let i=S.log.length-1;i>=0;i--)if(S.log[i].k===k&&S.log[i][key]===val){S.log.splice(i,1);return}}
 const safeImg=s=>typeof s==='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(s)?s:'';
 
-function blank(){return{tasks:[],events:[],shop:[],stock:[],recipes:[],menu:[],templates:[],wishLists:DEF_LISTS.map(x=>({...x})),wish:[],notes:[],people:DEF_PEOPLE.map(x=>({...x})),hist:[],log:[],goal:3,prefs:DEF_PREFS(),finSet:[],finCats:[],finAccounts:[],finBudgets:[],finPay:[],finGoals:[],finTx:[],homeItems:[],trashItems:[],archiveItems:[]}}
+function blank(){return{tasks:[],events:[],shop:[],stock:[],recipes:[],menu:[],templates:[],wishLists:DEF_LISTS.map(x=>({...x})),wish:[],notes:[],people:DEF_PEOPLE.map(x=>({...x})),hist:[],log:[],goal:3,prefs:DEF_PREFS(),finSet:[],finCats:[],finAccounts:[],finBudgets:[],finReserves:[],finPay:[],finGoals:[],finTx:[],homeItems:[],trashItems:[],archiveItems:[]}}
 function normalize(d){const b=blank();if(!d||typeof d!=='object')return b;for(const k of Object.keys(b)){if(Array.isArray(d[k]))b[k]=d[k].filter(x=>x&&typeof x==='object').map(x=>({...x,id:String(x.id||uid())}))}
  if(!b.wishLists.length)b.wishLists=DEF_LISTS.map(x=>({...x}));if(!b.people.length)b.people=DEF_PEOPLE.map(x=>({...x}));
  b.recipes.forEach(r=>{if(!Array.isArray(r.ingredients))r.ingredients=[];if(!Array.isArray(r.steps))r.steps=[];if(!Array.isArray(r.tags))r.tags=[]});
@@ -1510,7 +1511,8 @@ window.__finPriv=(k,x,privateRef)=>{
   privateRef('finPay',x.payId)||privateRef('wish',x.wishId);
  if(k==='finPay')return privateRef('finAccounts',x.accId);
  if(k==='finGoals')return x.family===false||privateRef('finAccounts',x.accId)||privateRef('wish',x.wishId);
- if(k==='finBudgets')return x.scope==='personal'||(x.accounts||[]).some(id=>privateRef('finAccounts',id))||privateRef('finGoals',x.goalId);
+ if(k==='finReserves')return privateRef('finAccounts',x.accId)||x.scope==='personal';
+ if(k==='finBudgets')return x.scope==='personal'||x.scope==='all'||(x.accounts||[]).some(id=>privateRef('finAccounts',id))||privateRef('finGoals',x.goalId);
  return false;
 };
 /* --- UI helpers --- */
@@ -2072,7 +2074,7 @@ window.addEventListener('hashchange',route);
 window.addEventListener('storage',e=>{if(e.key===KEY&&!window.__mpCloud?.profile){S=normalize(lsGet(KEY,null));render()}});
 
 /* ========== cloud: Supabase sync ========== */
-const KINDS=['people','finSet','finCats','finAccounts','finGoals','finPay','finBudgets','wishLists','tasks','events','shop','stock','recipes','menu','templates','wish','notes','hist','log','finTx','homeItems','trashItems','archiveItems'];
+const KINDS=['people','finSet','finCats','finAccounts','finGoals','finPay','finBudgets','finReserves','wishLists','tasks','events','shop','stock','recipes','menu','templates','wish','notes','hist','log','finTx','homeItems','trashItems','archiveItems'];
 const canonicalJSON=value=>JSON.stringify(value,(_key,item)=>{
  if(!item||typeof item!=='object'||Array.isArray(item))return item;
  return Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]]));
