@@ -633,7 +633,7 @@ const WCAT=['Враження','Техніка','Дім і декор','Догл
 const MEAL={breakfast:'Сніданок',lunch:'Обід',dinner:'Вечеря'};
 const MONTHS=['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
 const DEF_LISTS=[{id:'self',name:'Собі',color:'#F5ACD7'},{id:'husband',name:'Чоловіку',color:'#A47AF5'},{id:'parents',name:'Батькам',color:'#70D4AB'}];
-const DEF_DASH=[['fin','M','#FF9854'],['stats','S','ink'],['bdays','S','#F5ACD7'],['spend','S','#FF9854'],['menu','S',''],['today','L',''],['week','L',''],['prio','M','#FF657D'],['shop','M','#FFE36B'],['events','M','#7DD6F5'],['work','M','#A47AF5'],['home','M','#70D4AB'],['notes','M','#DED0FC'],['wish','L',''],['later','L',''],['stock','M','',1],['habits','M','#FF657D',1],['habitprogress','M','#F5ACD7',1]].map(([id,size,color,h])=>({id,size,color,hidden:!!h}));
+const DEF_DASH=[['fin','M','#FF9854'],['stats','S','ink'],['bdays','S','#F5ACD7'],['spend','S','#FF9854'],['menu','S',''],['today','L',''],['week','L',''],['prio','M','#FF657D'],['shop','M','#FFE36B'],['events','M','#7DD6F5'],['work','M','#A47AF5'],['home','M','#70D4AB'],['notes','M','#DED0FC'],['wish','L',''],['later','L',''],['stock','M','',1],['habits','M','#FF657D',1],['habitprogress','M','#F5ACD7',1],['dailygoals','M','#FF9854',1],['goalprogress','M','#FFE36B',1]].map(([id,size,color,h])=>({id,size,color,hidden:!!h}));
 const SIZES=['S','M','L','W','F'];
 const DEF_PREFS=()=>({theme:'system',density:'cozy',sbc:false,pins:['today','tasks','shop','calendar'],dash:DEF_DASH.map(x=>({...x})),tview:'list',sview:'list',cview:'week',name:''});
 const DEF_PEOPLE=[{id:'me',name:'Я'},{id:'husband',name:'Чоловік'}];
@@ -1225,7 +1225,7 @@ const TGROUPS=[['over','Прострочені','#E5322D'],['today','Сього�
 function tgroup(t){const td=today();if(t.done)return'done';if(!t.due)return'nodate';if(t.due<td)return'over';if(t.due===td)return'today';return t.due<=addDays(td,7)?'soon':'later'}
 /* ========== calendar ========== */
 const H0=6,H1=24;
-function calItems(d){const ev=eventsOn(d).filter(e=>calendarAllowed('event',e)).map(e=>({id:'e:'+e.id,t:e.title,time:occurrenceCover(e,d)===d?e.time:'',duration:calendarDuration(e),color:e.color,cls:'e-'+(ECOL[e.type]?e.type:'remind'),x:evDone(e,d)}));const ts=S.tasks.filter(t=>t.due===d&&t.status!=='cancelled'&&calendarAllowed('task',t)).map(t=>({id:'t:'+t.id,t:t.title,time:t.time,duration:t.planned||60,cls:t.cat==='work'?'t-work':'t',x:t.done}));const fp=S.prefs.calFin!==false?S.finPay.filter(p=>p.status!=='cancelled'&&p.status!=='done'&&calendarAllowed('payment',p)).flatMap(p=>occurrences(p,d,d).filter(x=>payState(p,x)!=='paid').map(()=>({id:'p:'+p.id,t:(p.kind==='income'?'+ ':'')+p.title+' · '+money(p.amount,p.cur),time:'',cls:'f-pay'+(p.kind==='income'?' f-inc':''),x:false}))):[];const hb=activeHabits().filter(h=>Daily.habitPlan(h,d,today())!=='rest'&&calendarAllowed('habit',h)).map(h=>({id:'h:'+h.id,t:h.title,time:Daily.habitRule(h,d).time||'',cls:'e-holiday',color:h.color,x:Daily.habitPlan(h,d,today())==='done',fixed:true}));return[...ev,...ts,...fp,...hb]}
+function calItems(d){const ev=eventsOn(d).filter(e=>calendarAllowed('event',e)).map(e=>({id:'e:'+e.id,t:e.title,time:occurrenceCover(e,d)===d?e.time:'',duration:calendarDuration(e),color:e.color,cls:'e-'+(ECOL[e.type]?e.type:'remind'),x:evDone(e,d)}));const ts=S.tasks.filter(t=>t.due===d&&t.status!=='cancelled'&&calendarAllowed('task',t)).map(t=>({id:'t:'+t.id,t:t.title,time:t.time,duration:t.planned||60,cls:t.cat==='work'?'t-work':'t',x:t.done}));const fp=S.prefs.calFin!==false?S.finPay.filter(p=>p.status!=='cancelled'&&p.status!=='done'&&calendarAllowed('payment',p)).flatMap(p=>occurrences(p,d,d).filter(x=>payState(p,x)!=='paid').map(()=>({id:'p:'+p.id,t:(p.kind==='income'?'+ ':'')+p.title+' · '+money(p.amount,p.cur),time:'',cls:'f-pay'+(p.kind==='income'?' f-inc':''),x:false}))):[];const hb=activeHabits().filter(h=>Daily.habitPlan(h,d,today())!=='rest'&&calendarAllowed('habit',h)).map(h=>({id:'h:'+h.id,t:h.title,time:Daily.habitRule(h,d).time||'',cls:'e-holiday',color:h.color,x:Daily.habitPlan(h,d,today())==='done',fixed:true}));const goalsForDay=goals().filter(goal=>goal.status==='active'&&calendarAllowed('goal',goal)).flatMap(goal=>(goal.steps||[]).filter(step=>step.due===d).map(step=>({id:'g:'+goal.id,t:goal.title+' · '+step.title,time:'',cls:'e-meet',color:goal.color,x:step.done,fixed:true})));return[...ev,...ts,...fp,...hb,...goalsForDay]}
 function timeGrid(nd){const td=today(),start=nd===7?calendarWeekStart(U.calSel):U.calSel,days=[...Array(nd)].map((_,i)=>addDays(start,i)),now=new Date(),nm=now.getHours()*60+now.getMinutes();
  const col=d=>{const it=calItems(d).filter(x=>x.time).map(x=>{const[h,m]=x.time.split(':').map(Number);return{...x,s:h*60+m}}).sort((a,b)=>a.s-b.s);const lanes=[];it.forEach(x=>{let l=lanes.findIndex(e=>e<=x.s);if(l<0){l=lanes.length;lanes.push(0)}lanes[l]=x.s+(x.duration||60);x.l=l});const L=Math.max(1,lanes.length);
   return`<div class="dc${d===td?' today':''}" data-d="${d}" data-act="slot" style="height:calc(var(--hh)*${H1-H0})" aria-label="${esc(fmtD(d,{weekday:'long',day:'numeric',month:'long'}))}: натисніть, щоб додати">${it.map(x=>`<div class="ev ${x.cls}${x.x?' x':''}" data-dg="c" data-id="${esc(x.id)}" ${x.fixed?'':'draggable="true"'} data-act="cedit" role="button" tabindex="0" style="top:calc(var(--hh)*${Math.max(0,(x.s-H0*60)/60)});height:calc(var(--hh)*${Math.min(24*60-x.s,x.duration||60)/60} - 3px);${/^#[0-9a-f]{6}$/i.test(x.color||'')?'border-inline-start:4px solid '+x.color+';':''}left:calc(${x.l*100/L}% + 3px);right:auto;width:calc(${100/L}% - 6px)"><small>${esc(x.time)}</small>${esc(x.t)}</div>`).join('')}${d===td&&nm>=H0*60?`<div class="nowl" style="top:calc(var(--hh)*${(nm-H0*60)/60})"></div>`:''}</div>`};
@@ -1839,7 +1839,7 @@ Object.assign(ACT,{
  caltoday:()=>{U.calSel=today();U.calM=U.calSel.slice(0,8)+'01';render()},
  calday:b=>{U.calSel=b.dataset.d;U.calM=U.calSel.slice(0,8)+'01';S.prefs.cview='day';save();render()},
  slot:(b,id,e)=>{if(e.target!==b)return;const r=b.getBoundingClientRect(),hh=r.height/(H1-H0),m=H0*60+Math.floor((e.clientY-r.top)/hh*2)*30;ACT.qa({dataset:{v:'event',d:b.dataset.d,t:pad(Math.min(23,Math.floor(m/60)))+':'+pad(m%60)}})},
- cedit:b=>{const[k,...r]=b.dataset.id.split(':'),id=r.join(':');k==='e'?ACT.eedit(null,id):k==='p'?ACT.payedit(null,id):k==='h'?ACT['habit-edit'](null,id):ACT.tedit(null,id)},
+ cedit:b=>{const[k,...r]=b.dataset.id.split(':'),id=r.join(':');k==='e'?ACT.eedit(null,id):k==='p'?ACT.payedit(null,id):k==='h'?ACT['habit-edit'](null,id):k==='g'?ACT['goal-daily-edit'](null,id):ACT.tedit(null,id)},
  wedit:()=>{U.edit=!U.edit;U.swOpen='';render()},
  wmove:(b,id)=>{moveW(id,+b.dataset.d);save();render();const nb=document.querySelector(`[data-act=wmove][data-id="${id}"][data-d="${b.dataset.d}"]`);nb&&nb.focus()},
  wsize:(b,id)=>{const w=S.prefs.dash.find(x=>x.id===id);if(!w)return;w.size=SIZES[(SIZES.indexOf(w.size)+1)%SIZES.length];save();render();toast('Розмір: '+SZN[w.size])},
@@ -1852,7 +1852,7 @@ Object.assign(ACT,{
  wst:b=>{U.ws=b.dataset.v;render()},
  wlnew:()=>openModal('Нова колекція',`<form data-form="wlist" class="fgrid">${listFields({color:LCOLS[S.wishLists.length%LCOLS.length]})}${saveBtns('Створити')}</form>`),
  wledit:()=>{const l=find(S.wishLists,U.wl);l&&openModal('Колекція',`<form data-form="wlist-edit" class="fgrid"><input type="hidden" name="id" value="${esc(l.id)}">${listFields(l)}${saveBtns()}</form>`)},
- gedit:(b,id)=>{const w=find(S.wish,id);w&&openModal('Редагувати ідею',`<form data-form="gift-edit" class="fgrid"><input type="hidden" name="id" value="${esc(w.id)}">${giftFields(w)}${saveBtns()}</form>`)},
+ gedit:(b,id)=>{const w=find(S.wish,id);w&&openModal('Редагувати ідею',`<form data-form="gift-edit" class="fgrid"><input type="hidden" name="id" value="${esc(w.id)}">${giftFields(w)}<div class="actions f-wide"><button type="button" class="btn" data-act="goal-daily-from-wish" data-id="${esc(w.id)}">Ціль із бажання</button></div>${saveBtns()}</form>`)},
  gstat:(b,id)=>{const w=find(S.wish,id);if(!w)return;w.status=w.status==='got'?'idea':'got';save();render();toast(w.status==='got'?'Позначено: вже є':'Повернуто в ідеї')}
 });
 function doDrop(dg,t,e){
@@ -1988,7 +1988,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},conflict
  switchStore(key){
   key=key||(this.user?KEY+':account:'+CFG.url+':'+this.user.id:null);
   if(key===this.profile)return;
-  U.snapshot=null;U.stageResults=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
+  U.snapshot=null;U.stageResults=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
   $('#q').value='';$('#sres').hidden=true;$('#sres').replaceChildren();
   this.profile=key;
   const stored=key?lsGet(key,null):null;
@@ -2436,7 +2436,7 @@ function writeInbox(profile,entries) {
  catch (_) {toast('Не вдалося зберегти «Вхідні». Перевірте вільне місце','err');return false}
 }
 const inboxStatuses = {new:'Новий',processed:'Опрацьований',archived:'Архів'};
-const quickTitles = {task:'Справа',shop:'Покупка',event:'Подія',gift:'Бажання',income:'Дохід',expense:'Витрата',note:'Нотатка',habit:'Звичка',inbox:'Запис у «Вхідні»',recipe:'Рецепт'};
+const quickTitles = {task:'Справа',shop:'Покупка',event:'Подія',gift:'Бажання',income:'Дохід',expense:'Витрата',note:'Нотатка',habit:'Звичка',goal:'Ціль',inbox:'Запис у «Вхідні»',recipe:'Рецепт'};
 const conversions = {tasks:'task',shop:'shop',notes:'note',wish:'gift',events:'event'};
 const visibilityAdvice = {tasks:'Справа залишиться особистою.',notes:'Нотатка залишиться особистою.',events:'Подія залишиться особистою.',shop:'Покупка буде доступна родині.',wish:'Для особистого бажання оберіть приховану колекцію.'};
 
@@ -2572,7 +2572,7 @@ const taskColors=['#A47AF5','#7DD6F5','#70D4AB','#FFE36B','#FF9854','#F5ACD7'];
 const categoryIcons={home:'Дім',star:'Зірка',flag:'Прапорець',heart:'Серце',calendar:'Календар',grid:'Сітка'};
 function workPrefs(){
  const prefs=S.prefs.productivity??=( {version:1,categories:[],projects:[],views:[],templates:[],sessions:[]} );
- for(const key of ['categories','projects','views','templates','sessions','habits'])if(!Array.isArray(prefs[key]))prefs[key]=[];
+ for(const key of ['categories','projects','views','templates','sessions','habits','goals'])if(!Array.isArray(prefs[key]))prefs[key]=[];
  return prefs;
 }
 function taskCategories(task,all=false){
@@ -3021,7 +3021,7 @@ function occurrenceCover(event,date){
  }
  return (!event.limit||index<event.limit)&&date<=addDays(current,length)?current:null;
 }
-const calendarSources={event:'Події',task:'Справи',payment:'Платежі',habit:'Звички'};
+const calendarSources={event:'Події',task:'Справи',payment:'Платежі',habit:'Звички',goal:'Етапи цілей'};
 const calendarFilter=()=>S.prefs.dailyCalendar??={source:'',category:'',person:'',visibility:'',monday:true};
 const baseCalendar=V.calendar;
 V.calendar=()=>{
@@ -3062,7 +3062,7 @@ function calendarDuration(event){
  return Math.max(15, Math.max(0,diffDays(event.endDate||event.date,event.date))*1440+minute(event.endTime)-minute(event.time));
 }
 function calendarAllowed(kind,record){
- const filter=calendarFilter(),priv=Cloud.isPriv(kind==='event'?'events':kind==='task'?'tasks':kind==='habit'?'habits':'finPay',record);
+ const filter=calendarFilter(),priv=Cloud.isPriv(kind==='event'?'events':kind==='task'?'tasks':kind==='habit'?'habits':kind==='goal'?'goals':'finPay',record);
  return (!filter.source||filter.source===kind)&&(!filter.category||filter.category===(record.category||record.cat||record.type||record.catId))&&
   (!filter.person||record.who===filter.person||record.participants?.includes(filter.person))&&
   (!filter.visibility||priv===(filter.visibility==='personal'));
@@ -3238,8 +3238,141 @@ V.habits=()=>{
  <div class="daily-rows">${rows.map(habit=>habitCard(habit,date,mode,U.habitDetail===habit.id)).join('')||empty('Тут можна почати з малого','Додайте просту звичку, яка підтримає ваш день.')}</div>`;
 };
 
-Object.assign(WDEF,{habits:'Звички на сьогодні',habitprogress:'Прогрес звичок'});
-Object.assign(WLINK,{habits:'#habits',habitprogress:'#habits'});
+const goalKinds={quantity:'Кількісна',financial:'Фінансова',project:'Проєктна',milestones:'За етапами',habits:'За звичками',deadline:'З терміном',open:'Без терміну'};
+const goalStates={active:'Активна',done:'Досягнута',paused:'На паузі',archive:'Архів'};
+const goals=()=>workPrefs().goals;
+function dailyGoalProgress(goal){
+ const steps=goal.steps||[],taskRows=(goal.taskIds||[]).map(id=>find(S.tasks,id)).filter(Boolean);
+ const habitRows=(goal.habitIds||[]).map(id=>find(habits(),id)).filter(row=>row&&!row.archived);
+ let current=goal.current||0,target=goal.target||0;
+ if(goal.kind==='financial'){
+  const financial=find(S.finGoals,goal.finId);
+  return financial?goalRatio(goalSaved(financial),financial.target,base()):goalRatio(null,null,'');
+ }
+ if(goal.mode==='automatic'){
+  if(goal.kind==='habits'){current=habitRows.reduce((sum,habit)=>sum+Daily.habitStats(habit,today()).done,0)}
+  if(goal.kind==='project'||goal.kind==='milestones'){current=steps.filter(step=>step.done).length+taskRows.filter(task=>task.done).length;target=steps.length+taskRows.length}
+ }
+ return goalRatio(current,target,goal.unit||'');
+}
+function goalRatio(current,target,unit){
+ return {current,target,unit,percent:target>0?Math.round(Math.min(100,100*current/target)):null};
+}
+function goalForm(goal={}){
+ const taskIds=goal.taskIds||[],habitIds=goal.habitIds||[],noteIds=goal.noteIds||[];
+ const links=(label,name,rows,selected)=>`<fieldset class="f f-wide"><legend>${label}</legend>${rows.length?rows.map(row=>`<label class="cb"><input type="checkbox" name="${name}" value="${esc(row.id)}" ${selected.includes(row.id)?'checked':''}>${esc(row.title||'Без назви')}</label>`).join(''):'<p class="sub">Немає записів.</p>'}</fieldset>`;
+ return `<form data-form="daily-goal" class="fgrid"><input name="id" type="hidden" value="${esc(goal.id||'')}"><input name="wishId" type="hidden" value="${esc(goal.wishId||'')}">
+ <label class="f f-wide"><span>Назва</span><input name="title" maxlength="100" required value="${esc(goal.title||'')}"></label>
+ <label class="f f-wide"><span>Опис</span><textarea name="description" maxlength="1000">${esc(goal.description||'')}</textarea></label>
+ <label class="f f-wide"><span>Навіщо це мені</span><textarea name="why" maxlength="1000">${esc(goal.why||'')}</textarea></label>
+ ${filterField('Тип','kind',goalKinds,goal.kind||'quantity')}
+ ${filterField('Статус','status',goalStates,goal.status||'active')}
+ ${filterField('Розрахунок','mode',{manual:'Вручну',automatic:'Автоматично'},goal.mode||'manual')}
+ <label class="f"><span>Категорія</span><input name="category" list="daily-goal-categories" maxlength="50" value="${esc(goal.category||'')}"><datalist id="daily-goal-categories">${['Розвиток','Фінанси','Здоров’я','Подорожі','Дім','Родина','Творчість','Навчання','Кар’єра','Хобі'].map(category=>`<option value="${category}"></option>`).join('')}</datalist></label>
+ <label class="f"><span>Початок</span><input name="start" type="date" value="${esc(goal.start||today())}"></label>
+ <label class="f"><span>Термін</span><input name="due" type="date" value="${esc(goal.due||'')}"></label>
+ <label class="f"><span>Цільове значення</span><input name="target" type="number" min="0" step="any" value="${goal.target??''}"></label>
+ <label class="f"><span>Поточне значення</span><input name="current" type="number" min="0" step="any" value="${goal.current??''}"></label>
+ <label class="f"><span>Одиниця</span><input name="unit" maxlength="24" value="${esc(goal.unit||'')}"></label>
+ <label class="f"><span>Колір</span><input name="color" type="color" value="${/^#[0-9a-f]{6}$/i.test(goal.color||'')?goal.color:'#FF9854'}"></label>
+ <label class="f f-wide"><span>Фото обкладинки (до 5 МіБ)</span><input name="cover" type="file" accept="image/jpeg,image/png,image/webp"></label>
+ ${goal.cover?'<label class="cb f-wide"><input name="removeCover" type="checkbox">Прибрати фото</label>':''}
+ ${filterField('Дані накопичень','finId',Object.fromEntries([['','Не пов’язано'],...S.finGoals.map(item=>[item.id,item.title])]),goal.finId)}
+ <label class="f f-wide"><span>Етапи, один на рядок. Дату додайте через |, наприклад: Перший крок | 2027-01-15</span><textarea name="steps" rows="4">${esc((goal.steps||[]).map(step=>step.title+(step.due?' | '+step.due:'')).join('\n'))}</textarea></label>
+ <details class="daily-inspector f-wide"><summary>Зв’язки й учасники</summary>
+ ${links('Справи','task',S.tasks,taskIds)}${links('Звички','habit',activeHabits(),habitIds)}${links('Нотатки','note',S.notes,noteIds)}${links('Учасники','participant',S.people.map(person=>({...person,title:person.name})),goal.participants||[])}
+ </details><p class="f-wide sub">Ця дошка зберігається тільки в поточному профілі на пристрої.</p>${saveBtns()}</form>`;
+}
+ACT['goal-daily-new']=()=>openModal('Нова ціль',goalForm());
+ACT['goal-daily-edit']=(_button,id)=>{const goal=find(goals(),id);if(goal)openModal(goal.title,goalForm(goal))};
+FORMS['daily-goal']=async (fd,form)=>{
+ if(form.dataset.busy)return;
+ const profile=profileIdentity(),storage=Cloud.profile,id=fd.get('id'),old=id&&find(goals(),id),wishId=fd.get('wishId'),title=String(fd.get('title')||'').trim();
+ if(!title||id&&!old)return;
+ if(wishId&&goals().some(goal=>goal.wishId===wishId&&goal.id!==id)){toast('Ціль для цього бажання вже існує','err');return}
+ const start=fd.get('start')||today(),due=fd.get('due')||'';
+ if(due&&due<start){toast('Термін має бути після початку','err');return}
+ const steps=String(fd.get('steps')||'').split('\n').filter(line=>line.trim()).slice(0,60).map(line=>{
+  const [label,date]=line.split('|').map(value=>value.trim()),previous=old?.steps?.find(step=>step.title===label);
+  return {id:previous?.id||uid(),title:label,due:date||'',done:!!previous?.done};
+ });
+ if(steps.some(step=>!step.title||step.due&&!Daily.dateValid(step.due))){toast('Перевірте назви та дати етапів','err');return}
+ const file=fd.get('cover');
+ if(file?.size>5*1024*1024){toast('Фото має бути до 5 МіБ','err');return}
+ form.dataset.busy='1';
+ let cover=fd.has('removeCover')?'':old?.cover||'';
+ try{
+  if(file?.size)cover=await resizeImg(file);
+  if(profile!==profileIdentity()||storage!==Cloud.profile||!form.isConnected)return;
+ }catch(_){toast('Не вдалося прочитати фото','err');return}
+ finally{delete form.dataset.busy}
+ if(cover.length>450000){toast('Фото займає забагато місця. Оберіть менше.','err');return}
+ const getNumber=name=>Math.min(1e9,Math.max(0,Number(fd.get(name))||0));
+ const select=(key,rows)=>fd.getAll(key).filter(item=>!!find(rows,item));
+ const entry={...old,id:old?.id||uid(),ownerId:Cloud.user?.id||'local',householdId:Cloud.hh?.id||null,private:true,title,
+  created:old?.created||Date.now(),updated:Date.now(),description:String(fd.get('description')||'').trim(),why:String(fd.get('why')||'').trim(),cover,
+  kind:goalKinds[fd.get('kind')]?fd.get('kind'):'quantity',mode:fd.get('mode')==='automatic'?'automatic':'manual',
+  status:goalStates[fd.get('status')]?fd.get('status'):'active',start,due,wishId:find(S.wish,wishId)?wishId:'',
+  category:String(fd.get('category')||'').trim(),unit:String(fd.get('unit')||'').trim(),color:fd.get('color'),
+  target:getNumber('target'),current:getNumber('current'),finId:find(S.finGoals,fd.get('finId'))?fd.get('finId'):'',
+  steps,taskIds:select('task',S.tasks),habitIds:select('habit',habits()),noteIds:select('note',S.notes),participants:select('participant',S.people),
+  achieved:fd.get('status')==='done'?(old?.achieved||today()):'',history:old?.history||[]};
+ const rows=goals(),index=rows.findIndex(row=>row.id===entry.id);
+ if(index<0)rows.push(entry);else rows[index]=entry;
+ if(!save()){if(index<0)rows.pop();else rows[index]=old;return}
+ closeModal();render();
+};
+ACT['goal-daily-from-wish']=(_button,id)=>{
+ const item=find(S.wish,id);if(!item)return;
+ const linked=goals().find(goal=>goal.wishId===item.id);
+ if(linked){ACT['goal-daily-edit'](null,linked.id);return}
+ openModal('Ціль із вішліста',goalForm({title:item.title,description:item.note,cover:safeImg(item.photo),wishId:item.id}));
+};
+ACT['goal-daily-step']=(button,id)=>{
+ const goal=find(goals(),id),step=goal&&find(goal.steps,button.dataset.step);
+ if(!step)return;step.done=!step.done;goal.updated=Date.now();save();render();
+};
+ACT['goal-daily-record']=(_button,id)=>{
+ const goal=find(goals(),id);if(!goal)return;
+ const next=dailyGoalProgress(goal);
+ if(next.percent===null){toast('Немає цільового показника','err');return}
+ (goal.history??=[]).push({...next,at:Date.now()});goal.history=goal.history.slice(-100);save();render();
+};
+ACT['goal-daily-archive']=(_button,id)=>{
+ const goal=find(goals(),id);if(goal){goal.status=goal.status==='archive'?'active':'archive';save();render()}
+};
+ACT['goal-daily-delete']=async (_button,id)=>{
+ const profile=profileIdentity(),goal=find(goals(),id);if(goal?.status!=='archive')return;
+ if(!await ask('Видалити ціль? Пов’язані справи та нотатки залишаться.','Видалити')||profile!==profileIdentity())return;
+ workPrefs().goals=goals().filter(row=>row.id!==id);save();render();
+};
+ACT['goal-daily-filter']=button=>{U.goalFilter=button.dataset.v;render()};
+ACT['goal-daily-view']=button=>{U.goalView=button.dataset.v;render()};
+V.goals=()=>{
+ const filter=U.goalFilter||'active',board=U.goalView!=='list',rows=goals().filter(row=>row.status===filter);
+ const linked=(rows,ids,action)=>ids.map(id=>find(rows,id)).filter(Boolean).map(row=>`<button class="btn sm" data-act="${action}" data-id="${esc(row.id)}">${esc(row.title||'Нотатка')}</button>`).join('');
+ return pageHead('З наміром','Цілі','Особисті цілі цього профілю на пристрої.',`<button class="btn pri" data-act="goal-daily-new">${I.plus}Нова ціль</button>`)+
+ `<div class="daily-toolbar">${Object.entries(goalStates).map(([key,label])=>`<button class="btn" data-act="goal-daily-filter" data-v="${key}" aria-pressed="${key===filter}">${label}</button>`).join('')}
+ <button class="btn" data-act="goal-daily-view" data-v="${board?'list':'board'}">${board?'Список':'Дошка'}</button></div>
+ <div class="${board?'stage-grid':'daily-rows'}">${rows.map(goal=>{
+  const progress=dailyGoalProgress(goal),cover=safeImg(goal.cover),color=/^#[0-9a-f]{6}$/i.test(goal.color||'')?goal.color:'#FF9854';
+  return `<article class="card goal-daily-card" style="--goal:${color}">
+  ${board&&cover?`<img src="${esc(cover)}" alt="" loading="lazy">`:''}
+  <div class="stage-record"><p class="sub">${esc([goal.category,goalKinds[goal.kind]].filter(Boolean).join(' · '))}</p><h2>${esc(goal.title)}</h2>
+  ${goal.why?`<p>${esc(goal.why)}</p>`:''}${goal.due?`<span class="tag">До ${esc(fmtD(goal.due))}</span>`:''}${goal.achieved?`<span class="tag">Досягнуто ${esc(fmtD(goal.achieved))}</span>`:''}
+  ${progress.percent===null?'<p class="sub">Додайте етап, показник або зв’язок.</p>':`<div class="habit-progress"><b>${progress.percent}%</b><progress max="100" value="${progress.percent}" aria-label="Прогрес"></progress><span class="sub">${esc(String(progress.current))} / ${esc(String(progress.target))} ${esc(progress.unit)}</span></div>`}
+  ${goal.steps.map(step=>`<button class="btn sm" data-act="goal-daily-step" data-id="${esc(goal.id)}" data-step="${esc(step.id)}" aria-pressed="${step.done}">${step.done?'✓ ':''}${esc(step.title)}${step.due?' · '+esc(fmtD(step.due)):''}</button>`).join('')}
+  <div class="actions">${linked(S.tasks,goal.taskIds||[],'tedit')}${linked(habits(),goal.habitIds||[],'habit-open')}${linked(S.notes,goal.noteIds||[],'nopen')}</div>
+  ${goal.history.length?`<details><summary>Історія прогресу</summary>${goal.history.slice(-10).reverse().map(row=>`<p>${fmtD(ymd(new Date(row.at)))} · ${row.percent}%</p>`).join('')}</details>`:''}
+  <div class="actions"><button class="btn sm" data-act="goal-daily-edit" data-id="${esc(goal.id)}">Редагувати</button>
+  <button class="btn sm" data-act="goal-daily-record" data-id="${esc(goal.id)}">Зафіксувати прогрес</button>
+  <button class="btn sm" data-act="goal-daily-archive" data-id="${esc(goal.id)}">${goal.status==='archive'?'Повернути':'Архівувати'}</button>
+  ${goal.status==='archive'?`<button class="btn sm" data-act="goal-daily-delete" data-id="${esc(goal.id)}">Видалити назавжди</button>`:''}</div></div></article>`;
+ }).join('')||empty('Тут поки немає цілей','Запишіть перший крок або ідею, яку хочете здійснити.')}</div>`;
+};
+
+Object.assign(WDEF,{habits:'Звички на сьогодні',habitprogress:'Прогрес звичок',dailygoals:'Активні цілі',goalprogress:'Прогрес обраної цілі'});
+Object.assign(WLINK,{habits:'#habits',habitprogress:'#habits',dailygoals:'#goals',goalprogress:'#goals'});
 WR.habits=()=>{
  const rows=activeHabits().filter(habit=>habitAvailable(habit,today()));
  return rows.length?`<ul class="list">${rows.map(habit=>`<li class="row"><span>${esc(habit.title)}</span><span class="tag">${habitState[Daily.habitPlan(habit,today(),today())]}</span></li>`).join('')}</ul>`:'<button class="btn" data-act="habit-new">Додати звичку</button>';
@@ -3248,6 +3381,18 @@ WR.habitprogress=()=>{
  const rows=activeHabits();
  return rows.length?`<ul class="list">${rows.map(habit=>{const stats=Daily.habitStats(habit,today());return `<li class="row"><span>${esc(habit.title)}</span><b>${stats.percent??'—'}${stats.percent===null?'':'%'}</b></li>`}).join('')}</ul>`:'<button class="btn" data-act="habit-new">Додати звичку</button>';
 };
+WR.dailygoals=()=>{
+ const rows=goals().filter(goal=>goal.status==='active');
+ return rows.length?`<ul class="list">${rows.map(goal=>`<li class="row"><button class="linkbtn" data-act="goal-daily-edit" data-id="${esc(goal.id)}">${esc(goal.title)}</button></li>`).join('')}</ul>`:'<button class="btn" data-act="goal-daily-new">Додати ціль</button>';
+};
+WR.goalprogress=()=>{
+ const rows=goals().filter(goal=>goal.status==='active'),goal=find(rows,S.prefs.dailyGoalWidget)||rows[0];
+ if(!goal)return WR.dailygoals();
+ const progress=dailyGoalProgress(goal);
+ return `<label class="f"><span>Обрана ціль</span><select id="goal-widget-select">${opts(Object.fromEntries(rows.map(row=>[row.id,row.title])),goal.id)}</select></label>
+ <p class="sub">${progress.percent===null?'Немає цільового показника':progress.percent+'%'}</p>`;
+};
+document.addEventListener('change',event=>{if(event.target.id==='goal-widget-select'){S.prefs.dailyGoalWidget=event.target.value;save();render()}});
 const searchSources = {
  tasks:[['tasks','tedit',row=>taskCategories(row,true)[row.cat]]],
  calendar:[['events','eedit',row=>ETYPE[row.type]]],
@@ -3261,6 +3406,7 @@ const searchSources = {
  storage:[['archiveItems',null],['trashItems',null]],
  family:[['people',null]],
  habits:[['habits','habit-open']],
+ goals:[['goals','goal-daily-edit']],
  inbox:[['inbox','inboxedit']]
 };
 const searchable = (kind,row) => {
@@ -3270,7 +3416,7 @@ const searchable = (kind,row) => {
 };
 function recordsFor(module) {
  return (searchSources[module]||[]).flatMap(([kind,action,category])=>{
-  const rows=(kind==='inbox'?readInbox():kind==='habits'?activeHabits():S[kind])||[];
+  const rows=(kind==='inbox'?readInbox():kind==='habits'?activeHabits():kind==='goals'?goals().filter(goal=>goal.status!=='archive'):S[kind])||[];
   return rows.filter(row=>searchable(kind,row)).map(row=>{
    const embedded=row.item||row;
    const title=embedded.title||embedded.name||embedded.payee||(kind==='menu'?find(S.recipes,row.recipeId)?.title:'')||row.text||row.note||row.url||TXT[row.type]||'Запис';
@@ -3288,7 +3434,8 @@ V.supplies = () => pageHead('Наш дім','Домашні запаси','')+st
 Object.assign(adapters,{
  inbox:{render:V.inbox,search:()=>recordsFor('inbox'),integrations:Object.keys(conversions)},
  supplies:{render:V.supplies,search:()=>recordsFor('supplies'),integrations:['shop','recipes']},
- habits:{render:V.habits,search:()=>recordsFor('habits'),integrations:['calendar','today']}
+ habits:{render:V.habits,search:()=>recordsFor('habits'),integrations:['calendar','today','goals']},
+ goals:{render:V.goals,search:()=>recordsFor('goals'),integrations:['tasks','habits','notes','calendar','wish','fin']}
 });
 adapters.recipes.integrations=['shop','supplies'];
 adapters.shop.integrations=['supplies','fin'];
@@ -3365,6 +3512,7 @@ const activeAction = action => action!=='gift'||S.wishLists.length>0;
 function openQuick(action,source) {
  if(action==='inbox'){inboxEditor();return}
  if(action==='habit'){ACT['habit-new']();return}
+ if(action==='goal'){ACT['goal-daily-new']();return}
  if(action==='income'||action==='expense'){openTx({type:action});return}
  U.qpre=source?.dataset?.d?{date:source.dataset.d,time:source.dataset.t||''}:null;
  openModal(quickTitles[action]||'Швидкий запис',`<form class="fgrid" data-form="quick">
@@ -3373,7 +3521,7 @@ function openQuick(action,source) {
 ACT.qa = source => {
  const requested=source?.dataset?.v;
  if(requested && (quickTitles[requested]||requested==='smart') && activeAction(requested)) {openQuick(requested,source);return}
- const menu = ['task','shop','event','gift','income','expense','note','habit','inbox','recipe'];
+ const menu = ['task','shop','event','gift','income','expense','note','habit','goal','inbox','recipe'];
  openModal('Швидко додати', `<div class="stage-grid">${menu.filter(activeAction).map(action=>`<button class="btn stage-quick" data-act="stage-add" data-v="${action}">${I.plus}${quickTitles[action]}</button>`).join('')}</div>`);
 };
 ACT['stage-add'] = button => openQuick(button.dataset.v);
