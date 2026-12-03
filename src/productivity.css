@@ -43,3 +43,9 @@
 .fin-split-row{justify-content:flex-start;margin:.5rem 0}
 .fin-split-row .f{flex:1}
 @media(max-width:760px){.finance32-panel .daily-toolbar>*{flex:1}.fin-split-row .f{min-width:100px}}
+
+/* Savings covers use selectable palettes and keep card text on the normal surface. */
+.fund-cover {height:4rem;border-radius:1rem;margin-bottom:1rem;background:linear-gradient(125deg,#FF9854,#FFE36B)}
+.fund-cover[data-cover="lilac"] {background:linear-gradient(125deg,#A47AF5,#DED0FC)}
+.fund-cover[data-cover="garden"] {background:linear-gradient(125deg,#70D4AB,#D4F84C)}
+.fund-cover[data-cover="sea"] {background:linear-gradient(125deg,#7DD6F5,#70D4AB)}

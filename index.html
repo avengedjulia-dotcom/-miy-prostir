@@ -1521,7 +1521,7 @@ const accOpts=(sel,flt=()=>true,empty)=>`${empty?`<option value="">${empty}</opt
 const sortedCategories=rows=>rows.slice().sort((a,b)=>(a.order??9999)-(b.order??9999));
 const catOpts=(type,sel)=>sortedCategories(S.finCats.filter(c=>c.type===type&&(!c.archived||c.id===sel))).map(c=>`<option value="${esc(c.id)}"${c.id===sel?' selected':''}>${esc(c.name)}</option>`).join('');
 const goalOpts=sel=>`<option value="">— без цілі —</option>`+S.finGoals.filter(g=>g.status!=='done').map(g=>`<option value="${esc(g.id)}"${g.id===sel?' selected':''}>${esc(g.title)}</option>`).join('');
-const FTABS=[['overview','Огляд','dash'],['ops','Операції','receipt'],['budget','Бюджети','scale'],['envelopes','Конверти','wallet'],['accounts','Рахунки','card'],['pay','Платежі','calclock'],['goals','Цілі','target'],['fana','Аналітика','stats'],['fset','Налаштування','sliders']];
+const FTABS=[['overview','Огляд','dash'],['ops','Операції','receipt'],['budget','Бюджети','scale'],['envelopes','Конверти','wallet'],['funds','Накопичення','piggy'],['accounts','Рахунки','card'],['pay','Платежі','calclock'],['goals','Цілі','target'],['fana','Аналітика','stats'],['fset','Налаштування','sliders']];
 /* --- forms --- */
 function txSplitFields(t,cur){
  return `<details class="f-wide" ${t.splits?.length?'open':''}><summary>Розподіл витрати</summary><div id="fin-split-rows">${(t.splits||[]).map(row=>txSplitRow(row,cur)).join('')}</div><button type="button" class="btn sm" data-act="fin-split-add">Додати частину</button></details>`;
@@ -4241,6 +4241,73 @@ FORMS['plan-save']=fd=>{
  return 1;
 };
 const reserves=window.MPFinanceReserves;
+const fundTypes={cushion:'Фінансова подушка',vacation:'Подорож',purchase:'Велика покупка',gifts:'Подарунки',repair:'Ремонт',home:'Дім',hobby:'Хобі',custom:'Інше'};
+const bankFund=book=>Object.values(book?.buckets||{}).find(bucket=>bucket.mode==='bank'&&bucket.status!=='archive');
+function fundFields(bucket,book){
+ const allowPrivate=book?.scope!=='family';
+ return filterField('Тип фонду','fundType',fundTypes,bucket.fundType||'custom')+
+ filterField('Спосіб накопичення','mode',{virtual:'Резерв на рахунку',bank:'Весь залишок окремого ощадного рахунку'},bucket.mode||'virtual')+
+ `<label class="f"><span>Дата початку</span><input type="date" name="start" value="${esc(bucket.start||today())}"></label>
+ <label class="f"><span>Бажана дата</span><input type="date" name="due" value="${esc(bucket.due||'')}"></label>
+ <label class="f"><span>Пріоритет</span><input type="number" name="priority" min="0" max="9" value="${esc(bucket.priority||0)}"></label>
+ ${filterField('Фінансова ціль','goalId',{'':'Без зв’язку',...Object.fromEntries(S.finGoals.filter(g=>allowPrivate||!Cloud.isPriv('finGoals',g)).map(g=>[g.id,g.title]))},bucket.goalId)}
+ ${filterField('Бажання','wishId',{'':'Без зв’язку',...Object.fromEntries(S.wish.filter(w=>allowPrivate||!Cloud.isPriv('wish',w)).map(w=>[w.id,w.title]))},bucket.wishId)}
+ ${filterField('Обкладинка','cover',{sunrise:'Світанок',lilac:'Бузок',garden:'Сад',sea:'Море'},bucket.cover||'sunrise')}
+ <label class="f"><span>Місяців покриття (для подушки)</span><input type="number" name="months" min="1" max="24" value="${esc(bucket.months||6)}"></label>
+ <label class="f f-wide"><span>Необхідні категорії (для подушки)</span><select multiple name="essential">${planningOptions(planningCategories(),bucket.essential)}</select></label>`;
+}
+function readFund(fd,book,id){
+ const mode=fd.get('mode'),old=book.buckets[id],account=accOf(book.accId);
+ const goalId=fd.get('goalId'),wishId=fd.get('wishId'),start=fd.get('start')||today(),due=fd.get('due');
+ if(due&&due<start){toast('Бажана дата має бути після початку','err');return}
+ if(book.scope==='family'&&(Cloud.privateRef('finGoals',goalId)||Cloud.privateRef('wish',wishId))){
+  toast('Для сімейного фонду оберіть спільні записи','err');return;
+ }
+ if(goalId&&allBuckets().some(({bucket})=>bucket.id!==id&&bucket.goalId===goalId&&bucket.status!=='archive')){
+  toast('Ціль уже пов’язана з фондом','err');return;
+ }
+ if(mode==='bank'&&(!['savings','deposit'].includes(account.type)||Object.values(book.buckets).some(bucket=>bucket.id!==id&&bucket.status!=='archive')||
+    book.events.some(event=>event.legs.some(leg=>leg.id===id))||!Number.isFinite(reserveSourceBalance(account))||reserveSourceBalance(account)!==accBal(account))){
+  toast('Потрібен окремий ощадний рахунок без інших резервів','err');return;
+ }
+ if(old&&old.mode!==mode&&reservePosition(book,old)!==0n){toast('Спочатку звільніть резерв','err');return}
+ return {mode,goalId,wishId,start,due,fundType:fd.get('fundType'),cover:fd.get('cover'),
+  priority:Math.min(9,Math.max(0,Number(fd.get('priority'))||0)),
+  months:Math.min(24,Math.max(1,Number(fd.get('months'))||6)),essential:fd.getAll('essential')};
+}
+function fundMetrics(book,bucket){
+ const amount=reservePosition(book,bucket);
+ let target=bucket.target||0,monthly=null;
+ if(bucket.fundType==='cushion'){
+  const first=period(today()).from,from=addMonths(first,-3,+fs().monthStart||1);
+  const rows=S.finTx.filter(row=>row.date>=from&&row.date<first&&row.type==='expense'&&financeLedger.posted(row)&&
+   (row.splits?.length?row.splits:[row]).some(part=>bucket.essential?.includes(part.catId))&&
+   (book.scope==='personal')===!!Cloud.isPriv('finTx',row));
+  const periods=new Set(rows.map(row=>period(row.date).key));
+  if(bucket.essential?.length&&periods.size===3){
+   const stat=planning.budgetUsage({from,to:addDays(first,-1),cur:book.cur,categories:bucket.essential},S.finTx,historicalRate,
+    row=>(book.scope==='personal')===!!Cloud.isPriv('finTx',row),today());
+   if(stat.actual>0)monthly=financeLedger.round({n:BigInt(stat.actual),d:3n});
+  }
+  target=monthly!==null?monthly*bucket.months:0;
+ }
+ const left=BigInt(target)-amount, days=bucket.due?Math.max(1,diffDays(bucket.due,today())):null;
+ const needed=left>0n&&days?(left+BigInt(Math.max(1,Math.ceil(days/30)))-1n)/BigInt(Math.max(1,Math.ceil(days/30))):null;
+ const deposits=book.events.filter(event=>event.date>=bucket.start&&event.date<=today()&&event.legs.length===1).reduce((sum,event)=>sum+BigInt(event.legs.find(leg=>leg.id===bucket.id)?.delta||0),0n);
+ const age=Math.max(30,diffDays(today(),bucket.start)+1);
+ const remainingDays=deposits>0n&&left>0n?(left*BigInt(age)+deposits-1n)/deposits:null;
+ return {amount,target,left,needed,monthly,percent:target?Math.min(100,Math.max(0,Number(amount*100n/BigInt(target)))):0,
+  reach:left<=0n&&target?today():remainingDays&&remainingDays<=36500n?addDays(today(),Number(remainingDays)):''};
+}
+function fundProgress(book,bucket){
+ const metric=fundMetrics(book,bucket);
+ return `<progress max="100" value="${metric.percent}" aria-label="Прогрес фонду" style="accent-color:#FF9854;width:100%"></progress>
+ <p>${metric.target?metric.percent+'% · Залишилося '+esc(reserveMoney(metric.left>0n?metric.left:0n,book.cur)):'Цільова сума ще не визначена'}</p>
+ ${metric.needed!==null?`<p>Щомісяця потрібно ${esc(reserveMoney(metric.needed,book.cur))}</p>`:''}
+ <p class="sub">${metric.reach?'Прогноз: '+esc(metric.reach):'Для прогнозу потрібні регулярні поповнення'}</p>
+ ${bucket.fundType==='cushion'?`<p>${metric.monthly?'Необхідні витрати на місяць '+esc(money(metric.monthly,book.cur))+' · Покриття '+Number(metric.amount*10n/BigInt(metric.monthly))/10+' міс.':'Потрібні необхідні категорії та витрати за три завершені фінансові місяці.'}</p>`:''}`;
+}
+
 const reserveKind={envelope:'Конверт',fund:'Фонд'};
 const reserveRules={never:'Лише вручну',confirm:'Запитувати підтвердження',auto:'Автоматично за категорією'};
 const allBuckets=()=>S.finReserves.flatMap(book=>Object.values(book.buckets||{}).map(bucket=>({book,bucket})));
@@ -4263,20 +4330,25 @@ function reserveMoney(amount,cur,options){
  return money(typeof amount==='bigint'&&amount<=BigInt(Number.MAX_SAFE_INTEGER)&&amount>=BigInt(Number.MIN_SAFE_INTEGER)?Number(amount):amount,cur,options);
 }
 function reservePosition(book,bucket){
+ if(bucket.mode==='bank'&&bucket.status!=='archive'){
+  const amount=accBal(accOf(book.accId));
+  return Number.isSafeInteger(amount)&&amount>0?BigInt(amount):0n;
+ }
  return reserves.usage(book,S.finTx,today()).positions.get(bucket.id)||0n;
 }
 function reserveCards(kind){
  const rows=allBuckets().filter(({book,bucket})=>bucket.kind===kind&&accountScope(accOf(book.accId)||{})&&
   (U.reserveArchive||bucket.status!=='archive')).sort((a,b)=>(b.bucket.priority||0)-(a.bucket.priority||0));
  return rows.map(({book,bucket})=>{
-  const amount=reservePosition(book,bucket),target=bucket.target||0;
+  const amount=reservePosition(book,bucket),target=bucket.kind==='fund'?fundMetrics(book,bucket).target:bucket.target||0;
   const icon=I[bucket.icon]||I.piggy, color=/^#[0-9a-f]{6}$/i.test(bucket.color)?bucket.color:'#FF9854';
-  return `<article class="card stage-record reserve-card" style="--wc:${color}"><div class="ch"><h2><span class="cic" style="--c:${color}">${icon}</span> ${esc(bucket.title)}</h2>
+  return `<article class="card stage-record reserve-card" style="--wc:${color}">${bucket.kind==='fund'?'<div class="fund-cover" data-cover="'+esc(bucket.cover||'sunrise')+'"></div>':''}<div class="ch"><h2><span class="cic" style="--c:${color}">${icon}</span> ${esc(bucket.title)}</h2>
   <button class="btn sm" data-act="reserve-edit" data-id="${esc(book.id)}" data-v="${esc(bucket.id)}">Відкрити</button></div>
   <p class="sub">${esc(accOf(book.accId)?.name||'Рахунок')} · ${book.scope==='family'?'Сімейний':'Особистий'} · ${esc(({archive:'Архів',done:'Завершено',active:'Активний'})[bucket.status]||'')}</p>
   <p><b>${esc(reserveMoney(amount,book.cur))}</b>${target?' / '+esc(money(target,book.cur)):''}</p>
+  ${bucket.kind==='fund'?fundProgress(book,bucket):''}
   ${bucket.description?`<p>${esc(bucket.description)}</p>`:''}
-  <button class="btn" data-act="reserve-move" data-id="${esc(book.id)}" data-v="${esc(bucket.id)}" ${bucket.status!=='active'||!reserveAvailable()?'disabled':''}>Поповнити або розподілити</button></article>`;
+  ${bucket.mode==='bank'?`<button class="btn" data-act="accopen" data-id="${esc(book.id)}">Ощадний рахунок</button>`:`<button class="btn" data-act="reserve-move" data-id="${esc(book.id)}" data-v="${esc(bucket.id)}" ${bucket.status==='archive'||!reserveAvailable()?'disabled':''}>Поповнити або розподілити</button>`}</article>`;
  }).join('');
 }
 function reserveScreen(kind){
@@ -4325,7 +4397,8 @@ FORMS['reserve-save']=fd=>{
  const book=oldBook||reserveBook(account.id)||blankBook(account),old=book.buckets[id],kind=old?.kind||fd.get('kind');
  const title=fd.get('title').trim(),target=financeLedger.parse(fd.get('target')||'0',book.cur),status=fd.get('status');
  if(!title||!Number.isSafeInteger(target)||target<0){toast('Перевірте назву й цільову суму','err');return}
- if(status==='archive'&&old&&reservePosition(book,old)!==0n){toast('Спочатку звільніть резерв','err');return}
+ if(status==='archive'&&old&&old.mode!=='bank'&&reservePosition(book,old)!==0n){toast('Спочатку звільніть резерв','err');return}
+ if(bankFund(book)&&bankFund(book).id!==id){toast('Рахунок уже повністю закріплено за фондом','err');return}
  const details=kind==='fund'?readFund(fd,book,id):{catId:fd.get('catId'),rule:fd.get('rule')};
  if(!details)return;
  const bucket={id,kind,title,target,status,...details,description:fd.get('description').trim(),icon:fd.get('icon'),color:fd.get('color'),
@@ -4339,7 +4412,7 @@ FORMS['reserve-save']=fd=>{
 ACT['reserve-move']=(button,id,v)=>{
  if(!reserveAvailable())return;
  const book=reserveBook(id),bucket=book?.buckets[v||button.dataset.v];
- if(!bucket)return;
+ if(!bucket||bucket.mode==='bank')return;
  const choices=Object.values(book.buckets).filter(other=>other.id!==bucket.id&&other.status==='active');
  const amount=reservePosition(book,bucket);
  openModal('Рух резерву',`<form data-form="reserve-movement" class="fgrid">
@@ -4375,6 +4448,7 @@ V.fin=()=>{
  }
  const malformed=S.finTx.some(tx=>!Number.isSafeInteger(tx.amount));
  const incomplete=Cloud.hh&&!Cloud.ledger;
+ if(isFin()&&U.ft==='funds'){finEnsure();return reserveScreen('fund')}
  if(isFin()&&U.ft==='envelopes'){finEnsure();return reserveScreen('envelope')}
  if(isFin()&&U.ft==='budget'){finEnsure();return budgetScreen()}
  if(isFin()&&U.ft==='legacy-budget'){finEnsure();return fBudget()}
