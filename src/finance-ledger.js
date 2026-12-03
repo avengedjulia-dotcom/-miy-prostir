@@ -31,15 +31,21 @@
   const rest=String(abs%scale).padStart(digits(currency),'0');
   return (n<0n?'-':'')+String(abs/scale)+(digits(currency)?'.'+rest:'');
  }
+ function gcd(a,b){while(b)[a,b]=[b,a%b];return a;}
+ function crossRate(from,to,base,rates){
+  const lookup=currency=>currency===base?{n:1n,d:1n}:decimal(rates?.[currency]);
+  const a=lookup(from),b=lookup(to);
+  return a&&b&&a.n>0n&&b.n>0n?{n:a.n*b.d,d:a.d*b.n}:null;
+ }
  function convert(amount,from,to,rate){
   return round(sumConversion(null,amount,from,to,rate));
  }
  function sumConversion(sum,amount,from,to,rate){
-  const ratio=from===to?{n:1n,d:1n}:decimal(rate);
+  const ratio=from===to?{n:1n,d:1n}:typeof rate==='object'?rate:decimal(rate);
   if(!ratio||ratio.n<=0n)return null;
   const n=minor(amount)*ratio.n*unit(to),d=ratio.d*unit(from);
   if(!sum)return {n,d};
-  const common=sum.d>d?sum.d:d;
+  const common=sum.d/gcd(sum.d,d)*d;
   return {n:sum.n*(common/sum.d)+n*(common/d),d:common};
  }
  function round(ratio){
@@ -81,5 +87,5 @@
   if(sum>BigInt(Number.MAX_SAFE_INTEGER)||sum<BigInt(Number.MIN_SAFE_INTEGER))throw new RangeError('Account balance exceeds the safe display range');
   return Number(sum);
  }
- window.MPFinanceLedger={posted,effects,balance,digits,decimal,parse,input,convert,sumConversion,round,transferRatio,validSplit};
+ window.MPFinanceLedger={posted,effects,balance,digits,decimal,parse,input,convert,crossRate,sumConversion,round,transferRatio,validSplit};
 })();
