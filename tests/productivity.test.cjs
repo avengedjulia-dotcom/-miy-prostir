@@ -27,3 +27,31 @@ test('a suspended timer accrues only during live segments and survives reload',(
  assert.equal(p.elapsed({elapsed:4000,started:null},18000),4000);
  assert.equal(p.clockLabel(3661000),'01:01:01');
 });
+
+test('monthly and annual schedules clamp at the month end while keeping the original anchor',()=>{
+ const monthly={type:'monthly',anchor:31};
+ assert.equal(p.nextDate('2027-01-31',monthly),'2027-02-28');
+ assert.equal(p.nextDate('2027-02-28',monthly),'2027-03-31');
+ assert.equal(p.nextDate('2028-01-31',monthly),'2028-02-29');
+ assert.equal(p.nextDate('2028-02-29',{type:'yearly',anchor:29}),'2029-02-28');
+ assert.equal(p.nextDate('2026-10-24',{type:'daily'}),'2026-10-25');
+ assert.equal(p.nextDate('2026-10-25',{type:'daily'}),'2026-10-26');
+});
+test('recurrence is deterministic and capped, including weekends and selected days',()=>{
+ const task={series:{id:'series',index:0,scheduled:'2026-12-04',rule:{type:'weekends',limit:2}}};
+ const next=p.nextTaskInstance(task,'2026-12-04');
+ assert.equal(next.id,'series:occ:1');
+ assert.equal(next.due,'2026-12-05');
+ assert.equal(p.nextTaskInstance(next,'2026-12-05'),null);
+ assert.equal(p.nextDate('2026-12-04',{type:'selected',days:[1]}),'2026-12-07');
+ assert.equal(p.nextTaskInstance({series:{...task.series,rule:{type:'after',interval:2}}},'2026-12-07').due,'2026-12-09');
+});
+test('ICS import preserves date-only intervals and rejects unsupported recurrence exceptions',()=>{
+ const csv=['BEGIN:VCALENDAR','BEGIN:VEVENT','DTSTART;VALUE=DATE:20280228','DTEND;VALUE=DATE:20280301','SUMMARY:Подія\\, Київ','UID:test','END:VEVENT',
+  'BEGIN:VEVENT','DTSTART:20280301T120000Z','SUMMARY:Інша','EXDATE:20280302T120000Z','END:VEVENT','END:VCALENDAR'].join('\r\n');
+ const parsed=p.parseIcs(csv);
+ assert.equal(parsed.events.length,1);
+ assert.equal(parsed.events[0].title,'Подія, Київ');
+ assert.equal(parsed.events[0].endDate,'2028-02-29');
+ assert.equal(parsed.rejected.length,1);
+});

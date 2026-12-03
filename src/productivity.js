@@ -37,5 +37,84 @@
   const seconds=Math.floor(milliseconds/1000);
   return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(value=>String(value).padStart(2,'0')).join(':');
  }
- window.MPProductivity={categories,presets,dayNumber,dayString,weekday,hasCycle,matches,elapsed,clockLabel};
+ function dateValid(value){
+  return /^\d{4}-\d\d-\d\d$/.test(value)&&Number.isFinite(dayNumber(value))&&dayString(dayNumber(value))===value;
+ }
+ function monthStep(date,count,anchor){
+  const [year,month]=date.split('-').map(Number);
+  const first=new Date(Date.UTC(year,month-1+count,1));
+  const last=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate();
+  first.setUTCDate(Math.min(anchor||Number(date.slice(-2)),last));
+  return first.toISOString().slice(0,10);
+ }
+ function nextDate(date,rule){
+  const number=dayNumber(date), interval=Math.max(1,Math.min(366,Number(rule.interval)||1));
+  if(rule.type==='monthly'||rule.type==='yearly'||rule.type==='custom'&&rule.unit==='month'){
+   const months=rule.type==='yearly'?12:rule.type==='monthly'?1:interval;
+   return monthStep(date,months,rule.anchor);
+  }
+  if(rule.type==='weekdays'||rule.type==='weekends'||rule.type==='selected'){
+   const days=rule.type==='weekdays'?[1,2,3,4,5]:rule.type==='weekends'?[0,6]:rule.days;
+   for(let jump=1;jump<=7;jump++)if(days?.includes(weekday(dayString(number+jump))))return dayString(number+jump);
+   return null;
+  }
+  const count=rule.type==='weekly'?7:rule.type==='daily'?1:interval*(rule.unit==='week'?7:1);
+  return dayString(number+count);
+ }
+ function nextTaskInstance(task,completedOn){
+  const series=task.series;
+  if(!series?.rule?.type)return null;
+  const rule=series.rule,index=series.index+1;
+  if(rule.limit&&index>=rule.limit)return null;
+  const basis=rule.type==='after'?completedOn:series.scheduled;
+  if(!dateValid(basis))return null;
+  const due=nextDate(basis,rule);
+  if(!due||(rule.until&&due>rule.until))return null;
+  return {id:series.id+':occ:'+index,due,series:{...series,index,scheduled:due}};
+ }
+ function parseIcs(source){
+  const events=[],rejected=[];
+  const lines=source.replace(/\r?\n[ \t]/g,'').split(/\r?\n/);
+  const decode=value=>value.replace(/\\([nN,;\\])/g,(_,character)=>/[nN]/.test(character)?'\n':character);
+  const stamp=(raw,zone)=>{
+   const match=/^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)(Z)?)?$/.exec(raw||'');
+   if(!match)return null;
+   const [,year,month,day,hour,minute,second,utc]=match,date=[year,month,day].join('-');
+   if(!dateValid(date)||Number(hour)>23||Number(minute)>59||Number(second)>59)return null;
+   if(!hour)return {date,time:''};
+   if(zone&&!utc&&zone!==Intl.DateTimeFormat().resolvedOptions().timeZone)return null;
+   if(!utc)return {date,time:hour+':'+minute};
+   const instant=new Date(date+'T'+hour+':'+minute+':'+second+'Z');
+   const f=value=>String(value).padStart(2,'0');
+   return {date:[instant.getFullYear(),f(instant.getMonth()+1),f(instant.getDate())].join('-'),time:f(instant.getHours())+':'+f(instant.getMinutes())};
+  };
+  let component=null,nested=0;
+  for(const line of lines){
+   if(line==='BEGIN:VEVENT'){component={};nested=0;continue}
+   if(!component)continue;
+   if(line==='END:VEVENT'){
+    const title=decode(component.SUMMARY?.value||'').trim().slice(0,140);
+    const start=stamp(component.DTSTART?.value,component.DTSTART?.zone),end=component.DTEND?stamp(component.DTEND.value,component.DTEND.zone):null;
+    if(!title||!start||component.DTEND&&!end||component.DURATION||component.RDATE||component.EXDATE||component['RECURRENCE-ID']||
+      component.RRULE&&!/^FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(?:;INTERVAL=[1-9]\d{0,2})?(?:;COUNT=[1-9]\d{0,2})?$/.test(component.RRULE.value)){
+     rejected.push(title||'Без назви');component=null;continue;
+    }
+    const recurrence=Object.fromEntries((component.RRULE?.value||'').split(';').filter(Boolean).map(part=>part.split('=')));
+    events.push({title,date:start.date,time:start.time,endDate:end?(!start.time?dayString(dayNumber(end.date)-1):end.date):start.date,
+     endTime:end?.time||'',note:decode(component.DESCRIPTION?.value||'').slice(0,500),
+     place:decode(component.LOCATION?.value||'').slice(0,150),
+     importId:component.UID?.value.slice(0,300)||'',frequency:recurrence.FREQ?.toLowerCase()||'',
+     interval:Number(recurrence.INTERVAL)||1,limit:Number(recurrence.COUNT)||0});
+    component=null;continue;
+   }
+   if(line.startsWith('BEGIN:')){nested++;continue}
+   if(line.startsWith('END:')){nested--;continue}
+   if(nested)continue;
+   const at=line.indexOf(':');if(at<0)continue;
+   const [name,...parameters]=line.slice(0,at).split(';');
+   component[name]={value:line.slice(at+1),zone:parameters.find(part=>part.startsWith('TZID='))?.slice(5)};
+  }
+  return {events,rejected};
+ }
+ window.MPProductivity={categories,presets,dayNumber,dayString,weekday,hasCycle,matches,elapsed,clockLabel,dateValid,monthStep,nextDate,nextTaskInstance,parseIcs};
 })();

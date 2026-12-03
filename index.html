@@ -682,7 +682,7 @@ function normalize(d){const b=blank();if(!d||typeof d!=='object')return b;for(co
  b.prefs.pins=Array.isArray(pp.pins)?pp.pins.filter(x=>SECT.some(s=>s[0]===x)).slice(0,6):dp.pins;
  const dd=Array.isArray(pp.dash)?pp.dash.filter(w=>w&&DEF_DASH.some(x=>x.id===w.id)).map(w=>({id:w.id,size:SIZES.includes(w.size)?w.size:'M',color:typeof w.color==='string'?w.color:'',hidden:!!w.hidden})):[];
  DEF_DASH.forEach(x=>{if(!dd.some(w=>w.id===x.id))dd.push({...x,hidden:dd.length?true:x.hidden})});b.prefs.dash=dd;
- if(!['list','cards','kanban'].includes(b.prefs.tview))b.prefs.tview='list';if(!['list','cards'].includes(b.prefs.sview))b.prefs.sview='list';if(!['month','week','day'].includes(b.prefs.cview))b.prefs.cview='week';if(!['system','light','dark'].includes(b.prefs.theme))b.prefs.theme='system';b.templates.forEach(t=>{if(!Array.isArray(t.items))t.items=[]});return b}
+ if(!['list','cards','kanban','calendar'].includes(b.prefs.tview))b.prefs.tview='list';if(!['list','cards'].includes(b.prefs.sview))b.prefs.sview='list';if(!['month','week','day','year','agenda'].includes(b.prefs.cview))b.prefs.cview='week';if(!['system','light','dark'].includes(b.prefs.theme))b.prefs.theme='system';b.templates.forEach(t=>{if(!Array.isArray(t.items))t.items=[]});return b}
 let S;try{S=normalize(JSON.parse(localStorage.getItem(KEY)))}catch(e){S=blank()}
 let lastErr=0;
 function save(){window.__mpSched&&setTimeout(window.__mpSched,0);try{if(window.__mpCloud)window.__mpCloud.storeLocal();else localStorage.setItem(KEY,JSON.stringify(S));return true}catch(e){if(Date.now()-lastErr>4000){toast('Не вдалося зберегти: можливо, закінчилось місце в браузері (фото займають найбільше)','err');lastErr=Date.now()}}}
@@ -712,10 +712,10 @@ function stepRep(t,x){const n=Math.max(1,+t.repN||1);switch(t.rep){
  case'custom':return t.repU==='week'?addDays(x,7*n):t.repU==='month'?addMonths(x,n,t.repDay):addDays(x,n)}
  return addDays(x,1)}
 function nextRep(t){const td=today();let n=stepRep(t,t.due||td),g=0;while(n<=td&&g++<5000)n=stepRep(t,n);return n}
-const repLabel=t=>{if(!t.rep||!REP[t.rep])return'';const n=+t.repN||1;let s=t.rep==='custom'?`Кожні ${n} ${pl(n,UNIT[t.repU]||UNIT.day)}`:REP[t.rep];if(t.until)s+=` до ${fmtD(t.until)}`;return s};
+const repLabel=t=>{if(!t.rep||!seriesTypes[t.rep])return'';const n=+t.repN||1;let s=t.rep==='custom'?`Кожні ${n} ${pl(n,UNIT[t.repU]||UNIT.day)}`:seriesTypes[t.rep];if(t.until)s+=` до ${fmtD(t.until)}`;return s};
 function occ(e,from){if(!e.date)return null;if(!e.yearly)return e.date;const y=+from.slice(0,4);let c=y+e.date.slice(4);if(c<from)c=(y+1)+e.date.slice(4);if(c<e.date)c=e.date;return c}
-const evDone=(e,d)=>e.yearly?(e.doneY||[]).includes(+String(d).slice(0,4)):!!e.done;
-const eventsOn=d=>S.events.filter(e=>e.date&&(e.yearly?(e.date.slice(5)===d.slice(5)&&d>=e.date):e.date===d)).sort((a,b)=>String(a.time||'').localeCompare(String(b.time||'')));
+const evDone=(e,d)=>e.frequency?(e.doneDates||[]).includes(occurrenceCover(e,d)):e.yearly?(e.doneY||[]).includes(+String(d).slice(0,4)):!!e.done;
+const eventsOn=d=>S.events.filter(e=>occurrenceCover(e,d)).sort((a,b)=>String(a.time||'').localeCompare(String(b.time||'')));
 function upcoming(n){const td=today(),lim=addDays(td,n);return S.events.map(e=>({e,d:occ(e,td)})).filter(x=>x.d&&x.d>=td&&x.d<=lim&&!evDone(x.e,x.d)).sort((a,b)=>a.d.localeCompare(b.d)||String(a.e.time||'').localeCompare(String(b.e.time||'')))}
 const activeShop=()=>S.shop.filter(s=>s.list!=='bought');
 function parseIngs(t){return String(t||'').split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const m=l.match(/^(.+?)\s*(?:—|–|:|\s-\s)\s*(.+)$/);return m?{name:m[1].trim(),qty:m[2].trim()}:{name:l,qty:''}})}
@@ -792,13 +792,9 @@ const taskFields=(t={},full=true)=>`
 <label class="f"><span>Пріоритет</span><select name="prio">${opts(PRIO,t.prio||'none')}</select></label>
 <label class="f"><span>Хто відповідає</span><select name="who">${peopleOpts(t.who)}</select></label>
 <label class="f"><span>Статус</span><select name="status">${opts(STAT,t.status||'todo')}</select></label>
-<label class="f"><span>Повторення</span><select name="rep">${opts({'':'Не повторювати',...REP},t.rep||'')}</select></label>
-<label class="f repc"><span>Кожні</span><input type="number" name="repN" min="1" max="365" value="${esc(t.repN||2)}"></label>
-<label class="f repc"><span>Одиниця</span><select name="repU">${opts({day:'днів',week:'тижнів',month:'місяців'},t.repU||'week')}</select></label>
-<label class="f repu"><span>Повторювати до</span><input type="date" name="until" value="${esc(t.until||'')}"></label>
 <input type="hidden" name="_pv" value="1"><label class="cb f-wide"><input type="checkbox" name="private"${t.private?' checked':''}> Особиста — бачу лише я</label>
 ${full?`<label class="f f-wide"><span>Нотатка</span><textarea name="note" rows="2" maxlength="1000" placeholder="Деталі, адреса, телефон">${esc(t.note||'')}</textarea></label>
-<label class="f f-wide"><span>Підзадачі — кожна з нового рядка</span><textarea name="subs" rows="3" placeholder="Купити фарбу&#10;Знайти майстра">${esc((t.subs||[]).map(s=>'  '.repeat(Math.min(4,Number(s.depth)||0))+s.t).join('\n'))}</textarea></label>`:''}${extendedTaskFields(t)}`;
+<label class="f f-wide"><span>Підзадачі — кожна з нового рядка</span><textarea name="subs" rows="3" placeholder="Купити фарбу&#10;Знайти майстра">${esc((t.subs||[]).map(s=>'  '.repeat(Math.min(4,Number(s.depth)||0))+s.t).join('\n'))}</textarea></label>`:''}${extendedTaskFields(t)}${taskSeriesFields(t)}`;
 const subOpts=c=>(SUB[c]||[]).map(x=>`<option value="${esc(x)}">`).join('');
 const histOpts=()=>S.hist.slice().sort((a,b)=>b.count-a.count).slice(0,200).map(h=>`<option value="${esc(h.name)}">`).join('');
 const shopFields=(k,list='all')=>`
@@ -825,12 +821,12 @@ const noteFields=(n={})=>`
 <input type="hidden" name="_pv" value="1"><label class="cb f-wide"><input type="checkbox" name="private"${n.private?' checked':''}> Особиста — бачу лише я</label><fieldset class="f f-wide"><legend>Колір</legend><div class="swatches">${NCOL.map(c=>`<label class="sw" title="${c?'Колір':'Без кольору'}"><input type="radio" name="color" value="${c}"${(n.color||'')===c?' checked':''} aria-label="${c?'Колір '+c:'Без кольору'}"><span style="--c:${c||'#4A2F9B'}"></span></label>`).join('')}</div></fieldset>`;
 const eventFields=(e={},date)=>`
 <label class="f f-wide"><span>Назва</span><input name="title" required maxlength="140" value="${esc(e.title||'')}" placeholder="Напр. день народження мами"></label>
-<label class="f"><span>Тип</span><select name="type">${opts(ETYPE,e.type||'remind')}</select></label>
+<label class="f"><span>Тип</span><select name="type">${opts(eventTypes,e.type||'remind')}</select></label>
 <label class="f"><span>Дата</span><input type="date" name="date" required value="${esc(e.date||date||today())}"></label>
 <label class="f"><span>Час</span><input type="time" name="time" value="${esc(e.time||'')}"></label>
 <label class="f"><span>Ідеї подарунків зі списку</span><select name="listId"><option value="">— не пов’язувати —</option>${S.wishLists.map(l=>`<option value="${esc(l.id)}"${l.id===e.listId?' selected':''}>${esc(l.name)}</option>`).join('')}</select></label>
 <label class="f f-wide"><span>Нотатка</span><textarea name="note" rows="2" maxlength="500" placeholder="Необов’язково">${esc(e.note||'')}</textarea></label>
-<label class="cb"><input type="checkbox" name="yearly"${e.yearly?' checked':''}> Повторювати щороку</label><input type="hidden" name="_pv" value="1"><label class="cb f-wide"><input type="checkbox" name="private"${e.private?' checked':''}> Особиста — бачу лише я</label>`;
+<label class="cb"><input type="checkbox" name="yearly"${e.yearly?' checked':''}> Повторювати щороку</label><input type="hidden" name="_pv" value="1"><label class="cb f-wide"><input type="checkbox" name="private"${e.private?' checked':''}> Особиста — бачу лише я</label>${extendedEventFields(e)}`;
 const smartField=()=>`<label class="f f-wide"><span>Опишіть одним рядком</span><input name="text" class="smart" maxlength="300" autocomplete="off" placeholder="полити квіти щопонеділка"></label><div class="sp f-wide" aria-live="polite"></div><p class="hint f-wide">${SMART_HINT}</p>`;
 const saveBtns=(l='Зберегти')=>`<div class="actions f-wide"><button type="button" class="btn ghost" data-act="close">Скасувати</button><button class="btn pri">${l}</button></div>`;
 
@@ -841,11 +837,11 @@ function rrOf(t){if(!t.rep)return'';const m={daily:'FREQ=DAILY',weekdays:'FREQ=W
 const gcalBtn=url=>`<a class="btn sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${I.calendar}У Google Календар</a>`;
 function buildIcs(){const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Miy Prostir//UK','CALSCALE:GREGORIAN','X-WR-CALNAME:Мій простір'];const st=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
  const ie=s=>String(s||'').replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n'),dd=s=>s.replace(/-/g,'');
- const ev=(id,title,date,time,desc,rr)=>{L.push('BEGIN:VEVENT','UID:'+String(id).replace(/[^\w-]/g,'')+'@miy-prostir','DTSTAMP:'+st,'SUMMARY:'+ie(title));
-  if(time){const[h,m]=time.split(':').map(Number),e=pd(date);e.setHours(h+1,m);L.push('DTSTART:'+dd(date)+'T'+time.replace(':','')+'00','DTEND:'+dd(ymd(e))+'T'+pad(e.getHours())+pad(e.getMinutes())+'00')}
-  else L.push('DTSTART;VALUE=DATE:'+dd(date),'DTEND;VALUE=DATE:'+dd(addDays(date,1)));if(rr)L.push('RRULE:'+rr);if(desc)L.push('DESCRIPTION:'+ie(desc));L.push('END:VEVENT')};
- S.events.forEach(e=>{if(e.date)ev(e.id,e.title,e.date,e.time,e.note,e.yearly?'FREQ=YEARLY':'')});
- S.tasks.filter(t=>!t.done&&t.due).forEach(t=>ev('t-'+t.id,t.title,t.due,t.time,t.note,rrOf(t)));L.push('END:VCALENDAR');return L.join('\r\n')}
+ const ev=(id,title,date,time,desc,rr,endDate,endTime)=>{L.push('BEGIN:VEVENT','UID:'+String(id).replace(/[^\w-]/g,'')+'@miy-prostir','DTSTAMP:'+st,'SUMMARY:'+ie(title));
+  if(time){const[h,m]=time.split(':').map(Number),e=pd(date);e.setHours(h+1,m);L.push('DTSTART:'+dd(date)+'T'+time.replace(':','')+'00','DTEND:'+(endTime?dd(endDate||date)+'T'+endTime.replace(':','')+'00':dd(ymd(e))+'T'+pad(e.getHours())+pad(e.getMinutes())+'00'))}
+  else L.push('DTSTART;VALUE=DATE:'+dd(date),'DTEND;VALUE=DATE:'+dd(addDays(endDate||date,1)));if(rr)L.push('RRULE:'+rr);if(desc)L.push('DESCRIPTION:'+ie(desc));L.push('END:VEVENT')};
+ S.events.forEach(e=>{if(e.date&&!Cloud.isPriv('events',e))ev(e.id,e.title,e.date,e.time,e.note,eventRRule(e),e.endDate,e.endTime)});
+ S.tasks.filter(t=>!t.done&&t.status!=='cancelled'&&t.due&&!Cloud.isPriv('tasks',t)).forEach(t=>ev('t-'+t.id,t.title,t.due,t.time,t.note,taskRRule(t)));L.push('END:VCALENDAR');return L.join('\r\n')}
 async function saveFile(name,text,mime){if(window.claude&&typeof claude.use==='function'){let dn=null;try{dn=await claude.use('downloads')}catch(e){}
   if(dn){try{await dn.save({filename:name,data:text});toast('Файл збережено');return true}catch(e){if(e&&e.code==='declined'){toast('Збереження скасовано','err');return false}if(e&&e.code==='rejected_extension')return false;toast('Не вдалося зберегти файл тут — скопіюйте текст','err');return false}}}
  try{const b=new Blob([text],{type:mime}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Файл підготовлено');return true}catch(e){return false}}
@@ -958,11 +954,13 @@ function renderSearch(){stageSearch()}
 /* ---------- forms ---------- */
 function readTask(fd,prev){const title=String(fd.get('title')||'').trim();if(!title){toast('Вкажіть назву справи','err');return null}
  const extra=readTaskDetails(fd,prev);if(!extra)return null;
- const due=fd.get('due')||'',rep=REP[fd.get('rep')]?fd.get('rep'):'',old=prev?.subs||[];
+ const due=fd.get('due')||'',rep=seriesTypes[fd.get('rep')]?fd.get('rep'):'',old=prev?.subs||[];
  const subs=fd.has('subs')?parseSubtasks(String(fd.get('subs')||''),old):old;
- return{...extra,id:uid(),title,cat:taskCategories(prev)[fd.get('cat')]?fd.get('cat'):'home',due,time:fd.get('time')||'',prio:PRIO[fd.get('prio')]?fd.get('prio'):'none',who:find(S.people,fd.get('who'))?fd.get('who'):'',
+ const task={...extra,id:uid(),title,cat:taskCategories(prev)[fd.get('cat')]?fd.get('cat'):'home',due,time:fd.get('time')||'',prio:PRIO[fd.get('prio')]?fd.get('prio'):'none',who:find(S.people,fd.get('who'))?fd.get('who'):'',
   rep,repN:Math.max(1,Math.min(365,parseInt(fd.get('repN'))||1)),repU:['day','week','month'].includes(fd.get('repU'))?fd.get('repU'):'week',until:rep?(fd.get('until')||''):'',repDay:due?+due.slice(8):0,
-  note:fd.has('note')?String(fd.get('note')||'').trim():(prev?.note||''),status:STAT[fd.get('status')]?fd.get('status'):(prev?.status||'todo'),private:fd.has('_pv')?fd.get('private')==='on':!!prev?.private,subs,done:false,created:Date.now()}}
+  note:fd.has('note')?String(fd.get('note')||'').trim():(prev?.note||''),status:STAT[fd.get('status')]?fd.get('status'):(prev?.status||'todo'),private:fd.has('_pv')?fd.get('private')==='on':!!prev?.private,subs,done:false,created:Date.now()};
+ return attachTaskSeries(task,fd,prev)?task:null;
+}
 function addShop(fd){const name=String(fd.get('name')||'').trim();if(!name){toast('Вкажіть назву покупки','err');return}
  const it=addShopItem({name,qty:String(fd.get('qty')||'').trim(),cat:fd.get('cat'),sub:String(fd.get('sub')||'').trim(),prio:fd.get('prio'),price:fd.get('price'),list:fd.get('list')});if(!it)return;toast(`Додано в «${LISTN[it.list]}»`);return 1}
 function resizeImg(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),img=new Image();img.onload=()=>{const k=Math.min(1,900/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.72))};img.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('img'))};img.src=u})}
@@ -973,11 +971,12 @@ async function addRecipe(fd,ex){const title=String(fd.get('title')||'').trim();i
 function addNote(fd,ex){const title=String(fd.get('title')||'').trim(),text=String(fd.get('text')||'').replace(/\s+$/,''),color=NCOL.includes(fd.get('color'))?fd.get('color'):'';if(!title&&!text.trim()){toast('Нотатка порожня','err');return}
  const priv=fd.has('_pv')?fd.get('private')==='on':!!ex?.private;if(ex){Object.assign(ex,{title,text,color,private:priv,updated:Date.now()});toast('Нотатку збережено')}else{S.notes.push({id:uid(),title,text,color,private:priv,pinned:false,created:Date.now()});toast('Нотатку додано')}return 1}
 function readEvent(fd){const title=String(fd.get('title')||'').trim(),date=fd.get('date');if(!title||!date){toast('Вкажіть назву й дату','err');return null}
- return{title,type:ETYPE[fd.get('type')]?fd.get('type'):'remind',date,time:fd.get('time')||'',note:String(fd.get('note')||'').trim(),yearly:fd.get('yearly')==='on',private:fd.get('private')==='on',listId:find(S.wishLists,fd.get('listId'))?fd.get('listId'):''}}
+ const details=eventDetails(fd,date);if(!details)return null;
+ return{...details,title,type:eventTypes[fd.get('type')]?fd.get('type'):'remind',date,time:details.allDay?'':fd.get('time')||'',note:String(fd.get('note')||'').trim(),yearly:fd.get('yearly')==='on',private:fd.get('private')==='on',listId:find(S.wishLists,fd.get('listId'))?fd.get('listId'):''}}
 const FORMS={
  smart:fd=>createSmart(fd.get('text')),
  task(fd){const t=readTask(fd);if(!t)return;S.tasks.push(t);toast(t.due?`Справу додано: ${relLabel(t.due).toLowerCase()}`:'Справу додано');return 1},
- 'task-edit'(fd){const t=find(S.tasks,fd.get('id'));const n=t&&readTask(fd,t);if(!n)return;const{id,created,done,...rest}=n;Object.assign(t,rest);toast('Зміни збережено');return 1},
+ 'task-edit'(fd){const t=find(S.tasks,fd.get('id'));const n=t&&readTask(fd,t);if(!n)return;const{id,created,done,...rest}=n;updateSeries(t,n,fd.get('seriesScope'));if(!rest.series)delete t.series;Object.assign(t,rest);toast('Зміни збережено');return 1},
  sub(fd){const t=find(S.tasks,fd.get('id')),x=String(fd.get('t')||'').trim();if(!t||!x)return;t.subs=t.subs||[];t.subs.push({t:x,d:false});U.openT.add(t.id);return 1},
  event(fd){const e=readEvent(fd);if(!e)return;S.events.push({id:uid(),...e,done:false,doneY:[]});U.calSel=e.date;U.calM=e.date.slice(0,8)+'01';toast('Подію додано');return 1},
  'event-edit'(fd){const ev=find(S.events,fd.get('id')),e=ev&&readEvent(fd);if(!e)return;Object.assign(ev,e,{private:fd.has('_pv')?fd.get('private')==='on':!!ev.private});toast('Подію оновлено');return 1},
@@ -1019,7 +1018,7 @@ const ACT={
  close:()=>closeModal(),
  tf:b=>{U.tf=b.dataset.v;render()},
  tp:b=>{U.tp=b.dataset.v;render()},
- tdone:(b,id)=>{const t=find(S.tasks,id);if(!t)return;if(!t.done)logEv({k:'done',tid:t.id,cat:t.cat,who:t.who||'',due:t.due||'',late:t.due?Math.max(0,diffDays(today(),t.due)):0});else unlog('done','tid',t.id);if(!t.done&&t.rep&&REP[t.rep]){const n=nextRep(t);if(t.until&&n>t.until){t.done=true;save();render();toast('Виконано. Серію повторень завершено');return}t.due=n;(t.subs||[]).forEach(s=>s.d=false);save();render();toast(`Виконано! Наступного разу: ${relLabel(t.due).toLowerCase()}`)}else{t.done=!t.done;t.doneAt=t.done?Date.now():0;save();render();toast(t.done?'Справу виконано':'Справу повернуто в роботу')}},
+ tdone:(b,id)=>{const t=find(S.tasks,id);if(!t)return;if(!t.done)logEv({k:'done',tid:t.id,cat:t.cat,who:t.who||'',due:t.due||'',late:t.due?Math.max(0,diffDays(today(),t.due)):0});else unlog('done','tid',t.id);if(!t.done&&t.series){t.done=true;t.doneAt=Date.now();t.updated=t.doneAt;advanceSeries(t,t.doneAt);save();render();toast('Справу виконано');return}if(!t.done&&t.rep&&REP[t.rep]){const n=nextRep(t);if(t.until&&n>t.until){t.done=true;save();render();toast('Виконано. Серію повторень завершено');return}t.due=n;(t.subs||[]).forEach(s=>s.d=false);save();render();toast(`Виконано! Наступного разу: ${relLabel(t.due).toLowerCase()}`)}else{t.done=!t.done;t.doneAt=t.done?Date.now():0;save();render();toast(t.done?'Справу виконано':'Справу повернуто в роботу')}},
  tdel:(b,id)=>{const t=find(S.tasks,id);t&&removeUndo('tasks',t,'Справу видалено')},
  tedit:(b,id)=>{const t=find(S.tasks,id);t&&openModal('Редагувати справу',`<form data-form="task-edit" class="fgrid"><input type="hidden" name="id" value="${esc(t.id)}">${taskFields(t)}${saveBtns()}</form>`)},
  tsubs:(b,id)=>{U.openT.has(id)?U.openT.delete(id):U.openT.add(id);render()},
@@ -1029,7 +1028,7 @@ const ACT={
  caltoday:()=>{U.calSel=today();U.calM=U.calSel.slice(0,8)+'01';render()},
  calsel:b=>{U.calSel=b.dataset.d;if(b.dataset.d.slice(0,7)!==U.calM.slice(0,7))U.calM=b.dataset.d.slice(0,8)+'01';render()},
  goday:b=>{U.calSel=b.dataset.d;U.calM=b.dataset.d.slice(0,8)+'01';go('calendar')},
- edone:(b,id)=>{const e=find(S.events,id),d=b.dataset.d;if(!e)return;if(e.yearly){const y=+d.slice(0,4);e.doneY=Array.isArray(e.doneY)?e.doneY:[];const i=e.doneY.indexOf(y);i<0?e.doneY.push(y):e.doneY.splice(i,1)}else e.done=!e.done;save();render();toast(evDone(e,d)?'Позначено як виконане':'Позначку знято')},
+ edone:(b,id)=>{const e=find(S.events,id),d=b.dataset.d;if(!e)return;if(e.frequency){const key=occurrenceCover(e,d);if(!key)return;e.doneDates=Array.isArray(e.doneDates)?e.doneDates:[];const index=e.doneDates.indexOf(key);index<0?e.doneDates.push(key):e.doneDates.splice(index,1)}else if(e.yearly){const y=+d.slice(0,4);e.doneY=Array.isArray(e.doneY)?e.doneY:[];const i=e.doneY.indexOf(y);i<0?e.doneY.push(y):e.doneY.splice(i,1)}else e.done=!e.done;save();render();toast(evDone(e,d)?'Позначено як виконане':'Позначку знято')},
  edel:(b,id)=>{const e=find(S.events,id);e&&removeUndo('events',e,'Подію видалено')},
  eedit:(b,id)=>{const e=find(S.events,id);e&&openModal('Редагувати подію',`<form data-form="event-edit" class="fgrid"><input type="hidden" name="id" value="${esc(e.id)}">${eventFields(e)}${saveBtns()}</form>`)},
  gowish:b=>{U.wl=b.dataset.v;U.wc='';go('wish')},
@@ -1226,21 +1225,21 @@ const TGROUPS=[['over','Прострочені','#E5322D'],['today','Сього�
 function tgroup(t){const td=today();if(t.done)return'done';if(!t.due)return'nodate';if(t.due<td)return'over';if(t.due===td)return'today';return t.due<=addDays(td,7)?'soon':'later'}
 /* ========== calendar ========== */
 const H0=6,H1=24;
-function calItems(d){const ev=eventsOn(d).map(e=>({id:'e:'+e.id,t:e.title,time:e.time,cls:'e-'+(ECOL[e.type]?e.type:'remind'),x:evDone(e,d)}));const ts=S.tasks.filter(t=>t.due===d).map(t=>({id:'t:'+t.id,t:t.title,time:t.time,cls:t.cat==='work'?'t-work':'t',x:t.done}));const fp=S.prefs.calFin!==false?S.finPay.filter(p=>p.status!=='cancelled'&&p.status!=='done').flatMap(p=>occurrences(p,d,d).filter(x=>payState(p,x)!=='paid').map(()=>({id:'p:'+p.id,t:(p.kind==='income'?'+ ':'')+p.title+' · '+money(p.amount,p.cur),time:'',cls:'f-pay'+(p.kind==='income'?' f-inc':''),x:false}))):[];return[...ev,...ts,...fp]}
-function timeGrid(nd){const td=today(),start=nd===7?weekStart(U.calSel):U.calSel,days=[...Array(nd)].map((_,i)=>addDays(start,i)),now=new Date(),nm=now.getHours()*60+now.getMinutes();
- const col=d=>{const it=calItems(d).filter(x=>x.time).map(x=>{const[h,m]=x.time.split(':').map(Number);return{...x,s:h*60+m}}).sort((a,b)=>a.s-b.s);const lanes=[];it.forEach(x=>{let l=lanes.findIndex(e=>e<=x.s);if(l<0){l=lanes.length;lanes.push(0)}lanes[l]=x.s+60;x.l=l});const L=Math.max(1,lanes.length);
-  return`<div class="dc${d===td?' today':''}" data-d="${d}" data-act="slot" style="height:calc(var(--hh)*${H1-H0})" aria-label="${esc(fmtD(d,{weekday:'long',day:'numeric',month:'long'}))}: натисніть, щоб додати">${it.map(x=>`<div class="ev ${x.cls}${x.x?' x':''}" data-dg="c" data-id="${esc(x.id)}" draggable="true" data-act="cedit" role="button" tabindex="0" style="top:calc(var(--hh)*${Math.max(0,(x.s-H0*60)/60)});height:calc(var(--hh) - 3px);left:calc(${x.l*100/L}% + 3px);right:auto;width:calc(${100/L}% - 6px)"><small>${esc(x.time)}</small>${esc(x.t)}</div>`).join('')}${d===td&&nm>=H0*60?`<div class="nowl" style="top:calc(var(--hh)*${(nm-H0*60)/60})"></div>`:''}</div>`};
+function calItems(d){const ev=eventsOn(d).filter(e=>calendarAllowed('event',e)).map(e=>({id:'e:'+e.id,t:e.title,time:occurrenceCover(e,d)===d?e.time:'',duration:calendarDuration(e),color:e.color,cls:'e-'+(ECOL[e.type]?e.type:'remind'),x:evDone(e,d)}));const ts=S.tasks.filter(t=>t.due===d&&t.status!=='cancelled'&&calendarAllowed('task',t)).map(t=>({id:'t:'+t.id,t:t.title,time:t.time,duration:t.planned||60,cls:t.cat==='work'?'t-work':'t',x:t.done}));const fp=S.prefs.calFin!==false?S.finPay.filter(p=>p.status!=='cancelled'&&p.status!=='done'&&calendarAllowed('payment',p)).flatMap(p=>occurrences(p,d,d).filter(x=>payState(p,x)!=='paid').map(()=>({id:'p:'+p.id,t:(p.kind==='income'?'+ ':'')+p.title+' · '+money(p.amount,p.cur),time:'',cls:'f-pay'+(p.kind==='income'?' f-inc':''),x:false}))):[];return[...ev,...ts,...fp]}
+function timeGrid(nd){const td=today(),start=nd===7?calendarWeekStart(U.calSel):U.calSel,days=[...Array(nd)].map((_,i)=>addDays(start,i)),now=new Date(),nm=now.getHours()*60+now.getMinutes();
+ const col=d=>{const it=calItems(d).filter(x=>x.time).map(x=>{const[h,m]=x.time.split(':').map(Number);return{...x,s:h*60+m}}).sort((a,b)=>a.s-b.s);const lanes=[];it.forEach(x=>{let l=lanes.findIndex(e=>e<=x.s);if(l<0){l=lanes.length;lanes.push(0)}lanes[l]=x.s+(x.duration||60);x.l=l});const L=Math.max(1,lanes.length);
+  return`<div class="dc${d===td?' today':''}" data-d="${d}" data-act="slot" style="height:calc(var(--hh)*${H1-H0})" aria-label="${esc(fmtD(d,{weekday:'long',day:'numeric',month:'long'}))}: натисніть, щоб додати">${it.map(x=>`<div class="ev ${x.cls}${x.x?' x':''}" data-dg="c" data-id="${esc(x.id)}" draggable="true" data-act="cedit" role="button" tabindex="0" style="top:calc(var(--hh)*${Math.max(0,(x.s-H0*60)/60)});height:calc(var(--hh)*${Math.min(24*60-x.s,x.duration||60)/60} - 3px);${/^#[0-9a-f]{6}$/i.test(x.color||'')?'border-inline-start:4px solid '+x.color+';':''}left:calc(${x.l*100/L}% + 3px);right:auto;width:calc(${100/L}% - 6px)"><small>${esc(x.time)}</small>${esc(x.t)}</div>`).join('')}${d===td&&nm>=H0*60?`<div class="nowl" style="top:calc(var(--hh)*${(nm-H0*60)/60})"></div>`:''}</div>`};
  return`<div class="tgw"><div class="tg" style="--nd:${nd}"><div class="th" style="cursor:default;border-left:0"></div>${days.map(d=>`<button class="th${d===td?' now':''}" data-act="calday" data-d="${d}" style="border-top:0;border-right:0;border-bottom:1px solid var(--bd);border-left:1px solid var(--bd);font:inherit;color:inherit" aria-label="Відкрити день: ${esc(fmtD(d,{weekday:'long',day:'numeric',month:'long'}))}"><small>${esc(fmtD(d,{weekday:'short'}))}</small><b>${+d.slice(8)}</b></button>`).join('')}
 <div class="adl">весь<br>день</div>${days.map(d=>`<div class="ad" data-d="${d}">${calItems(d).filter(x=>!x.time).map(x=>`<div class="adc ${x.cls}${x.x?' x':''}" data-dg="c" data-id="${esc(x.id)}" draggable="true" data-act="cedit" role="button" tabindex="0" title="${esc(x.t)}">${esc(x.t)}</div>`).join('')}</div>`).join('')}
 <div class="hrs">${[...Array(H1-H0)].map((_,i)=>`<div class="hr">${pad(H0+i)}:00</div>`).join('')}</div>${days.map(col).join('')}</div></div>`}
-function monthGrid(){const td=today(),first=U.calM,[y,mo]=first.split('-').map(Number),off=(pd(first).getDay()+6)%7,dim=new Date(y,mo,0).getDate(),total=Math.ceil((off+dim)/7)*7,start=addDays(first,-off);let cells='';
+function monthGrid(){const td=today(),first=U.calM,[y,mo]=first.split('-').map(Number),off=(pd(first).getDay()+(calendarFilter().monday===false?0:6))%7,dim=new Date(y,mo,0).getDate(),total=Math.ceil((off+dim)/7)*7,start=addDays(first,-off);let cells='';
  for(let i=0;i<total;i++){const d=addDays(start,i),items=calItems(d);cells+=`<button class="day${d.slice(0,7)!==first.slice(0,7)?' out':''}${d===td?' today':''}${d===U.calSel?' sel':''}" data-act="calsel" data-d="${d}" aria-pressed="${d===U.calSel}" aria-label="${esc(fmtD(d,{day:'numeric',month:'long'}))}${items.length?', записів: '+items.length:''}"><span class="dn">${+d.slice(8)}</span><span class="dl">${items.slice(0,3).map(x=>`<span class="lbl ${x.cls}${x.x?' x':''}">${esc(x.t)}</span>`).join('')}${items.length>3?`<span class="more">+${items.length-3}</span>`:''}</span><span class="dots">${items.slice(0,4).map(x=>`<i class="dot ${x.cls}"></i>`).join('')}</span></button>`}
- return`<div class="wkd" aria-hidden="true"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Нд</span></div><div class="cal">${cells}</div>`}
+ return`<div class="wkd" aria-hidden="true">${(calendarFilter().monday===false?weekdaysUa:[...weekdaysUa.slice(1),'Нд']).map(label=>'<span>'+label+'</span>').join('')}</div><div class="cal">${cells}</div>`}
 const calND=()=>S.prefs.cview==='day'?1:S.prefs.cview==='week'?(isMob()?3:7):0;
 V.calendar=()=>{const td=today(),v=S.prefs.cview,nd=calND(),sel=U.calSel;let label;
  if(v==='month'){const[y,mo]=U.calM.split('-').map(Number);label=`${MONTHS[mo-1]} ${y}`}
- else{const s=nd===7?weekStart(sel):sel,e=addDays(s,nd-1);label=nd===1?cap(fmtD(s,{weekday:'long',day:'numeric',month:'long'})):`${fmtD(s,{day:'numeric',month:'short'})} – ${fmtD(e,{day:'numeric',month:'short'})}`}
- const sev=eventsOn(sel),sts=sortT(S.tasks.filter(t=>t.due===sel));
+ else{const s=nd===7?calendarWeekStart(sel):sel,e=addDays(s,nd-1);label=nd===1?cap(fmtD(s,{weekday:'long',day:'numeric',month:'long'})):`${fmtD(s,{day:'numeric',month:'short'})} – ${fmtD(e,{day:'numeric',month:'short'})}`}
+ const sev=eventsOn(sel).filter(e=>calendarAllowed('event',e)),sts=sortT(S.tasks.filter(t=>t.due===sel&&t.status!=='cancelled'&&calendarAllowed('task',t)));
  const up=[];for(let i=0;i<14;i++){const d=addDays(td,i);calItems(d).filter(x=>!x.x).forEach(x=>up.push({...x,d}))}
  return pageHead('Події та справи','Календар','',`${segBtns('cview',v,[['month','Місяць'],['week','Тиждень'],['day','День']])}<button class="btn" data-act="ics">${I.calendar}Експорт .ics</button>`)+
 `<div class="g2"><section class="card"><div class="calh"><h2>${esc(label)}</h2><button class="ib bd" data-act="calprev" aria-label="Назад">${I.chl}</button><button class="btn sm" data-act="caltoday">Сьогодні</button><button class="ib bd" data-act="calnext" aria-label="Вперед">${I.chr}</button><button class="btn sm pri" data-act="qa" data-v="event" data-d="${sel}">${I.plus}Подія</button></div>
@@ -1862,7 +1861,7 @@ function doDrop(dg,t,e){
  if(dg.type==='c'){const[k,...r]=dg.id.split(':'),id=r.join(':'),d=t.dataset.d;let time='';if(t.classList.contains('dc')){const rc=t.getBoundingClientRect(),hh=rc.height/(H1-H0),m=Math.max(H0*60,Math.min(23*60+45,H0*60+Math.round((e.clientY-rc.top)/hh*4)*15));time=pad(Math.floor(m/60))+':'+pad(m%60)}
   if(k==='p'){const p=find(S.finPay,id);if(!p)return;p.next=d;p.day=+d.slice(8)}else if(k==='e'){const ev=find(S.events,id);if(!ev)return;ev.date=d;ev.time=time}else{const tk=find(S.tasks,id);if(!tk)return;tk.due=d;tk.time=time;tk.repDay=+d.slice(8)}
   U.calSel=d;save();U.keepScroll=true;render();U.keepScroll=false;toast(`Перенесено: ${relLabel(d).toLowerCase()}${time?' о '+time:''}`)}}
-function setStatus(id,st){const t=find(S.tasks,id);if(!t)return;if(st==='done'){if(!t.done)ACT.tdone(null,id);return}if(t.done){t.done=false;unlog('done','tid',t.id)}t.status=STAT[st]?st:'todo';save();render();toast(`«${t.title}»: ${STAT[t.status].toLowerCase()}`)}
+function setStatus(id,st){const t=find(S.tasks,id);if(!t)return;t.updated=Date.now();if(st==='done'){if(!t.done)ACT.tdone(null,id);return}if(t.done){t.done=false;unlog('done','tid',t.id)}t.status=STAT[st]?st:'todo';save();render();toast(`«${t.title}»: ${STAT[t.status].toLowerCase()}`)}
 
 /* ========== listeners ========== */
 document.addEventListener('click',e=>{if(e.target.id==='modal'){closeModal();return}if(e.target.id==='ask'){U.askDone&&U.askDone(false);return}
@@ -1989,7 +1988,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},conflict
  switchStore(key){
   key=key||(this.user?KEY+':account:'+CFG.url+':'+this.user.id:null);
   if(key===this.profile)return;
-  U.snapshot=null;U.stageResults=[];U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
+  U.snapshot=null;U.stageResults=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
   $('#q').value='';$('#sres').hidden=true;$('#sres').replaceChildren();
   this.profile=key;
   const stored=key?lsGet(key,null):null;
@@ -2902,6 +2901,200 @@ ACT['task-template-use']=async (_button,id)=>{
  save();toast('Справи додано');
 };
 
+
+const calendarRecurrence={daily:'Щодня',weekly:'Щотижня',monthly:'Щомісяця',yearly:'Щороку'};
+const weekdaysUa=['Нд','Пн','Вт','Ср','Чт','Пт','Сб'];
+const seriesTypes={...REP,weekends:'На вихідних',selected:'Вибрані дні',after:'Після виконання'};
+function taskSeriesFields(task){
+ const rule=task.series?.rule||{};
+ return `<fieldset class="f f-wide"><legend>Параметри серії</legend>
+ <div class="daily-controls">${filterField('Розклад','rep',{'':'Не повторювати',...seriesTypes},task.rep||'')}
+ <label class="f"><span>Інтервал</span><input name="repN" type="number" min="1" max="365" value="${esc(task.repN||1)}"></label>
+ ${filterField('Одиниця інтервалу','repU',{day:'Дні',week:'Тижні',month:'Місяці'},task.repU||'day')}
+ <label class="f"><span>Повторювати до</span><input name="until" type="date" value="${esc(task.until||'')}"></label>
+ <label class="f"><span>Максимум появ</span><input name="seriesLimit" type="number" min="1" max="999" value="${rule.limit||''}"></label>
+ ${task.series?filterField('Застосувати зміни','seriesScope',{one:'Ця справа',future:'Ця та наступні',all:'Уся серія'},'one'):''}</div>
+ <div class="daily-toolbar">${weekdaysUa.map((label,index)=>`<label class="cb"><input name="seriesDay" type="checkbox" value="${index}" ${rule.days?.includes(index)?'checked':''}>${label}</label>`).join('')}</div></fieldset>`;
+}
+const seriesFields=['title','note','cat','categoryTitle','prio','planned','energy','time','who','rep','repU','repN','until','attachments','dependencies','checklist','subs','project','tags','private'];
+function seriesTemplate(task){
+ return Object.fromEntries(seriesFields.filter(field=>Object.hasOwn(task,field)).map(field=>[field,structuredClone(task[field])]));
+}
+function attachTaskSeries(task,fd,previous){
+ const type=task.rep;
+ if(previous?.series&&fd.get('seriesScope')==='one'&&previous.private&&!task.private){toast('Змініть видимість усього розкладу або залиште справу особистою','err');return false}
+ if(!type){if(previous?.series&&fd.get('seriesScope')==='one'){task.series={...previous.series,override:true}}return true}
+ if(!task.due&&type!=='after'){toast('Для розкладу вкажіть крайній термін','err');return false}
+ const days=fd.getAll('seriesDay').map(Number);
+ if(type==='selected'&&!days.length){toast('Позначте хоча б один день','err');return false}
+ const scope=fd.get('seriesScope'), prior=previous?.series;
+ const rule={type,unit:task.repU,interval:task.repN,days,limit:Number(fd.get('seriesLimit'))||0,until:task.until,
+  anchor:!task.due?null:task.due===previous?.due?prior?.rule.anchor||Number(task.due.slice(-2)):Number(task.due.slice(-2))};
+ task.series=prior&&scope==='one'?{...prior,override:true}:
+  {id:prior?.id||previous?.id||task.id,index:prior?.index||0,scheduled:task.due||today(),rule,template:seriesTemplate(task)};
+ return true;
+}
+function updateSeries(task,changes,scope){
+ if(!task.series||!['future','all'].includes(scope))return;
+ const candidate=changes.series?.rule;
+ for(const row of S.tasks){
+  if(row===task||!!row.private!==!!task.private||row.series?.id!==task.series.id||scope==='future'&&row.series.index<task.series.index)continue;
+  // Preserve the history and placement of every occurrence.
+  for(const key of ['title','note','cat','categoryTitle','prio','planned','energy','rep','repU','repN','until'])
+   row[key]=changes[key];
+  row.updated=Date.now();
+  row.series={...row.series,rule:candidate||null,template:seriesTemplate(row),override:false};
+ }
+}
+function advanceSeries(task,now){
+ const next=Daily.nextTaskInstance(task,today());
+ if(!next)return;
+ if(find(S.tasks,next.id)||[...S.archiveItems,...S.trashItems].some(entry=>entry.kind==='tasks'&&entry.item.id===next.id))return;
+ const clone=structuredClone(task);
+ if(task.series.override&&task.series.template){
+  for(const field of seriesFields)delete clone[field];
+  Object.assign(clone,structuredClone(task.series.template));
+  next.series.override=false;
+ }
+ const span=task.start&&task.due?Math.max(0,diffDays(task.due,task.start)):0;
+ Object.assign(clone,next,{created:now,updated:now,doneAt:0,done:false,status:'todo',actual:0,
+  start:task.start?addDays(next.due,-span):'',remindAt:''});
+ for(const row of [...(clone.subs||[]),...(clone.checklist||[])])row.d=false;
+ S.tasks.push(clone);
+}
+const eventTypes={...ETYPE,anniversary:'Річниця'};
+function eventRRule(event){
+ const type=event.frequency||(event.yearly?'yearly':'');
+ return type?'FREQ='+type.toUpperCase()+(event.interval>1?';INTERVAL='+event.interval:'')+(event.limit?';COUNT='+event.limit:''):'';
+}
+function taskRRule(task){
+ const rule=task.series?.rule;
+ if(!rule)return rrOf(task);
+ if(rule.type==='after')return '';
+ const days=rule.type==='selected'?rule.days:rule.type==='weekdays'?[1,2,3,4,5]:rule.type==='weekends'?[0,6]:[];
+ const type=days.length?'WEEKLY':rule.type==='custom'?({day:'DAILY',week:'WEEKLY',month:'MONTHLY'}[rule.unit]||'DAILY'):rule.type.toUpperCase();
+ const remaining=rule.limit?Math.max(1,rule.limit-task.series.index):0;
+ return 'FREQ='+type+(days.length?';BYDAY='+days.map(day=>['SU','MO','TU','WE','TH','FR','SA'][day]).join(','):'')+
+  (rule.type==='custom'?';INTERVAL='+rule.interval:'')+(rule.until?';UNTIL='+rule.until.replace(/-/g,''):'')+(remaining?';COUNT='+remaining:'');
+}
+function extendedEventFields(event){
+ return `<details class="daily-inspector f-wide"><summary>Тривалість, місце та учасники</summary><div class="fgrid">
+ <label class="cb f-wide"><input name="allDay" type="checkbox" ${event.allDay?'checked':''}>Весь день</label>
+ <label class="f"><span>Дата завершення</span><input type="date" name="endDate" value="${esc(event.endDate||'')}"></label>
+ <label class="f"><span>Час завершення</span><input type="time" name="endTime" value="${esc(event.endTime||'')}"></label>
+ <label class="f"><span>Категорія</span><input name="category" maxlength="50" value="${esc(event.category||'')}"></label>
+ <label class="f"><span>Колір</span><input type="color" name="eventColor" value="${/^#[0-9a-f]{6}$/i.test(event.color||'')?event.color:'#7DD6F5'}"></label>
+ <label class="f"><span>Місце</span><input name="place" maxlength="150" value="${esc(event.place||'')}"></label>
+ <label class="f"><span>Посилання</span><input type="url" name="url" value="${esc(event.url||'')}"></label>
+ <label class="f"><span>Нагадати</span><input type="datetime-local" name="remindAt" value="${esc(event.remindAt||'')}"></label>
+ <label class="f"><span>Посилання на вкладення</span><input name="calendarAttachment" type="url" value="${esc(event.attachment||'')}"></label>
+ ${filterField('Повторення','frequency',{'':'Без повторення',...calendarRecurrence},event.frequency||'')}
+ <fieldset class="f f-wide"><legend>Учасники</legend>${S.people.map(person=>`<label class="cb"><input type="checkbox" name="participant" value="${esc(person.id)}" ${event.participants?.includes(person.id)?'checked':''}>${esc(person.name)}</label>`).join('')}</fieldset>
+ </div></details>`;
+}
+function eventDetails(fd,date){
+ const allDay=fd.get('allDay')==='on',endDate=fd.get('endDate')||date,endTime=allDay?'':fd.get('endTime')||'';
+ if(endDate<date||endDate===date&&endTime&&endTime<(fd.get('time')||'')){toast('Завершення має бути після початку','err');return null}
+ const rawUrl=fd.get('url')||'',rawAttachment=fd.get('calendarAttachment')||'';
+ if(rawUrl&&!safeUrl(rawUrl)||rawAttachment&&!safeUrl(rawAttachment)){toast('Вкажіть дійсне посилання','err');return null}
+ return {allDay,endDate,endTime,url:safeUrl(rawUrl),attachment:safeUrl(rawAttachment),place:String(fd.get('place')||'').trim(),
+  category:String(fd.get('category')||'').trim(),color:/^#[0-9a-f]{6}$/i.test(fd.get('eventColor')||'')?fd.get('eventColor'):'',
+  remindAt:fd.get('remindAt')||'',participants:fd.getAll('participant').filter(id=>!!find(S.people,id)),
+  frequency:calendarRecurrence[fd.get('frequency')]?fd.get('frequency'):''};
+}
+function occurrenceCover(event,date){
+ if(!Daily.dateValid(event.date)||!Daily.dateValid(date)||date<event.date)return null;
+ const length=Daily.dateValid(event.endDate)?Math.max(0,diffDays(event.endDate,event.date)):0;
+ const type=event.frequency||(event.yearly?'yearly':'');
+ if(!type)return date<=addDays(event.date,length)?event.date:null;
+ let current=event.date,index=0;
+ const rule={type,anchor:+event.date.slice(-2)};
+ if(event.interval>1){rule.type=type==='yearly'?'custom':type==='monthly'?'custom':type==='weekly'?'custom':'after';rule.unit=type==='yearly'||type==='monthly'?'month':type==='weekly'?'week':'day';rule.interval=event.interval*(type==='yearly'?12:1)}
+ if(type==='daily'||type==='weekly'){
+  const gap=(type==='weekly'?7:1)*(event.interval||1);
+  index=Math.floor(diffDays(date,event.date)/gap);current=addDays(event.date,index*gap);
+ }else{
+  for(let guard=0;guard<2400;guard++){
+   const next=Daily.nextDate(current,rule);if(!next||next>date)break;
+   current=next;index++;
+  }
+ }
+ return (!event.limit||index<event.limit)&&date<=addDays(current,length)?current:null;
+}
+const calendarSources={event:'Події',task:'Справи',payment:'Платежі'};
+const calendarFilter=()=>S.prefs.dailyCalendar??={source:'',category:'',person:'',visibility:'',monday:true};
+const baseCalendar=V.calendar;
+V.calendar=()=>{
+ const filter=calendarFilter(),mode=S.prefs.cview;
+ const toolbar=`<section class="card daily-workspace">
+ <div class="daily-toolbar"><button class="btn" data-act="cview" data-v="agenda" aria-pressed="${mode==='agenda'}">Порядок денний</button><button class="btn" data-act="cview" data-v="year" aria-pressed="${mode==='year'}">Рік</button><button class="btn" data-act="calendar-import">Імпорт ICS</button></div>
+ <form data-form="calendar-filter" class="daily-controls">
+ ${filterField('Джерело','source',{'':'Усі',...calendarSources},filter.source)}
+ ${filterField('Категорія','category',Object.fromEntries([['','Усі'],...Object.entries(taskCategories(null,true)),...Object.entries(eventTypes),...S.events.filter(event=>event.category).map(event=>[event.category,event.category])]),filter.category)}
+ ${filterField('Учасник','person',Object.fromEntries([['','Усі'],...S.people.map(person=>[person.id,person.name])]),filter.person)}
+ ${filterField('Видимість','visibility',{'':'Усі',personal:'Особисті',family:'Родинні'},filter.visibility)}
+ <label class="cb"><input type="checkbox" name="monday" ${filter.monday!==false?'checked':''}>Тиждень з понеділка</label><button class="btn pri">Застосувати</button></form></section>`;
+ if(!['agenda','year'].includes(mode))return toolbar+baseCalendar();
+ const button=`<div class="daily-toolbar"><button class="btn" data-act="cview" data-v="day">День</button><button class="btn" data-act="cview" data-v="week">Тиждень</button><button class="btn" data-act="cview" data-v="month">Місяць</button><button class="btn" data-act="caltoday">Сьогодні</button><button class="btn" data-act="ics">Експорт ICS</button></div>`;
+ const date=U.calSel,year=+date.slice(0,4);
+ if(mode==='year')return pageHead('Події та справи','Календар','',button)+toolbar+`<div class="daily-toolbar"><button class="btn" data-act="calendar-year-shift" data-d="-1">Попередній</button><h2>${year}</h2><button class="btn" data-act="calendar-year-shift" data-d="1">Наступний</button></div>
+ <div class="daily-week">${MONTHS.map((label,index)=>`<button class="btn" data-act="calendar-month" data-d="${year}-${pad(index+1)}-01">${label}</button>`).join('')}</div>`;
+ const days=Array.from({length:14},(_,index)=>addDays(date,index));
+ return pageHead('Події та справи','Календар','',button)+toolbar+`<div class="daily-toolbar"><button class="btn" data-act="calendar-agenda-shift" data-d="-14">Попередні 14 днів</button><input type="date" id="calendar-agenda-date" aria-label="Початок періоду" value="${date}"><button class="btn" data-act="calendar-agenda-shift" data-d="14">Наступні 14 днів</button></div>
+ <div class="daily-rows">${days.map(day=>{
+  const rows=calItems(day).sort((a,b)=>String(a.time).localeCompare(String(b.time)));
+  return rows.length?`<section class="card"><h2>${fmtD(day,{weekday:'long',day:'numeric',month:'long'})}</h2><ul class="list">${rows.map(row=>`<li><button class="linkbtn" data-act="cedit" data-id="${esc(row.id)}">${row.time?esc(row.time)+' · ':''}${esc(row.t)}</button></li>`).join('')}</ul></section>`:'';
+ }).join('')||empty('Порядок денний порожній','Змініть фільтри або додайте запис.')}</div>`;
+};
+const calendarWeekStart=date=>calendarFilter().monday===false?addDays(date,-pd(date).getDay()):weekStart(date);
+function dateForCalendar(date){U.calSel=date;U.calM=date.slice(0,8)+'01'}
+ACT['calendar-year-shift']=button=>{dateForCalendar(Daily.monthStep(U.calSel,12*(+button.dataset.d)));render()};
+ACT['calendar-agenda-shift']=button=>{dateForCalendar(addDays(U.calSel,+button.dataset.d));render()};
+ACT['calendar-month']=button=>{dateForCalendar(button.dataset.d);S.prefs.cview='month';save();render()};
+document.addEventListener('change',event=>{if(event.target.id==='calendar-agenda-date'&&event.target.value){dateForCalendar(event.target.value);render()}});
+FORMS['calendar-filter']=fd=>{
+ S.prefs.dailyCalendar=Object.fromEntries(['source','category','person','visibility'].map(key=>[key,fd.get(key)||'']));
+ S.prefs.dailyCalendar.monday=fd.has('monday');return 1;
+};
+function calendarDuration(event){
+ if(!event.time||!event.endTime)return 60;
+ const minute=time=>Number(time.slice(0,2))*60+Number(time.slice(3,5));
+ return Math.max(15, Math.max(0,diffDays(event.endDate||event.date,event.date))*1440+minute(event.endTime)-minute(event.time));
+}
+function calendarAllowed(kind,record){
+ const filter=calendarFilter(),priv=Cloud.isPriv(kind==='event'?'events':kind==='task'?'tasks':'finPay',record);
+ return (!filter.source||filter.source===kind)&&(!filter.category||filter.category===(record.category||record.cat||record.type||record.catId))&&
+  (!filter.person||record.who===filter.person||record.participants?.includes(filter.person))&&
+  (!filter.visibility||priv===(filter.visibility==='personal'));
+}
+function calendarKey(event){return [event.title,event.date,event.time||'',event.endDate||event.date,event.endTime||''].join('\u001f')}
+ACT['calendar-import']=()=>openModal('Імпорт ICS',`<form data-form="calendar-import" class="fgrid"><label class="f f-wide"><span>Файл .ics (до 256 КіБ)</span><input name="file" type="file" accept=".ics,text/calendar" required></label>${saveBtns('Переглянути')}</form>`);
+FORMS['calendar-import']=async fd=>{
+ const file=fd.get('file'),profile=profileIdentity();
+ if(!file?.size||file.size>262144){toast('Оберіть файл до 256 КіБ','err');return}
+ let result;
+ try{result=Daily.parseIcs(await file.text())}catch(_){toast('Не вдалося прочитати файл','err');return}
+ if(profile!==profileIdentity())return;
+ const ids=new Set(S.events.map(event=>event.importId).filter(Boolean)), keys=new Set(S.events.map(calendarKey));
+ const rows=result.events.filter(row=>{
+  const key=calendarKey(row);
+  if(keys.has(key)||row.importId&&ids.has(row.importId)||row.endDate<row.date)return false;
+  keys.add(key);if(row.importId)ids.add(row.importId);return true;
+ }).slice(0,200);
+ U.calendarImport={profile,rows};
+ openModal('Перегляд імпорту',`<form data-form="calendar-import-confirm" class="fgrid"><p class="f-wide sub">Події буде додано як особисті. Повторні записи пропущено. Непідтримувані записи: ${result.rejected.length}.</p>
+ ${rows.length?rows.map((row,index)=>`<label class="cb f-wide"><input name="row" type="checkbox" checked value="${index}">${esc(row.title)} · ${esc(row.date)} ${esc(row.time)}</label>`).join('')+'<button class="btn pri f-wide">Імпортувати обрані</button>':'<p class="f-wide">Немає нових сумісних подій.</p>'}</form>`);
+};
+FORMS['calendar-import-confirm']=fd=>{
+ const draft=U.calendarImport;if(!draft||draft.profile!==profileIdentity())return;
+ const rows=[...new Set(fd.getAll('row'))].map(index=>draft.rows[Number(index)]).filter(Boolean);
+ let count=0;
+ for(const row of rows){
+  if(S.events.some(event=>row.importId&&event.importId===row.importId||calendarKey(event)===calendarKey(row)))continue;
+  S.events.push({...row,id:uid(),private:true,type:'remind',done:false,doneY:[],created:Date.now()});count++;
+ }
+ U.calendarImport=null;toast('Додано подій: '+count);return 1;
+};
 
 const searchSources = {
  tasks:[['tasks','tedit',row=>taskCategories(row,true)[row.cat]]],

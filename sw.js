@@ -1,7 +1,7 @@
 // Мій простір — офлайн-ресурси застосунку
 const SCOPE = self.registration.scope;
 const CACHE_PREFIX = 'mp-shell:' + SCOPE + ':';
-const CACHE = CACHE_PREFIX + '9-tasks';
+const CACHE = CACHE_PREFIX + '10-calendar';
 const SHELL = new Set([
   './', './index.html', './config.js', './vendor/supabase.js',
   './src/stage-one.js', './src/stage-one.css', './src/productivity.js', './src/productivity.css', './manifest.webmanifest', './icon-192.png', './icon-512.png',
