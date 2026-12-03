@@ -16,6 +16,11 @@
    if(row.type==='expense')parts=row.splits?.length?row.splits:[row];
    if(row.type==='fee'||['transfer','save','unsave'].includes(row.type)&&row.fee)
     parts=[{catId:'e-fin',amount:row.type==='fee'?row.amount:row.fee}];
+   if(row.type==='debtOut'){
+    parts=[{catId:'e-fin',amount:(row.interest||0)+(row.fee||0)}];
+    if(row.debtRole==='deposit')parts.push({catId:row.catId||'e-other',amount:row.principal});
+    parts=parts.filter(part=>part.amount);
+   }
    if(row.type==='refund'){
     source=originals.get(row.refundOf)||row;
     const sourceParts=source.splits?.length?source.splits:[source];

@@ -10,7 +10,7 @@
    if(event.date>date)continue;
    for(const leg of event.legs)add(positions,leg.id,leg.delta);
   }
-  const expenses=new Map(rows.filter(row=>row.type==='expense'&&row.accId===book.accId&&row.reserveParts?.length&&visible(row,date)&&accept(row)).map(row=>[row.id,row]));
+  const expenses=new Map(rows.filter(row=>(row.type==='expense'||row.type==='debtOut'&&row.debtRole==='repay')&&row.accId===book.accId&&row.reserveParts?.length&&visible(row,date)&&accept(row)).map(row=>[row.id,row]));
   const returned=new Map();
   for(const row of rows){
    if(row.type!=='refund'||row.accId!==book.accId||!expenses.has(row.refundOf)||!visible(row,date)||!accept(row)||!integer(row.amount))continue;

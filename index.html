@@ -1237,7 +1237,7 @@ const TGROUPS=[['over','Прострочені','#E5322D'],['today','Сього�
 function tgroup(t){const td=today();if(t.done)return'done';if(!t.due)return'nodate';if(t.due<td)return'over';if(t.due===td)return'today';return t.due<=addDays(td,7)?'soon':'later'}
 /* ========== calendar ========== */
 const H0=0,H1=24;
-function calItems(d){const ev=eventsOn(d).filter(e=>calendarAllowed('event',e)).map(e=>({id:'e:'+e.id,t:e.title,time:occurrenceCover(e,d)===d?e.time:'',duration:calendarDuration(e),color:e.color,cls:'e-'+(ECOL[e.type]?e.type:'remind'),x:evDone(e,d)}));const ts=S.tasks.filter(t=>t.due===d&&t.status!=='cancelled'&&calendarAllowed('task',t)).map(t=>({id:'t:'+t.id,t:t.title,time:t.time,duration:t.planned||60,cls:t.cat==='work'?'t-work':'t',x:t.done}));const fp=S.prefs.calFin!==false?S.finPay.filter(p=>p.status!=='cancelled'&&p.status!=='done'&&calendarAllowed('payment',p)).flatMap(p=>occurrences(p,d,d).filter(x=>payState(p,x)!=='paid').map(()=>({id:'p:'+p.id,t:(p.kind==='income'?'+ ':'')+p.title+' · '+money(p.amount,p.cur),time:'',cls:'f-pay'+(p.kind==='income'?' f-inc':''),x:false}))):[];const hb=activeHabits().filter(h=>Daily.habitPlan(h,d,today())!=='rest'&&calendarAllowed('habit',h)).map(h=>({id:'h:'+h.id,t:h.title,time:Daily.habitRule(h,d).time||'',cls:'e-holiday',color:h.color,x:Daily.habitPlan(h,d,today())==='done',fixed:true}));const goalsForDay=goals().filter(goal=>goal.status==='active'&&calendarAllowed('goal',goal)).flatMap(goal=>(goal.steps||[]).filter(step=>step.due===d).map(step=>({id:'g:'+goal.id,t:goal.title+' · '+step.title,time:'',cls:'e-meet',color:goal.color,x:step.done,fixed:true})));return[...ev,...ts,...fp,...hb,...goalsForDay]}
+function calItems(d){const ev=eventsOn(d).filter(e=>calendarAllowed('event',e)).map(e=>({id:'e:'+e.id,t:e.title,time:occurrenceCover(e,d)===d?e.time:'',duration:calendarDuration(e),color:e.color,cls:'e-'+(ECOL[e.type]?e.type:'remind'),x:evDone(e,d)}));const ts=S.tasks.filter(t=>t.due===d&&t.status!=='cancelled'&&calendarAllowed('task',t)).map(t=>({id:'t:'+t.id,t:t.title,time:t.time,duration:t.planned||60,cls:t.cat==='work'?'t-work':'t',x:t.done}));const fp=S.prefs.calFin!==false?S.finPay.filter(p=>p.status!=='cancelled'&&p.status!=='done'&&calendarAllowed('payment',p)).flatMap(p=>occurrences(p,d,d).filter(x=>payState(p,x)!=='paid').map(()=>({id:'p:'+p.id,t:(p.kind==='income'?'+ ':'')+p.title+' · '+money(p.amount,p.cur),time:'',cls:'f-pay'+(p.kind==='income'?' f-inc':''),x:false}))):[];const hb=activeHabits().filter(h=>Daily.habitPlan(h,d,today())!=='rest'&&calendarAllowed('habit',h)).map(h=>({id:'h:'+h.id,t:h.title,time:Daily.habitRule(h,d).time||'',cls:'e-holiday',color:h.color,x:Daily.habitPlan(h,d,today())==='done',fixed:true}));const goalsForDay=goals().filter(goal=>goal.status==='active'&&calendarAllowed('goal',goal)).flatMap(goal=>(goal.steps||[]).filter(step=>step.due===d).map(step=>({id:'g:'+goal.id,t:goal.title+' · '+step.title,time:'',cls:'e-meet',color:goal.color,x:step.done,fixed:true})));return[...ev,...ts,...fp,...hb,...goalsForDay,...outstandingTerms().filter(row=>row.term.date===d).map(({debt,term})=>({id:'d:'+debt.id,t:debt.title,time:'',cls:'e-remind',fixed:true,x:false}))]}
 function timeGrid(nd){const td=today(),start=nd===7?calendarWeekStart(U.calSel):U.calSel,days=[...Array(nd)].map((_,i)=>addDays(start,i)),now=new Date(),nm=now.getHours()*60+now.getMinutes();
  const col=d=>{const it=calItems(d).filter(x=>x.time).map(x=>{const[h,m]=x.time.split(':').map(Number);return{...x,s:h*60+m}}).sort((a,b)=>a.s-b.s);const lanes=[];it.forEach(x=>{let l=lanes.findIndex(e=>e<=x.s);if(l<0){l=lanes.length;lanes.push(0)}lanes[l]=x.s+(x.duration||60);x.l=l});const L=Math.max(1,lanes.length);
   return`<div class="dc${d===td?' today':''}" data-d="${d}" data-act="slot" style="height:calc(var(--hh)*${H1-H0})" aria-label="${esc(fmtD(d,{weekday:'long',day:'numeric',month:'long'}))}: натисніть, щоб додати">${it.map(x=>`<div class="ev ${x.cls}${x.x?' x':''}" data-dg="c" data-id="${esc(x.id)}" ${x.fixed?'':'draggable="true"'} data-act="cedit" role="button" tabindex="0" style="top:calc(var(--hh)*${Math.max(0,(x.s-H0*60)/60)});height:calc(var(--hh)*${Math.min(24*60-x.s,x.duration||60)/60} - 3px);${/^#[0-9a-f]{6}$/i.test(x.color||'')?'border-inline-start:4px solid '+x.color+';':''}left:calc(${x.l*100/L}% + 3px);right:auto;width:calc(${100/L}% - 6px)"><small>${esc(x.time)}</small>${esc(x.t)}</div>`).join('')}${d===td&&nm>=H0*60?`<div class="nowl" style="top:calc(var(--hh)*${(nm-H0*60)/60})"></div>`:''}</div>`};
@@ -1482,13 +1482,17 @@ function catSpend(from,to,flt=()=>true){const m={};const add=(c,v)=>{m[c]=(m[c]|
   if(t.type==='expense'){if(Array.isArray(t.splits)&&t.splits.length)t.splits.forEach(s=>add(s.catId||'e-other',txBase(t,s.amount)));else add(t.catId||'e-other',txBase(t))}
   else if(t.type==='refund')add(t.catId||'e-other',-txBase(t));
   else if(t.type==='fee')add('e-fin',txBase(t));
+  else if(t.type==='debtOut'){
+   if(t.debtRole==='deposit')add(t.catId||'e-other',txBase(t,t.principal));
+   if((t.interest||0)+(t.fee||0))add('e-fin',txBase(t,(t.interest||0)+(t.fee||0)));
+  }
   else if(t.type==='transfer'&&t.fee)add('e-fin',txBase(t,t.fee))}
  return m}
-function totals(from,to,flt=()=>true){let inc=0,exp=0;for(const t of S.finTx){if(!financeLedger.posted(t)||t.date<from||t.date>to||!flt(t))continue;if(t.type==='income')inc+=txBase(t)}const cs=catSpend(from,to,flt);for(const k in cs)exp+=cs[k];return{inc,exp,flow:inc-exp}}
+function totals(from,to,flt=()=>true){let inc=0,exp=0;for(const t of S.finTx){if(!financeLedger.posted(t)||t.date<from||t.date>to||!flt(t))continue;if(t.type==='income')inc+=txBase(t);else if(t.type==='debtIn'&&t.interest)inc+=txBase(t,t.interest)}const cs=catSpend(from,to,flt);for(const k in cs)exp+=cs[k];return{inc,exp,flow:inc-exp}}
 function goalSaved(g){let s=0;for(const t of S.finTx){if(!financeLedger.posted(t)||t.goalId!==g.id)continue;if(t.type==='save')s+=txBase(t);else if(t.type==='unsave')s-=txBase(t)}return s}
 function virtualReserve(){let r=0;for(const t of S.finTx){if(!financeLedger.posted(t))continue;if(t.type==='save'&&!t.accTo)r+=txBase(t);else if(t.type==='unsave'&&!t.accId)r-=txBase(t)}return Math.max(0,r)}
 function available(){return accountValue(visAccs().filter(a=>a.inAvail!==false&&a.type!=='credit'),today())??NaN}
-function netWorth(){return accountValue(S.finAccounts.filter(a=>a.inNet!==false),today())??NaN}
+function netWorth(){return debtFinancialTotals(base()).net??NaN}
 function period(ref){
  const anchor=Math.min(31,Math.max(1,+fs().monthStart||1));
  ref=ref||today();
@@ -1741,7 +1745,7 @@ function lineChart(series){if(!series.length)return'';
  if(series.some(([,amount])=>!Number.isFinite(amount)))return '<p class="sub">Графік недоступний, перевірте суми та курси.</p>';const vals=series.map(s=>s[1]),mn=Math.min(0,...vals),mx=Math.max(1,...vals),W=600,H=150,x=i=>i/(Math.max(1,series.length-1))*W,y=v=>H-(v-mn)/(mx-mn||1)*H;
  const pts=series.map((s,i)=>`${x(i).toFixed(1)},${y(s[1]).toFixed(1)}`).join(' ');const neg=vals.some(v=>v<0);
  return`<div class="lc"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Прогноз балансу"><line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="var(--bd)" stroke-width="2" vector-effect="non-scaling-stroke"/><polyline points="${pts}" fill="none" stroke="${neg?'#FF657D':'var(--ink)'}" stroke-width="3" vector-effect="non-scaling-stroke"/></svg><div class="lcx"><span>${esc(fmtD(series[0][0]))}</span><span>${esc(money(mx))} макс.</span><span>${esc(fmtD(series[series.length-1][0]))}</span></div></div>`}
-function txRow(t){const c=catOf2(t.catId),a=accOf(t.accId),a2=accOf(t.accTo),tr=['transfer','save','unsave','adjust'].includes(t.type),sign=t.type==='income'||t.type==='refund'?1:['expense','fee'].includes(t.type)?-1:t.type==='adjust'?1:0;
+function txRow(t){const c=catOf2(t.catId),a=accOf(t.accId),a2=accOf(t.accTo),tr=['transfer','save','unsave','adjust'].includes(t.type),sign=['income','refund','debtIn','settlementIn'].includes(t.type)?1:['expense','fee','debtOut','settlementOut'].includes(t.type)?-1:t.type==='adjust'?1:0;
  const equivalent=txBase(t);
  const title=t.payee||(t.type==='transfer'?'Переказ':t.type==='save'?'Відкладено: '+(find(S.finGoals,t.goalId)?.title||'ціль'):t.type==='unsave'?'З цілі: '+(find(S.finGoals,t.goalId)?.title||''):t.type==='adjust'?'Коригування балансу':c?.name||TXT[t.type]);
  const ic=tr?`<span class="cic" style="--c:#EAEAE5;width:40px;height:40px">${I[t.type==='transfer'?'swap':t.type==='adjust'?'sliders':'piggy']}</span>`:catIc(t.splits&&t.splits.length?{color:'#DED0FC',icon:'receipt'}:c);
@@ -1937,8 +1941,8 @@ Object.assign(ACT,{
   const pre={...U.txPre,...Object.fromEntries(fd),type:v};pre.amount=financeLedger.parse(pre.amount,accOf(pre.accId)?.cur||base())||0;f.innerHTML=txFields(pre)+(pre.id?'':saveBtns('Записати'));U.txPre=pre},
  txtype2:b=>{const k=U.txKeep||{};const pre={...U.txPre,...k,type:b.dataset.v};pre.amount=financeLedger.parse(pre.amount,accOf(pre.accId)?.cur||base())||0;openTx(pre)},
  txedit:(b,id)=>{const linked=find(S.finTx,id);if(linked?.debtId){const d=find(S.finDebts,linked.debtId);if(d)debtPaymentModal(d,linked.debtRole,linked);return}if(linked?.sharedId){ACT['shared-open'](b,linked.sharedId);return}const t=find(S.finTx,id);t&&openTx({...t})},
- txdup:(b,id)=>{const t=find(S.finTx,id);if(!t)return;const{id:_,payId,payDate,importKey,shopIds,wishId,draftId,reserveParts,...rest}=t;openTx({...rest,date:today()},'Копія для перевірки')},
- txdel:(b,id)=>{const t=find(S.finTx,id);if(!t)return;if(postedRefunds(id).length){toast('Спочатку перегляньте пов’язані повернення','err');return}closeModal();removeUndo('finTx',t,'Операцію видалено')},
+ txdup:(b,id)=>{const t=find(S.finTx,id);if(!t||t.debtId||t.sharedId)return;const{id:_,payId,payDate,importKey,shopIds,wishId,draftId,reserveParts,...rest}=t;openTx({...rest,date:today()},'Копія для перевірки')},
+ txdel:(b,id)=>{const t=find(S.finTx,id);if(!t||t.debtId||t.sharedId)return;if(postedRefunds(id).length){toast('Спочатку перегляньте пов’язані повернення','err');return}closeModal();removeUndo('finTx',t,'Операцію видалено')},
  fcat:b=>{U.fops={per:'all',cat:b.dataset.v};U.ft='ops';if(U.view!=='fin')go('fin');else render()},
  fmonth:b=>{const[f,t]=b.dataset.v.split('|');U.fops={per:'custom',from:f,to:t};U.ft='ops';render()},
  foreset:()=>{U.fops={};render()},
@@ -2042,7 +2046,7 @@ Object.assign(ACT,{
  caltoday:()=>{U.calSel=today();U.calM=U.calSel.slice(0,8)+'01';render()},
  calday:b=>{U.calSel=b.dataset.d;U.calM=U.calSel.slice(0,8)+'01';S.prefs.cview='day';save();render()},
  slot:(b,id,e)=>{if(e.target!==b)return;const r=b.getBoundingClientRect(),hh=r.height/(H1-H0),m=H0*60+Math.floor((e.clientY-r.top)/hh*2)*30;ACT.qa({dataset:{v:'event',d:b.dataset.d,t:pad(Math.min(23,Math.floor(m/60)))+':'+pad(m%60)}})},
- cedit:b=>{const[k,...r]=b.dataset.id.split(':'),id=r.join(':');k==='e'?ACT.eedit(null,id):k==='p'?ACT.payedit(null,id):k==='h'?ACT['habit-edit'](null,id):k==='g'?ACT['goal-daily-edit'](null,id):ACT.tedit(null,id)},
+ cedit:b=>{const[k,...r]=b.dataset.id.split(':'),id=r.join(':');k==='e'?ACT.eedit(null,id):k==='p'?ACT.payedit(null,id):k==='d'?ACT['debt-open'](null,id):k==='h'?ACT['habit-edit'](null,id):k==='g'?ACT['goal-daily-edit'](null,id):ACT.tedit(null,id)},
  wedit:()=>{U.edit=!U.edit;U.swOpen='';render()},
  wmove:(b,id)=>{moveW(id,+b.dataset.d);save();render();const nb=document.querySelector(`[data-act=wmove][data-id="${id}"][data-d="${b.dataset.d}"]`);nb&&nb.focus()},
  wsize:(b,id)=>{const w=S.prefs.dash.find(x=>x.id===id);if(!w)return;w.size=SIZES[(SIZES.indexOf(w.size)+1)%SIZES.length];save();render();toast('Розмір: '+SZN[w.size])},
@@ -3860,7 +3864,7 @@ WR.goalprogress=()=>{
  <p class="sub">${progress.percent===null?'Немає цільового показника':progress.percent+'%'}</p>`;
 };
 document.addEventListener('change',event=>{if(event.target.id==='goal-widget-select'){S.prefs.dailyGoalWidget=event.target.value;save();render()}});
-const reminderGroups={task:'Справи',event:'Події',habit:'Звички',goal:'Цілі',planning:'Планування',other:'Інше'};
+const reminderGroups={debt:'Зобов’язання',task:'Справи',event:'Події',habit:'Звички',goal:'Цілі',planning:'Планування',other:'Інше'};
 function reminderPrefs(){
  const work=workPrefs();
  return work.reminders??={disabled:[],marks:{},review:'20:00',week:'18:00'};
@@ -3892,6 +3896,9 @@ function dailyReminders(){
  for(const goal of goals().filter(row=>row.status==='active')){
   for(const step of goal.steps.filter(row=>!row.done&&row.due&&row.due<=addDays(date,1)))
    push('goal',goal.id+':'+step.id,goal.title,step.title+' · '+fmtD(step.due),'goal-daily-edit',goal.id);
+ }
+ for(const {debt,term,status} of outstandingTerms()){
+  if(term.date<=addDays(date,debt.remind??3))push('debt',debt.id+':'+term.id,debt.title,termStatuses[status]+' · '+term.date,'debt-open',debt.id);
  }
  if(prefs.review&&new Date(date+'T'+prefs.review).getTime()<=now)push('planning','review:'+date,'Вечірній огляд','Підсумки поточного дня','reminder-workspace','review');
  if(prefs.week&&pd(date).getDay()===0&&new Date(date+'T'+prefs.week).getTime()<=now)push('planning','week:'+date,'Планування тижня','Розкладіть справи за днями','reminder-workspace','week');
@@ -4089,7 +4096,7 @@ const searchSources = {
  recipes:[['recipes','redit'],['menu',null,row=>MEAL[row.meal]]],
  wish:[['wish','gedit'],['wishLists','wledit']],
  notes:[['notes','nopen']],
- fin:[['reserveSearch','reserve-search'],['budgetSearch','plan-edit'],['finTx','txedit',row=>catOf2(row.catId)?.name],['finAccounts','accedit'],['finGoals','goaledit'],['finPay','payedit'],['finCats','catedit']],
+ fin:[['finDebts','debt-open'],['finShared','shared-open'],['reserveSearch','reserve-search'],['budgetSearch','plan-edit'],['finTx','txedit',row=>catOf2(row.catId)?.name],['finAccounts','accedit'],['finGoals','goaledit'],['finPay','payedit'],['finCats','catedit']],
  home:[['homeItems','homeedit']],
  storage:[['archiveItems',null],['trashItems',null]],
  family:[['people',null]],
@@ -4108,7 +4115,7 @@ function recordsFor(module) {
   return rows.filter(row=>searchable(kind,row)).map(row=>{
    const embedded=row.item||row;
    const title=embedded.title||embedded.name||embedded.payee||(kind==='menu'?find(S.recipes,row.recipeId)?.title:'')||row.text||row.note||row.url||TXT[row.type]||'Запис';
-   const description=[embedded.note,embedded.text,embedded.description,embedded.sub,kind==='recipes'?[...(embedded.ingredients||[]).map(i=>i.name),...(embedded.steps||[])].join(' '):''].filter(Boolean).join(' · ');
+   const description=(kind==='finDebts'||kind==='finShared')?'':[embedded.note,embedded.text,embedded.description,embedded.sub,kind==='recipes'?[...(embedded.ingredients||[]).map(i=>i.name),...(embedded.steps||[])].join(' '):''].filter(Boolean).join(' · ');
    const label=category?.(row)||embedded.cat||'';
    const tags=Array.isArray(row.tags)?row.tags.join(' '):'';
    return {kind,id:row.id,title,description,label,tags,action,row};
@@ -4123,9 +4130,9 @@ function financeReport(rows,currency){
  }
  for(const tx of rows){
   if(!financeLedger.posted(tx))continue;
-  const income=tx.type==='income'?tx.amount:0;
+  const income=tx.type==='income'?tx.amount:tx.type==='debtIn'?tx.interest||0:0;
   if(!Number.isSafeInteger(tx.amount)){missing++;continue}
-  const expense=tx.type==='expense'||tx.type==='fee'?tx.amount:tx.type==='refund'?-tx.amount:tx.type==='transfer'?tx.fee||0:0;
+  const expense=tx.type==='expense'||tx.type==='fee'?tx.amount:tx.type==='refund'?-tx.amount:tx.type==='transfer'?tx.fee||0:tx.type==='debtOut'?(tx.interest||0)+(tx.fee||0)+(tx.debtRole==='deposit'?tx.principal||0:0):0;
   if(!income&&!expense)continue;
   if(!Number.isSafeInteger(income)||!Number.isSafeInteger(expense)){missing++;continue}
   if(!add(null,tx,income||expense)||
@@ -4133,7 +4140,7 @@ function financeReport(rows,currency){
   if(income)pool.income=add(pool.income,tx,income);
   if(expense){
    pool.expense=add(pool.expense,tx,expense);
-   const parts=tx.type==='expense'&&tx.splits?.length?tx.splits:[{catId:tx.type==='fee'||tx.type==='transfer'?'e-fin':tx.catId||'e-other',amount:expense}];
+   const parts=tx.type==='expense'&&tx.splits?.length?tx.splits:[{catId:['fee','transfer','debtOut'].includes(tx.type)&&tx.debtRole!=='deposit'?'e-fin':tx.catId||'e-other',amount:expense}];
    for(const part of parts)groups.set(part.catId,add(groups.get(part.catId),tx,part.amount));
   }
   pool.result=add(pool.result,tx,income-expense);
@@ -4174,7 +4181,7 @@ function financeOverview32(){
  </section><div class="sstats">${tile('Залишок рахунків',balance)}${tile('Доходи за період',report.missing?null:report.income)}${tile('Витрати за період',report.missing?null:report.expense)}${tile('Результат за період',report.missing?null:report.result)}${tile('Зміна залишку',change)}</div>
  <div class="g2"><section class="card stage-record"><h2>Рахунки</h2><ul class="list">${all.map(account=>`<li class="row"><button class="linkbtn" data-act="accopen" data-id="${esc(account.id)}">${esc(account.name)}${account.archived?' · архів':''}</button><b>${esc(money(accBal(account),account.cur))}</b></li>`).join('')||'<li>У цьому просторі немає рахунків</li>'}</ul></section>
  <section class="card stage-record"><h2>Категорії витрат</h2>${report.missing?'<p>Зведення недоступне без історичних курсів.</p>':`<ul class="list">${report.groups.map(([id,total])=>`<li class="row"><button class="linkbtn" data-act="fcat" data-v="${esc(id)}">${esc(catOf2(id)?.name||'Інше')}</button><b>${esc(money(total,currency))}</b></li>`).join('')||'<li>За цей період немає витрат</li>'}</ul>`}</section></div>
- ${financePlanningPanel(currency)}
+ ${financePlanningPanel(currency)}${obligationDashboard(currency)}
  <section class="card stage-record"><h2>Останні операції за період</h2><ul class="list">${rows.slice().sort((a,b)=>(b.date+(b.time||'')).localeCompare(a.date+(a.time||''))).slice(0,6).map(txRow).join('')||'<li>За цей період немає операцій</li>'}</ul></section>`;
 }
 FORMS['finance32-view']=fd=>{
@@ -4635,7 +4642,7 @@ WR.fin=()=>{
  <li><span>Резерви</span><b>${counts.incomplete||counts.reserved===null?'—':esc(money(counts.reserved))}</b></li>
  <li><span>Вільні кошти</span><b>${counts.incomplete||counts.free===null?'—':esc(money(counts.free))}</b></li>
  <li><span>Платежі до кінця періоду</span><b>${esc(money(obligations))}</b></li>
- <li><span>Орієнтир витрат на день</span><b>${daily===null?'—':esc(money(daily))}</b></li></ul><a class="btn sm" href="#fin">Відкрити фінанси</a>`;
+ <li><span>Орієнтир витрат на день</span><b>${daily===null?'—':esc(money(daily))}</b></li></ul><a class="btn sm" href="#fin">Відкрити фінанси</a>${obligationDashboard(base(),true)}`;
 };
 
 const obligations=window.MPObligations;
@@ -4789,7 +4796,7 @@ function debtPaymentModal(d,role,prior){
  const term=nextDebtTerm(d);
  const existing=S.finTx.filter(row=>!row.debtId&&!row.sharedId&&row.cur===d.cur&&
   ['income','expense','adjust'].includes(row.type)&&financeLedger.posted(row)&&!row.payId&&!row.reserveParts?.length);
- const choices=debtAccounts(d);
+ const choices=debtAccounts(d).filter(account=>account.type!=='credit');
  openModal(prior?'Підтверджена операція':'Підтвердити операцію',`<form class="fgrid" data-form="debt-payment">
  <input type="hidden" name="id" value="${esc(d.id)}"><input type="hidden" name="role" value="${esc(role)}">
  <input type="hidden" name="tx" value="${esc(prior?.id||uid())}"><input type="hidden" name="editing" value="${prior?'1':''}">
@@ -4811,7 +4818,7 @@ FORMS['debt-payment']=async fd=>{
  if(!d||d.status==='archive'||same&&!editing||editing&&same?.debtId!==d.id||!['originate','repay','deposit'].includes(role))return;
  const source=find(S.finTx,fd.get('existing')),account=accOf(source?.accId||fd.get('accId')),date=source?.date||fd.get('date');
  const principal=debtAmount(fd.get('principal'),d.cur),interest=debtAmount(fd.get('interest'),d.cur),fee=debtAmount(fd.get('fee'),d.cur);
- if(![principal,interest,fee].every(x=>Number.isSafeInteger(x)&&x>=0)||!account||account.cur!==d.cur||
+ if(![principal,interest,fee].every(x=>Number.isSafeInteger(x)&&x>=0)||!account||account.type==='credit'||account.cur!==d.cur||
   account.openedOn&&date<account.openedOn||date<d.start||date>today()||d.scope==='family'&&!account.shared||
   role==='originate'&&(d.opening||interest||fee||!principal||debtRows(d.id).some(row=>row.id!==id&&row.debtRole==='originate'&&financeLedger.posted(row)))||
   role==='deposit'&&(d.kind!=='installment'||principal!==d.deposit||interest||fee||debtRows(d.id).some(row=>row.id!==id&&row.debtRole==='deposit'&&financeLedger.posted(row)))){
@@ -4826,7 +4833,9 @@ FORMS['debt-payment']=async fd=>{
    source.payId||source.wishId||source.shopIds?.length||postedRefunds(source.id).length||source.type!==(inbound?'income':'expense'))){
   toast('Оберіть відповідну проведену операцію без інших зв’язків','err');return;
  }
- const record={...source,...same,id:txId,type:inbound?'debtIn':'debtOut',debtId:d.id,debtRole:role,termId:fd.get('termId')||'',
+ const creditAccount=accOf(d.accId);
+ const accTo=creditAccount?.type==='credit'&&d.direction==='owed'&&role!=='deposit'?creditAccount.id:'';
+ const record={...source,...same,id:txId,accTo,toCur:accTo?d.cur:'',type:inbound?'debtIn':'debtOut',debtId:d.id,debtRole:role,termId:fd.get('termId')||'',
   principal,interest,fee,amount,accId:account.id,cur:d.cur,rate:source?.rate??same?.rate??(date===today()?rateOf(d.cur):null),rateBase:source?.rateBase||same?.rateBase||base(),
   date,status:'posted',scope:d.scope,payee:d.title,tags:[],splits:[],shopIds:[],created:same?.created||source?.created||Date.now()};
  const allocation=readDebtReserve(fd,record,d);if(!allocation)return;
@@ -5098,6 +5107,76 @@ ACT['shared-cancel']=async(button,id)=>{
  if(!await ask('Скасувати компенсацію й відновити залишок?','Скасувати'))return;
  saveDebtChange(()=>{payment.cancelled=true;tx.status='cancelled'});
 };
+
+function debtReserveFields(debt,prior){
+ if(debt.direction!=='owed')return '';
+ const choices=allBuckets().filter(({book,bucket})=>book.cur===debt.cur&&bucket.kind==='envelope'&&
+  bucket.status==='active'&&(debt.scope!=='family'||book.scope==='family'));
+ const selection=prior?.reserveParts?.[0];
+ return `<label class="f"><span>Використати резерв для платежу</span><select name="reserve" aria-label="Використати резерв">
+  <option value="">Без резерву</option>${choices.map(({book,bucket})=>`<option value="${esc(bucket.id)}" ${selection?.id===bucket.id?'selected':''}>${esc(bucket.title+' · '+accOf(book.id)?.name+' · '+reserveMoney(reservePosition(book,bucket),book.cur))}</option>`).join('')}</select></label>
+  <label class="f"><span>Сума з резерву (порожньо — до суми платежу)</span><input inputmode="decimal" name="reserveAmount" value="${esc(debtValue(selection?.amount,debt.cur))}"></label>
+  <p class="sub f-wide">Скасування фактичного платежу відновлює використаний резерв.</p>`;
+}
+function readDebtReserve(fd,record,debt){
+ const id=fd.get('reserve');if(!id)return [];
+ const book=reserveBook(record.accId),bucket=book?.buckets[id];
+ if(!reserveAvailable()||!bucket||bucket.status!=='active'||bucket.kind!=='envelope'||debt.direction!=='owed'){
+  toast('Оберіть активний резерв рахунку платежу','err');return null;
+ }
+ const available=reserves.usage(book,reserveRows(book).filter(row=>row.id!==record.id),today()).positions.get(id)||0n;
+ const maximum=Math.min(record.amount,Number(available));
+ const amount=fd.get('reserveAmount')?debtAmount(fd.get('reserveAmount'),debt.cur):maximum;
+ if(!Number.isSafeInteger(amount)||amount<=0||amount>maximum){
+  toast('Не вистачає '+money(Math.max(0,(Number.isSafeInteger(amount)?amount:record.amount)-Math.max(0,maximum)),debt.cur),'err');return null;
+ }
+ return [{id,amount}];
+}
+function debtFinancialTotals(currency,publicOnly=false){
+ const match=publicOnly?account=>account.shared===true:accountScope;
+ const accounts=S.finAccounts.filter(account=>match(account)&&account.inNet!==false);
+ const debts=S.finDebts.filter(d=>d.status!=='archive'&&(publicOnly?!Cloud.isPriv('finDebts',d)&&!Cloud.snap['finDebts:'+d.id]?.private:debtScope(d)));
+ const valuation=new Map();
+ const rates=Object.fromEntries(Object.keys(CURS).map(cur=>[cur,rateOf(cur)]));
+ const add=(key,amount,cur)=>{
+  if(valuation.has(key)&&valuation.get(key)===null||!Number.isSafeInteger(amount)){valuation.set(key,null);return}
+  if(!amount)return;
+  valuation.set(key,financeLedger.sumConversion(valuation.get(key),amount,cur,currency,financeLedger.crossRate(cur,currency,base(),rates)));
+ };
+ const covered=new Map();
+ for(const account of accounts){
+  const balance=accBal(account);
+  add('net',account.type==='credit'&&balance>0?0:balance,account.cur);
+  if(account.type==='credit'&&balance<0){covered.set(account.id,-balance);add('owed',-balance,account.cur)}
+ }
+ for(const debt of debts){
+  const m=debtState(debt),direction=debt.direction;
+  const total=m.remaining+m.unpaidInterest+m.unpaidFees;
+  const overlap=direction==='owed'?Math.min(m.remaining,covered.get(debt.accId)||0):0;
+  if(overlap)covered.set(debt.accId,covered.get(debt.accId)-overlap);
+  add(direction,total-overlap,debt.cur);
+  add('net',(direction==='owed'?-1:1)*(total-overlap),debt.cur);
+  const p=period(today());
+  add('paid',debtRows(debt.id).filter(row=>row.debtRole==='repay'&&obligations.posted(row,today())&&row.date>=p.from).reduce((sum,row)=>sum+row.principal,0),debt.cur);
+ }
+ const value=key=>valuation.has(key)?financeLedger.round(valuation.get(key)):0;
+ return {owed:value('owed'),receivable:value('receivable'),net:value('net'),paid:value('paid'),debts};
+}
+function outstandingTerms(debts=S.finDebts){
+ return debts.filter(d=>d.status!=='archive').flatMap(debt=>debtTerms(debt).map(term=>({debt,term,status:obligations.status(term,debtRows(debt.id),today())})))
+  .filter(row=>!['paid','cancelled'].includes(row.status)).sort((a,b)=>a.term.date.localeCompare(b.term.date));
+}
+function obligationDashboard(currency,publicOnly=false){
+ const overview=debtFinancialTotals(currency,publicOnly),pending=outstandingTerms(overview.debts),date=today();
+ const overdue=pending.filter(row=>row.term.date<date),month=pending.filter(row=>row.term.date>=period(date).from&&row.term.date<=period(date).to);
+ if(publicOnly&&!overview.debts.length)return '';
+ const stack=publicOnly?[]:[['Загальна заборгованість',overview.owed],['Мені винні',overview.receivable],['Погашено за фінансовий місяць',overview.paid],['Чистий капітал',overview.net]];
+ return `<section class="stage-record ${publicOnly?'':'card'}"><h2>Зобов’язання</h2>
+ ${stack.length?`<div class="sstats">${stack.map(([label,value])=>`<div class="sstat"><b>${esc(money(value,currency))}</b><span>${label}</span></div>`).join('')}</div>`:''}
+ <p>Платежі цього місяця: ${month.length} · Прострочено: ${overdue.length}${publicOnly?'':' · Кредити: '+overview.debts.filter(d=>['loan','card'].includes(d.kind)).length+' · Розстрочки: '+overview.debts.filter(d=>d.kind==='installment').length}</p>
+ <h3>Найближчі платежі</h3><ul class="list">${pending.slice(0,4).map(({debt,term,status})=>`<li class="row"><button class="linkbtn" data-act="debt-open" data-id="${esc(debt.id)}">${esc(debt.title)}</button>
+ <span>${esc(term.date+' · '+termStatuses[status])}</span></li>`).join('')||'<li>Немає відкритих платежів</li>'}</ul></section>`;
+}
 
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
