@@ -51,3 +51,6 @@
 .fund-cover[data-cover="sea"] {background:linear-gradient(125deg,#7DD6F5,#70D4AB)}
 .reserve-card h2 {display:flex;align-items:center;gap:.55rem}
 .reserve-icon {width:2.4rem;height:2.4rem;flex:none}
+
+.recurring-dashboard .sstats {grid-template-columns:repeat(auto-fit,minmax(min(11rem,100%),1fr))}
+.recurring-dashboard .sstat {min-width:0}

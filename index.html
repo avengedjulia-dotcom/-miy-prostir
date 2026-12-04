@@ -3254,7 +3254,7 @@ const baseCalendar=V.calendar;
 V.calendar=()=>{
  const filter=calendarFilter(),mode=S.prefs.cview;
  const toolbar=`<section class="card daily-workspace">
- <div class="daily-toolbar"><button class="btn" data-act="cview" data-v="agenda" aria-pressed="${mode==='agenda'}">Порядок денний</button><button class="btn" data-act="cview" data-v="year" aria-pressed="${mode==='year'}">Рік</button><button class="btn" data-act="calendar-import">Імпорт ICS</button></div>
+ <div class="daily-toolbar"><button class="btn" data-act="cview" data-v="agenda" aria-pressed="${mode==='agenda'}">Порядок денний</button><button class="btn" data-act="cview" data-v="year" aria-pressed="${mode==='year'}">Рік</button><button class="btn" data-act="calendar-import">Імпорт ICS</button><button class="btn" data-act="rec-go-agenda">Фінансовий календар</button></div>
  <form data-form="calendar-filter" class="daily-controls">
  ${filterField('Джерело','source',{'':'Усі',...calendarSources},filter.source)}
  ${filterField('Категорія','category',Object.fromEntries([['','Усі'],...Object.entries(taskCategories(null,true)),...Object.entries(eventTypes),...S.events.filter(event=>event.category).map(event=>[event.category,event.category])]),filter.category)}
@@ -4198,7 +4198,7 @@ function financeOverview32(){
  </section><div class="sstats">${tile('Залишок рахунків',balance)}${tile('Доходи за період',report.missing?null:report.income)}${tile('Витрати за період',report.missing?null:report.expense)}${tile('Результат за період',report.missing?null:report.result)}${tile('Зміна залишку',change)}</div>
  <div class="g2"><section class="card stage-record"><h2>Рахунки</h2><ul class="list">${all.map(account=>`<li class="row"><button class="linkbtn" data-act="accopen" data-id="${esc(account.id)}">${esc(account.name)}${account.archived?' · архів':''}</button><b>${esc(money(accBal(account),account.cur))}</b></li>`).join('')||'<li>У цьому просторі немає рахунків</li>'}</ul></section>
  <section class="card stage-record"><h2>Категорії витрат</h2>${report.missing?'<p>Зведення недоступне без історичних курсів.</p>':`<ul class="list">${report.groups.map(([id,total])=>`<li class="row"><button class="linkbtn" data-act="fcat" data-v="${esc(id)}">${esc(catOf2(id)?.name||'Інше')}</button><b>${esc(money(total,currency))}</b></li>`).join('')||'<li>За цей період немає витрат</li>'}</ul>`}</section></div>
- ${financePlanningPanel(currency)}${obligationDashboard(currency)}
+ ${financePlanningPanel(currency)}${obligationDashboard(currency)}${recurringDashboard(currency)}
  <section class="card stage-record"><h2>Останні операції за період</h2><ul class="list">${rows.slice().sort((a,b)=>(b.date+(b.time||'')).localeCompare(a.date+(a.time||''))).slice(0,6).map(txRow).join('')||'<li>За цей період немає операцій</li>'}</ul></section>`;
 }
 FORMS['finance32-view']=fd=>{
@@ -4221,7 +4221,8 @@ function budgetWindow(kind,ref){
  return period(ref);
 }
 function budgetStats(b){
- const usage=planning.budgetUsage(b,S.finTx,historicalRate,row=>{
+ const usage=planning.budgetUsage(b,[...S.finTx,...budgetRecurringRows(b)],
+  (row,cur)=>row.seriesProjection?currentRecurringRate(row,cur):historicalRate(row,cur),row=>{
   const personal=Cloud.isPriv('finTx',row)||Cloud.snap['finTx:'+row.id]?.private;
   return b.scope==='all'||(b.scope==='personal'?personal:!personal);
  },today());
@@ -4659,7 +4660,7 @@ WR.fin=()=>{
  <li><span>Резерви</span><b>${counts.incomplete||counts.reserved===null?'—':esc(money(counts.reserved))}</b></li>
  <li><span>Вільні кошти</span><b>${counts.incomplete||counts.free===null?'—':esc(money(counts.free))}</b></li>
  <li><span>Платежі до кінця періоду</span><b>${esc(money(obligations))}</b></li>
- <li><span>Орієнтир витрат на день</span><b>${daily===null?'—':esc(money(daily))}</b></li></ul><a class="btn sm" href="#fin">Відкрити фінанси</a>${obligationDashboard(base(),true)}`;
+ <li><span>Орієнтир витрат на день</span><b>${daily===null?'—':esc(money(daily))}</b></li></ul><a class="btn sm" href="#fin">Відкрити фінанси</a>${recurringDashboard(base(),true)}`;
 };
 
 const obligations=window.MPObligations;
@@ -5306,9 +5307,9 @@ function recurringItem(row,key){
 function nextRecurring(row){
  if(!activeRecurring(row))return null;
  const from=row.start>today()?row.start:today();
- const to=recurring.plus(from,3700);
+ const to=row.end&&row.end<recurring.plus(from,3700)?row.end:recurring.plus(from,3700);
  return recurring.occurrences(row,from,to).map(occ=>recurring.payment(occ,recurringReceipts(row,occ.key),today()))
-  .find(occ=>['planned','waiting','part'].includes(occ.status));
+  .find(occ=>['planned','waiting','part'].includes(occ.status)&&(!row.trialEnd||occ.date>=row.trialEnd));
 }
 function regularScreen(){
  const rows=seriesRows().filter(row=>row.kind!=='sub'&&recurringScope(row)&&(U.recurringArchive||row.status!=='archive'));
@@ -5729,6 +5730,52 @@ FORMS['rec-agenda']=fd=>{
  if(!validDebtDate(from)||!validDebtDate(to)||from>to||recurring.span(from,to)>370){toast('Оберіть період до 370 днів','err');return}
  U.financeAgenda={from,to,kind:fd.get('kind'),status:fd.get('status'),visibility:fd.get('visibility')};return 1;
 };
+
+function currentRecurringRate(row,target){
+ const rates=Object.fromEntries(Object.keys(CURS).map(code=>[code,rateOf(code)]));
+ return financeLedger.crossRate(row.cur||base(),target,base(),rates);
+}
+function budgetRecurringRows(budget){
+ return financeEvents(budget.from,budget.to).filter(item=>agendaOpen.has(item.status)&&item.remaining&&
+  (item.kind==='expense'||item.kind==='sub'||item.origin==='debt'&&item.debt.direction==='owed')).map(item=>{
+  let amount=item.remaining,catId=item.category||'e-other';
+  if(item.origin==='debt'){
+   const posted=debtRows(item.debt.id).filter(row=>row.termId===item.term.id&&row.debtRole==='repay'&&obligations.posted(row,today()));
+   amount=Math.max(0,(item.term.interest||0)+(item.term.fee||0)-posted.reduce((sum,row)=>sum+row.interest+row.fee,0));
+   catId='e-fin';
+  }
+  return {id:'projection:'+item.id,date:item.date,cur:item.cur,amount,type:'expense',status:'planned',scope:item.personal?'personal':'family',
+   catId,accId:item.account,who:item.people[0],seriesProjection:true};
+ }).filter(row=>row.amount>0);
+}
+function projectionTotal(items,currency){
+ let sum;
+ for(const item of items)sum=recurringValue(sum,item.remaining,item.cur,currency);
+ return sum===null?null:financeLedger.round(sum)??0;
+}
+function recurringDashboard(currency,publicOnly=false){
+ const periodNow=period(today()),near=recurring.plus(today(),7);
+ const matched=item=>publicOnly?!item.personal:U.fscope==='family'?!item.personal:U.fscope==='personal'?item.personal:true;
+ const items=financeEvents(recurring.plus(today(),-90),near>periodNow.to?near:periodNow.to).filter(matched).filter(item=>agendaOpen.has(item.status));
+ const outflow=item=>['expense','sub','loan','installment','debt'].includes(item.kind)&&
+  (item.origin!=='debt'||item.debt.direction==='owed');
+ const month=items.filter(item=>item.date>=periodNow.from&&item.date<=periodNow.to);
+ const relevantSeries=seriesRows().filter(row=>row.kind==='sub'&&activeRecurring(row)&&(publicOnly?!recurringPrivate(row):recurringScope(row)));
+ const due=items.filter(item=>item.date>=today()&&item.date<=near&&outflow(item));
+ const stats=[['Платежі цього місяця',money(projectionTotal(month.filter(outflow),currency),currency)],
+  ['Платежі за 7 днів',money(projectionTotal(due,currency),currency)],
+  ['Очікувані доходи',money(projectionTotal(month.filter(item=>item.kind==='income'),currency),currency)],
+  ['Прострочені платежі',items.filter(item=>item.date<today()&&outflow(item)).length],
+  ['Активні підписки',relevantSeries.length],['Підписки за рік',money(monthlySubscriptions(relevantSeries,currency,12),currency)],
+  ['Регулярні накопичення',money(projectionTotal(month.filter(item=>item.kind==='saving'),currency),currency)]];
+ if(publicOnly&&!items.length&&!relevantSeries.length)return '';
+ return `<section class="${publicOnly?'':'card '}stage-record recurring-dashboard"><div class="ch"><h2>Платежі та підписки</h2>
+ <button class="btn sm" data-act="rec-go-agenda">Календар</button></div>
+ <div class="sstats">${stats.map(([label,value])=>`<div class="sstat"><b>${esc(value)}</b><span>${label}</span></div>`).join('')}</div>
+ <h3>Найближчі платежі</h3><ul class="list">${items.filter(item=>item.date>=today()&&outflow(item)).slice(0,4).map(item=>`<li class="row">
+ <button class="linkbtn" data-act="rec-occ" data-id="${esc(item.id)}">${esc(item.title)}</button><span>${esc(item.date)}</span></li>`).join('')||'<li>Немає найближчих платежів</li>'}</ul></section>`;
+}
+ACT['rec-go-agenda']=()=>{U.ft='finance-agenda';if(U.view==='fin')render();else go('fin')};
 
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
