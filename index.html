@@ -6399,11 +6399,12 @@ FORMS['statement-file']=async(fd,form)=>{
  const profile=profileIdentity(),file=fd.get('file'),encoding=fd.get('encoding');
  form.dataset.busy='1';
  try{
+  if(file?.size>exchange.MAX_BYTES)throw new RangeError('size');
   const line=file?.size?exchange.decode(await file.arrayBuffer(),encoding):fd.get('text');
   const chosen=fd.get('delimiter'),parsed=exchange.parse(line,chosen==='auto'?undefined:chosen);
   if(profile!==profileIdentity()||!form.isConnected)return;
   if(!parsed.rows.length||fd.has('header')&&parsed.rows.length<2){toast('У виписці немає рядків даних','err');return}
-  if(parsed.rows.length>5001){toast('Розділіть виписку на файли до 5 000 операцій','err');return}
+  if(parsed.rows.length>5000+Number(fd.has('header'))){toast('Розділіть виписку на файли до 5 000 операцій','err');return}
   const header=fd.has('header'),width=parsed.rows.reduce((max,row)=>Math.max(max,row.cells.length),0);
   const headers=Array.from({length:width},(_,i)=>header?parsed.rows[0].cells[i]||'Стовпець '+(i+1):'Стовпець '+(i+1));
   if(header&&parsed.rows[0].issue){toast('Перевірте лапки в заголовку CSV','err');return}
