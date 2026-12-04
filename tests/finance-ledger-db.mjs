@@ -280,5 +280,27 @@ try {
  }
  await as(2);
  assert.equal(await read(),null);
+ await db.exec('reset role');
+ await load('supabase-stage41-home.sql');
+ await load('supabase-stage41-home.sql');
+ await as(0);
+ const houseCard=item('homeItems','test-home',{homeType:'space',title:'Family home',private:false,author:users[0]});
+ const privateCard=item('homeItems','test-secret',{homeType:'item',title:'Private serial number',private:true,author:users[0]},{private:true});
+ const roomCard=item('homeItems','test-room',{homeType:'room',title:'Kitchen',spaceId:'test-home',private:false,author:users[0]});
+ await write(houseCard,privateCard,roomCard);
+ const aliased=item('homeItems','test-invalid',{homeType:'item',title:'Invalid',private:false,txIds:['private-outward']});
+ await assert.rejects(write(aliased),{code:'23514'});
+ const historyLeak=item('homeItems','test-history',{homeType:'item',title:'Invalid history',private:false,moves:[{placeId:'test-secret'}]});
+ await assert.rejects(write(historyLeak),{code:'23514'});
+ await as(1);
+ const visibleHome=await db.query("select id,data from public.items where kind='homeItems' order by id");
+ assert.deepEqual(visibleHome.rows.map(row=>row.id),[houseCard.id,roomCard.id]);
+ await write({...roomCard,expected:1,data:{...roomCard.data,title:'Shared edit by B'}});
+ const badPrivateRef=item('homeItems','test-private-reference',{homeType:'item',title:'Invalid owner',private:true,author:users[1],parentId:'test-secret'},{private:true});
+ await assert.rejects(write(badPrivateRef),{code:'23514'});
+ await as(2);
+ assert.equal((await db.query("select id from public.items where kind='homeItems'")).rows.length,0);
+ await assert.rejects(write(houseCard),{code:'42501'});
+ console.log('Home SQL: idempotent migration, shared edit, owner-only private record, rejected dependent links, outsider denied');
  console.log('PostgreSQL projection: migration/replay, A and B visibility, third-party denial, private-account reference rejection, edit, atomic conflict, cancellation, deletion, protected refunds, splits, fees, reserve funding, idempotency, concurrency revisions, classified obligations, private settlements, recurring payments and savings, exchange uniqueness, and RLS');
 } finally { await db.close() }
