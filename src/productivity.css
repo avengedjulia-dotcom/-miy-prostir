@@ -54,3 +54,7 @@
 
 .recurring-dashboard .sstats {grid-template-columns:repeat(auto-fit,minmax(min(11rem,100%),1fr))}
 .recurring-dashboard .sstat {min-width:0}
+
+.subscription-stats {grid-template-columns:repeat(auto-fit,minmax(min(10rem,100%),1fr))}
+.subscription-stats .sstat {min-width:0}
+.subscription-stats .sstat b {font-size:clamp(1.1rem,3vw,1.8rem);overflow-wrap:anywhere}

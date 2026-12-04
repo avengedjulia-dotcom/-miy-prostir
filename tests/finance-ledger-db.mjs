@@ -53,6 +53,8 @@ try {
  await load('supabase-stage33-reserves.sql');
  await load('supabase-stage34-obligations.sql');
  await load('supabase-stage34-obligations.sql');
+ await load('supabase-stage35-recurring.sql');
+ await load('supabase-stage35-recurring.sql');
  await as(0);
  assert.equal((await read()).rows.find(row=>row.id===transfer.id).data.amountTo,25000);
  assert.deepEqual((await read()).movements,[]);
@@ -178,5 +180,42 @@ try {
  assert.ok(!(await read()).rows.some(row=>row.id===paidCash.id));
  await as(2);
  assert.equal(await read(),null);
- console.log('PostgreSQL projection: migration/replay, A and B visibility, third-party denial, private-account reference rejection, edit, atomic conflict, cancellation, deletion, protected refunds, splits, fees, reserve funding, idempotency, concurrency revisions, classified obligations, private settlements and RLS');
+ await as(0);
+ const recurringDate='2026-01-10',scheduled=(amount)=>({amount,start:recurringDate,since:recurringDate,day:10,unit:'month',every:1});
+ const series=(id,scope,kind,amount,extra={})=>item('finPay',id,{v:35,title:'Recurring '+id,scope,kind,cur:'UAH',start:recurringDate,
+  status:'active',rules:[scheduled(amount)],fixed:{},...extra},{private:scope==='personal'});
+ const familySeries=series('membership','family','sub',25000,{accId:'common'});
+ const privateSeries=series('private-membership','personal','sub',120000,{accId:'cash-a'});
+ const savings=series('vacation-saving','personal','saving',20000,{accId:'cash-a',reserveId:'credit',reserveAccountId:'cash-a'});
+ await write(familySeries,privateSeries,savings,...['utilities','internet','insurance','rent','income','pay'].map(kind=>
+  series('test-'+kind,'personal',kind,1000,{accId:'cash-a'})),
+  series('test-transfer','personal','transfer',1000,{accId:'cash-a',toId:'common'}));
+ await as(1);
+ assert.ok((await read()).rows.some(row=>row.id===familySeries.id));
+ assert.ok(!(await read()).rows.some(row=>row.id===privateSeries.id));
+ const lock=(record,amount)=>({...record,expected:1,data:{...record.data,fixed:{[recurringDate]:{date:recurringDate,amount}}}});
+ const payment=(id,amount)=>item('finTx',id,{type:'expense',date:recurringDate,accId:'common',cur:'UAH',amount,
+  seriesId:'membership',seriesKey:recurringDate,seriesTarget:25000,seriesComplete:false,seriesAdopted:false,payId:'membership',payDate:recurringDate});
+ const partial=payment('regular-part',10000),completed=payment('regular-final',15000);
+ const partialResult=await write(lock(familySeries,25000),partial);
+ assert.deepEqual((await write(lock(familySeries,25000),partial)).rows,partialResult.rows);
+ await as(0);
+ await assert.rejects(write(lock(familySeries,25000),completed),{code:'40001'});
+ await write(completed);
+ await assert.rejects(write(payment('duplicate-after-full',1)),{code:'40001'});
+ const cash=total(await read());
+ await write({...completed,expected:1,data:{...completed.data,status:'cancelled',reserveParts:[]}});
+ assert.equal(total(await read()),cash+15000);
+ const reserveEvent={id:'recurring-vacation',date:recurringDate,legs:[{id:'credit',delta:20000}],seriesId:'vacation-saving',
+  seriesKey:recurringDate,seriesTarget:20000,seriesComplete:true};
+ const withSavings={...debtBook,expected:1,data:{...debtBook.data,events:[...debtBook.data.events,reserveEvent]}};
+ const saved=await write(lock(savings,20000),withSavings);
+ assert.deepEqual((await write(lock(savings,20000),withSavings)).rows,saved.rows);
+ const extra={...reserveEvent,id:'recurring-vacation-again'};
+ await assert.rejects(write({...withSavings,expected:2,data:{...withSavings.data,events:[...withSavings.data.events,extra]}}),{code:'40001'});
+ const reverse={id:'undo-recurring-vacation',date:recurringDate,reverses:reserveEvent.id,legs:[{id:'credit',delta:-20000}]};
+ await write({...withSavings,expected:2,data:{...withSavings.data,events:[...withSavings.data.events,reverse]}});
+ await as(2);
+ assert.equal(await read(),null);
+ console.log('PostgreSQL projection: migration/replay, A and B visibility, third-party denial, private-account reference rejection, edit, atomic conflict, cancellation, deletion, protected refunds, splits, fees, reserve funding, idempotency, concurrency revisions, classified obligations, private settlements, recurring payments and savings, and RLS');
 } finally { await db.close() }

@@ -32,6 +32,7 @@
   const rule=version(series,key),frozen=series.fixed?.[key],change=frozen||series.exceptions?.[key];
   if(!frozen&&(!rule||key<series.start||series.end&&key>series.end||!cycle(rule,key)))return null;
   const date=change?.date||key;
+  if(!frozen&&series.kind==='sub'&&series.trialEnd&&date<series.trialEnd)return null;
   const amount=change?.amount??rule.amount;
   return {id:series.id+'@'+key,key,date,amount,cur:series.cur,skipped:!!change?.skipped,
    cancelled:['cancelled','archive'].includes(series.status)&&key>=(series.stopped||series.start),

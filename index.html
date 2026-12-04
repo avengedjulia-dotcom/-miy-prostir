@@ -5248,12 +5248,11 @@ const canWriteRecurring=()=>!Cloud.hh||CFG.financeRecurring&&!!Cloud.ledger;
 const recurringPrivate=row=>Cloud.isPriv('finPay',row)||Cloud.snap['finPay:'+row.id]?.private;
 const recurringScope=row=>U.fscope==='family'?!recurringPrivate(row):U.fscope==='personal'?!!recurringPrivate(row):true;
 const activeRecurring=row=>row.status==='active'&&(!row.end||row.end>=today());
-const subCenter=()=>recurring.plus(today(),365*3+1);
 function recurringValue(sum,amount,cur,target,weight={n:1n,d:1n}){
  if(sum===null)return null;
  if(!amount)return sum;
  const rates=Object.fromEntries(Object.keys(CURS).map(code=>[code,rateOf(code)]));
- const fx=financeLedger.crossRate(cur,target,base(),rates);
+ const fx=cur===target?{n:1n,d:1n}:financeLedger.crossRate(cur,target,base(),rates);
  if(!fx)return null;
  // Convert through the accounting denomination to retain the analytical weight before rounding.
  // For same-currency rows the exchange helper intentionally uses parity; apply the weight to their minor units here.
@@ -5280,7 +5279,7 @@ function subscriptionScreen(){
  return fhead('Підписки')+`<div class="daily-toolbar"><button class="btn pri" data-act="rec-new" data-v="sub" ${canWriteRecurring()?'':'disabled'}>+ Підписка</button>
  <button class="btn" data-act="rec-archive" aria-pressed="${!!U.recurringArchive}">Архів</button></div>
  ${!canWriteRecurring()?'<p class="alert w">Для змін у хмарі потрібна міграція фінансових повторень.</p>':''}
- <div class="sstats">${[['Активні підписки',active.length],['На місяць (оцінка)',money(monthlySubscriptions(active,currency),currency)],['На рік (оцінка)',money(monthlySubscriptions(active,currency,12),currency)],
+ <div class="sstats subscription-stats">${[['Активні підписки',active.length],['На місяць (оцінка)',money(monthlySubscriptions(active,currency),currency)],['На рік (оцінка)',money(monthlySubscriptions(active,currency,12),currency)],
  ['Наступне списання',renewals[0]?.next.date||'—']].map(([label,value])=>`<div class="sstat"><b>${esc(value)}</b><span>${label}</span></div>`).join('')}</div>
  <p class="sub">Найдорожчі: ${esc(expensive.map(({row})=>row.title).join(', ')||'—')} · Продовження до 7 днів: ${renewals.filter(({next})=>next.date<=recurring.plus(today(),7)).length} · Завершення проби до 30 днів: ${trials.length}</p>
  <div class="g2">${rows.map(recurringCard).join('')||empty('Підписок поки немає','Додайте сервіс, щоб бачити вартість і дати продовження.')}</div>`;
@@ -5326,7 +5325,7 @@ const recBudgets=()=>Object.fromEntries([['','Без бюджету'],...S.finBu
 const recBuckets=()=>allBuckets().filter(({bucket})=>bucket.status==='active'&&bucket.mode!=='bank');
 const recBucketOpts=()=>Object.fromEntries([['','Без резерву'],...recBuckets().map(({book,bucket})=>[bucket.id,bucket.title+' · '+book.cur])]);
 function recurringModal(row={},kind='pay'){
- const rule=recurring.version(row.rules?row:{rules:[]},today())||row.rules?.[0]||{};
+ const rule=row.rules?.at(-1)||{};
  const cur=row.cur||base(),selected=row.kind||kind;
  openModal(row.id?'Налаштування серії':'Нова фінансова серія',`<form class="fgrid" data-form="rec-save">
  <input type="hidden" name="id" value="${esc(row.id||uid())}">
@@ -5380,14 +5379,17 @@ FORMS['rec-save']=fd=>{
   !Number.isInteger(every)||every<1||every>120||unit==='weekdays'&&!weekdays.length||unit==='month'&&(day<1||day>31)||
   remind.some(days=>!Number.isInteger(days)||days<0||days>60)||trialEnd&&trialEnd<start||account&&account.cur!==cur||
   kind==='transfer'&&(!account||!destination||destination.id===account.id)||
-  kind==='saving'&&(!bucket||bucket.book.cur!==cur)||bucket&&bucket.book.cur!==cur||
+  kind==='saving'&&(!bucket||bucket.book.cur!==cur||bucket.book.scope!==scope)||bucket&&bucket.book.cur!==cur||
   bucket&&kind!=='saving'&&account?.id!==bucket.book.id||
   scope==='family'&&(account&&!account.shared||kind==='transfer'&&!destination.shared||bucket?.book.scope==='personal'||Cloud.privateRef('finBudgets',budgetId))||
   old&&recurringHasHistory(old)&&(old.scope!==scope||old.kind==='saving'&&old.reserveId!==bucket?.bucket.id)){
   toast('Перевірте дату, суму, доступ і рахунки серії','err');return;
  }
- const rule={since,start:since,unit,every,preset,day,weekdays,amount};
- const copied=old?.rules||[],existing=copied.find(x=>x.since===since);
+ const copied=old?.rules||[],prior=copied.findLast(entry=>entry.since<=since);
+ const sameCadence=prior&&prior.unit===unit&&prior.every===every&&
+  (unit!=='month'||prior.day===day)&&(unit!=='weekdays'||JSON.stringify(prior.weekdays)===JSON.stringify(weekdays));
+ const rule={since,start:sameCadence?prior.start:since,unit,every,preset,day,weekdays,amount};
+ const existing=copied.find(x=>x.since===since);
  const sameRule=existing&&['unit','every','preset','day','amount'].every(key=>existing[key]===rule[key])&&JSON.stringify(existing.weekdays)===JSON.stringify(weekdays);
  const rules=sameRule?copied:[...copied.filter(r=>r.since<since),rule];
  const row={...old,id,v:35,title,kind,scope,cur,start,end,subkind:fd.get('subkind'),description:fd.get('description').trim(),
@@ -5453,7 +5455,6 @@ FORMS['rec-exception']=fd=>{
  closeModal();render();
 };
 
-const activeReceipts=rows=>rows.filter(row=>row.status!=='cancelled');
 function seriesAccounts(row){
  return visAccs().filter(a=>a.cur===row.cur&&(!recurringPrivate(row)?a.shared:true));
 }
@@ -5482,7 +5483,7 @@ function recSplitId(id){
  const [series,key]=id.split('@');return {row:recById(series),key};
 }
 function canPayOccurrence(occ){
- return occ&&['late','waiting','planned','part'].includes(occ.status)&&canWriteRecurring();
+ return occ&&!occ.skipped&&!occ.paused&&!occ.cancelled&&['late','waiting','planned','part'].includes(occ.status)&&canWriteRecurring();
 }
 function freezeOccurrence(row,occ){
  const previous=row.fixed||{};
@@ -5661,7 +5662,7 @@ function financeEvents(from,to){
  return [...entries.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
 }
 function financialFilter(item,filter){
- const byStatus=!filter.status||(filter.status==='unpaid'?agendaOpen.has(item.status):item.status===filter.status);
+ const byStatus=!filter.status||(filter.status==='unpaid'?agendaOpen.has(item.status):filter.status==='late'?agendaOpen.has(item.status)&&item.date<today():item.status===filter.status);
  return byStatus&&(!filter.kind||item.kind===filter.kind)&&(!filter.visibility||item.personal===(filter.visibility==='personal'))&&
   (!filter.person||item.people.includes(filter.person))&&(!filter.category||filter.category===item.category);
 }
