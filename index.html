@@ -695,9 +695,14 @@ function normalize(d){const b=blank();if(!d||typeof d!=='object')return b;for(co
  const dd=Array.isArray(pp.dash)?pp.dash.filter(w=>w&&DEF_DASH.some(x=>x.id===w.id)).map(w=>({id:w.id,size:SIZES.includes(w.size)?w.size:'M',color:typeof w.color==='string'?w.color:'',hidden:!!w.hidden})):[];
  DEF_DASH.forEach(x=>{if(!dd.some(w=>w.id===x.id))dd.push({...x,hidden:dd.length?true:x.hidden})});b.prefs.dash=dd;
  if(!['list','cards','kanban','calendar'].includes(b.prefs.tview))b.prefs.tview='list';if(!['list','cards'].includes(b.prefs.sview))b.prefs.sview='list';if(!['month','week','day','year','agenda'].includes(b.prefs.cview))b.prefs.cview='week';if(!['system','light','dark'].includes(b.prefs.theme))b.prefs.theme='system';b.templates.forEach(t=>{if(!Array.isArray(t.items))t.items=[]});return b}
-let S;try{S=normalize(JSON.parse(localStorage.getItem(KEY)))}catch(e){S=blank()}
+let S,damagedGuestState=false;
+try{S=normalize(JSON.parse(localStorage.getItem(KEY)))}catch(e){damagedGuestState=true;S=blank()}
 let lastErr=0;
-function save(){try{if(window.__mpCloud)window.__mpCloud.storeLocal();else localStorage.setItem(KEY,JSON.stringify(S));window.__mpSched&&setTimeout(window.__mpSched,0);return true}catch(e){if(Date.now()-lastErr>4000){toast('Не вдалося зберегти: можливо, закінчилось місце в браузері (фото займають найбільше)','err');lastErr=Date.now()}}}
+function save(){
+ if(damagedGuestState&&!window.__mpCloud?.user){
+  toast('Локальні дані не вдалося прочитати. Завантажте копію для відновлення.','err');return false;
+ }
+ try{if(window.__mpCloud)window.__mpCloud.storeLocal();else localStorage.setItem(KEY,JSON.stringify(S));window.__mpSched&&setTimeout(window.__mpSched,0);return true}catch(e){if(Date.now()-lastErr>4000){toast('Не вдалося зберегти: можливо, закінчилось місце в браузері (фото займають найбільше)','err');lastErr=Date.now()}}}
 
 const U={view:'today',tf:'open',tp:'',calM:today().slice(0,8)+'01',calSel:today(),shopTab:'all',shopCat:'',wl:'all',wc:'',rtag:'',week:weekStart(today()),open:new Set(),openT:new Set(),serv:{},share:null,sr:[],sp:30,edit:false,swOpen:'',ws:'',showDone:false,qpre:null,nf:[],keepScroll:false};
 
@@ -6863,6 +6868,7 @@ function exportScreen(){
  <label class="cb"><input name="forecast" type="checkbox" ${options.forecast?'checked':''}> Додати прогноз на 30 днів</label>
  <button class="btn pri">Експортувати</button></form>
  <hr><p>Для відновлення даних профілю використовуйте зашифровану копію з паролем.</p>
+ ${damagedGuestState&&!window.__mpCloud?.user?'<button class="btn" data-act="download-damaged-guest">Завантажити локальні дані для відновлення</button> ':''}
  <button class="btn" data-act="daily-backup">Зашифрована резервна копія</button> <button class="btn" data-act="finance-integrity">Перевірити фінансові дані</button></section>`;
 }
 const financeIntegrityLabels={collection:'Несумісний розділ',identity:'Немає ID',duplicate:'Повтор ID',
@@ -6870,6 +6876,11 @@ const financeIntegrityLabels={collection:'Несумісний розділ',ide
  transfer:'Неповні сторони переказу',split:'Частки не відповідають сумі',refund:'Не знайдено вихідну витрату',
  debt:'Зобов’язання недоступне',bankDuplicate:'Повтор банківського ключа',receiptDuplicate:'Повтор чека',
  reserve:'Несумісний журнал резерву',reserveMovement:'Некоректний рух резерву'};
+ACT['download-damaged-guest']=async()=>{
+ if(!damagedGuestState||window.__mpCloud?.user)return;
+ try{await saveFile('miy-prostir-local-recovery.json',localStorage.getItem(KEY)||'','application/json')}
+ catch(_){toast('Не вдалося завантажити локальні дані','err')}
+};
 ACT['finance-integrity']=()=>{
  const issues=window.MPFinanceIntegrity.audit(S);
  openModal('Перевірка фінансових даних',`<p>Знайдено зауважень: ${issues.length}. Записи залишилися без змін.</p>
