@@ -716,9 +716,9 @@ const U={view:'today',tf:'open',tp:'',calM:today().slice(0,8)+'01',calSel:today(
 /* ---------- toast / modal / confirm ---------- */
 let tT;
 function toast(msg,kind,fn,label='Скасувати'){const el=$('#toast');el.className=kind==='err'?'err':'';el.innerHTML=`<span>${esc(msg)}</span>${fn?`<button type="button" id="undo">${esc(label)}</button>`:''}`;if(fn)$('#undo').onclick=()=>{el.classList.remove('show');fn()};requestAnimationFrame(()=>el.classList.add('show'));clearTimeout(tT);tT=setTimeout(()=>el.classList.remove('show'),fn?6500:3800)}
-function openModal(title,body,cls=''){const L=$('#modal');if(L.hidden)U.mprev=document.activeElement;$('#mt').textContent=title;$('#mb').innerHTML=body;L.querySelector('.sheet').className='sheet '+cls;L.hidden=false;document.body.classList.add('lock');
+function openModal(title,body,cls=''){documentRelease();const L=$('#modal');if(L.hidden)U.mprev=document.activeElement;$('#mt').textContent=title;$('#mb').innerHTML=body;L.querySelector('.sheet').className='sheet '+cls;L.hidden=false;document.body.classList.add('lock');
  const f=cls.includes('nofocus')?null:L.querySelector('#mb input:not([type=hidden]):not([type=radio]):not([type=file]):not([type=checkbox]),#mb select,#mb textarea');(f||$('#mx')).focus()}
-function closeModal(){const L=$('#modal');if(L.hidden)return;L.hidden=true;$('#mb').innerHTML='';document.body.classList.remove('lock');const p=U.mprev;U.mprev=null;if(p&&document.contains(p))p.focus();if(U.pendingRender){U.pendingRender=false;render()}}
+function closeModal(){documentRelease();const L=$('#modal');if(L.hidden)return;L.hidden=true;$('#mb').innerHTML='';document.body.classList.remove('lock');const p=U.mprev;U.mprev=null;if(p&&document.contains(p))p.focus();if(U.pendingRender){U.pendingRender=false;render()}}
 function ask(msg,yes='Видалити'){return new Promise(res=>{const L=$('#ask');$('#askm').textContent=msg;$('#askYes').textContent=yes;L.hidden=false;const prev=document.activeElement;$('#askNo').focus();
  const done=v=>{L.hidden=true;U.askDone=null;if(prev&&document.contains(prev))prev.focus();res(v)};U.askDone=done;$('#askYes').onclick=()=>done(true);$('#askNo').onclick=()=>done(false)})}
 function removeUndo(key,item,msg){const arr=S[key],i=arr.indexOf(item);if(i<0)return;arr.splice(i,1);save();render();toast(msg,'',()=>{S[key].splice(Math.min(i,S[key].length),0,item);save();render()})}
@@ -1660,7 +1660,7 @@ function readTx(fd,prev){
  }else Object.assign(t,{amountTo:0,fee:0,toCur:'',feeCur:'',transferRate:null});
  return t;
 }
-function openTx(pre={},title){pre={...pre,draftId:pre.draftId||uid()};if(!isFin()){finOnboard();return}openModal(title||(pre.id?'Редагувати операцію':'Нова операція'),`<form data-form="tx" class="fgrid" id="txForm">${txFields(pre)}${pre.id?`<div class="actions f-wide" style="justify-content:space-between"><span class="actions"><button type="button" class="btn ghost sm" data-act="txdup" data-id="${esc(pre.id)}">${I.copy}Дублювати</button><button type="button" class="btn ghost sm" data-act="txdel" data-id="${esc(pre.id)}">${I.trash}Видалити</button></span><span class="actions"><button type="button" class="btn ghost" data-act="close">Скасувати</button><button class="btn pri">Зберегти</button></span></div>`:saveBtns('Записати')}</form>`);U.txPre=pre}
+function openTx(pre={},title){pre={...pre,draftId:pre.draftId||uid()};if(!isFin()){finOnboard();return}openModal(title||(pre.id?'Редагувати операцію':'Нова операція'),`<form data-form="tx" class="fgrid" id="txForm">${pre.id?documentRelated('finTx',pre.id):''}${txFields(pre)}${pre.id?`<div class="actions f-wide" style="justify-content:space-between"><span class="actions"><button type="button" class="btn ghost sm" data-act="txdup" data-id="${esc(pre.id)}">${I.copy}Дублювати</button><button type="button" class="btn ghost sm" data-act="txdel" data-id="${esc(pre.id)}">${I.trash}Видалити</button></span><span class="actions"><button type="button" class="btn ghost" data-act="close">Скасувати</button><button class="btn pri">Зберегти</button></span></div>`:saveBtns('Записати')}</form>`);U.txPre=pre}
 function finOnboard(step){U.fob=step??(U.fob||0);const s=fs(),st=U.fob;const steps=['Валюта й формат','Перший рахунок','Фінансовий місяць','Регулярні гроші'];
  const head=`<div class="obar">${steps.map((x,i)=>`<span class="${i<=st?'on':''}">${i+1}. ${x}</span>`).join('')}</div>`;let body='';
  if(st===0)body=`<form data-form="fob0" class="fgrid"><label class="f"><span>Основна валюта</span><select name="cur">${opts({UAH:'Гривня ₴',USD:'Долар $',EUR:'Євро €',PLN:'Злотий zł',GBP:'Фунт £'},s.cur)}</select></label><fieldset class="f f-wide"><legend>Як ведете бюджет</legend><div class="seg full">${[['personal','Особистий'],['family','Сімейний'],['mixed','Змішаний']].map(([k,l])=>`<label><input type="radio" name="mode" value="${k}"${s.mode===k?' checked':''}><span>${l}</span></label>`).join('')}</div></fieldset>${obtns(false)}</form>`;
@@ -2221,7 +2221,8 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
  switchStore(key){
   key=key||(this.user?KEY+':account:'+CFG.url+':'+this.user.id:null);
   if(key===this.profile)return;
-  U.utilities=null;U.utilityImport=null;U.renovation=null;U.appliances=null;U.chores=null;U.home41=null;U.snapshot=null;U.stageResults=[];U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
+  documentLock();
+  U.documents=null;U.utilities=null;U.utilityImport=null;U.renovation=null;U.appliances=null;U.chores=null;U.home41=null;U.snapshot=null;U.stageResults=[];U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
   $('#q').value='';$('#sres').hidden=true;$('#sres').replaceChildren();
   this.profile=key;
   const stored=key?lsGet(key,null):null;
@@ -2737,6 +2738,7 @@ V.inbox = () => {
  <p class="stage-text">${esc(entry.text)}</p>${safeUrl(entry.url)?`<a href="${esc(entry.url)}" target="_blank" rel="noopener noreferrer">${esc(entry.url)}</a>`:''}
  <p class="sub">${esc(entry.tags.join(' · '))}</p><div class="actions">
  <button class="btn sm" data-act="inboxedit" data-id="${esc(entry.id)}">Редагувати</button>
+ ${entry.target?.kind==='documents'&&documentCurrent()?homeButton('document-open','Відкрити документ',entry.target.id):''}
  ${entry.target?.kind==='utility'?homeButton('utility-open','Відкрити послугу',entry.target.id):''}
  ${entry.target?.kind==='renovation'?homeButton('renovation-open','Відкрити проєкт',entry.target.id):''}
  ${entry.target?.kind==='appliances'?homeButton('device-open','Відкрити пристрій',entry.target.id):''}
@@ -4097,6 +4099,7 @@ ACT['daily-backup']=()=>openModal('Локальна резервна копія'
  <p class="f-wide sub">Копія зашифрована паролем. Для відновлення потрібні цей самий профіль і пароль. У хмарному профілі копія відновлює локальні доповнення, а не хмарні записи. Записи з копії можна переглянути після введення пароля.</p>
  <label class="f f-wide"><span>Пароль копії (від 10 символів)</span><input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
  <button class="btn pri f-wide">Завантажити зашифрований JSON</button></form>
+ <p class="sub">Файли домашнього сейфа зберігаються в окремій зашифрованій копії розділу «Документи дому».</p>
  <form data-form="daily-restore" class="fgrid"><label class="f f-wide"><span>Зашифрована копія</span><input name="file" type="file" accept=".json,application/json" required></label>
  <label class="f f-wide"><span>Пароль копії</span><input name="password" type="password" autocomplete="current-password" required></label><label class="cb f-wide"><input name="inspect" type="checkbox">Лише переглянути вміст копії</label><button class="btn f-wide">Перевірити копію</button></form>`);
 FORMS['daily-backup']=async (fd,form)=>{
@@ -4204,7 +4207,10 @@ const searchable = (kind,row) => {
  return !(owner && owner!==Cloud.user?.id && (observed?.private||row.private||row.secret||Cloud.isPriv(kind,row)));
 };
 function recordsFor(module) {
- return (searchSources[module]||[]).flatMap(([kind,action,category])=>{
+ const docs=module==='home'?documentOpenRows().map(doc=>({kind:'documents',id:doc.id,title:doc.title,action:'document-open',description:'',
+  label:[doc.category,homeRow(doc.spaceId)?.title,doc.expires,...doc.links.map(link=>documentLinkOptions().find(item=>documentLinkKey(item)===documentLinkKey(link))?.title)].filter(Boolean).join(' · '),
+  tags:(doc.tags||[]).join(' '),row:doc})):[];
+ return docs.concat((searchSources[module]||[]).flatMap(([kind,action,category])=>{
   const rows=(kind==='analysisScenario'?analysisScenarios().filter(row=>row.scope===(U.fscope||'all')).map(row=>({id:row.id,title:row.title,private:true})):kind==='budgetSearch'?S.finBudgets.filter(b=>b.plan&&b.status==='active').map(b=>({id:b.id,title:b.title})):kind==='reserveSearch'?allBuckets().filter(({bucket})=>bucket.status!=='archive').map(({book,bucket})=>({id:bucket.id,title:bucket.title,private:book.scope==='personal'})):kind==='inbox'?readInbox():kind==='habits'?activeHabits():kind==='goals'?goals().filter(goal=>goal.status!=='archive'):S[kind])||[];
   return rows.filter(row=>searchable(kind,row)).map(row=>{
    const embedded=row.item||row;
@@ -4214,7 +4220,7 @@ function recordsFor(module) {
    const tags=Array.isArray(row.tags)?row.tags.join(' '):'';
    return {kind,id:row.id,title,description,label,tags,action,row};
   });
- });
+ }));
 }
 function financeReport(rows,currency){
  const groups=new Map(),pool={income:null,expense:null,result:null};
@@ -7528,7 +7534,7 @@ function homeDashboard(rows){
  const recent=rows.slice().sort((a,b)=>(b.updated||0)-(a.updated||0)).slice(0,4);
  return `<div class="card home-hero"><h2>Наш дім</h2><p>${spaces.length} просторів · ${rooms.length} кімнат · ${tasks.length} відкритих справ</p>${homeButton('home41-new','+ Додати простір','','space')}</div>
  <div class="home-grid">${homeDashboardTabs.map(([id,title])=>{
-  const planned=!['rooms','tasks','clean','items','expenses','appliances','repair','utility'].includes(id);
+  const planned=!['rooms','tasks','clean','items','expenses','appliances','repair','utility','documents'].includes(id);
   return `<article class="card home-tile"><h3>${title}</h3>${planned?'<p class="sub">Заплановано</p>':homeButton('home41-tab','Відкрити','',id)}</article>`;
  }).join('')}</div>
  <h3>Активні ремонти</h3><div class="home-grid">${renovationProjects().filter(renovationActive).slice(0,4).map(renovationCard).join('')||'<p class="sub">Активних проєктів немає.</p>'}</div>
@@ -7567,6 +7573,7 @@ V.home=()=>{
  else if(tab==='appliances')body=deviceScreen();
  else if(tab==='repair')body=renovationScreen();
  else if(tab==='utility')body=utilityScreen();
+ else if(tab==='documents')body=documentScreen();
  else if(tab==='dashboard')body=homeDashboard(current);
  else if(['items','rooms','places'].includes(tab))body=homeCatalog(tab,current,filters);
  else if(tab==='archive')body=`<div class="home-grid">${rows.filter(row=>!homeModel.active(row)).map(homeTile).join('')||'<p>Архів порожній.</p>'}</div>`;
@@ -7574,7 +7581,7 @@ V.home=()=>{
  else body=`<div class="card home-panel"><h3>Витрати на дім</h3><p>${esc(homeMoney(homeModel.totals(rows,operations)))}</p>
  <h3>Орієнтовна вартість інвентарю</h3><p>${esc(homeMoney(homeStockValue(rows)))}</p>
  ${rows.filter(r=>r.homeType==='room').map(r=>`<p>${esc(r.title)} · ${esc(homeMoney(homeModel.totals(rows,operations,r.id)))}</p>`).join('')}</div>`;
- return `<div class="home41"><div class="actions">${[['dashboard','Огляд'],['rooms','Кімнати'],['clean','Прибирання'],['appliances','Техніка'],['repair','Ремонт'],['utility','Комунальні послуги'],['items','Інвентар'],['places','Зберігання'],['expenses','Витрати'],['archive','Архів'],['legacy','Попередні записи']].map(([id,title])=>homeButton('home41-tab',title,'',id)).join('')}</div>${Cloud.hh&&!CFG.homeSpace?'<p class="sub">Нові домашні записи зберігаються на цьому пристрої.</p>':''}${body}</div>`;
+ return `<div class="home41"><div class="actions">${[['dashboard','Огляд'],['rooms','Кімнати'],['clean','Прибирання'],['appliances','Техніка'],['repair','Ремонт'],['utility','Комунальні послуги'],['documents','Документи'],['items','Інвентар'],['places','Зберігання'],['expenses','Витрати'],['archive','Архів'],['legacy','Попередні записи']].map(([id,title])=>homeButton('home41-tab',title,'',id)).join('')}</div>${Cloud.hh&&!CFG.homeSpace?'<p class="sub">Нові домашні записи зберігаються на цьому пристрої.</p>':''}${body}</div>`;
 };
 ACT['home41-tab']=button=>{U.home41={tab:button.dataset.v};render()};
 ACT['home41-layout']=()=>{const filters=homeFilterState();filters.list=!filters.list;render()};
@@ -7707,6 +7714,7 @@ function homeDetail(row){
  ${homeModel.active(row)?create.map(type=>homeButton('home41-new','+ '+homeModel.types[type],row.id,type)).join(''):''}</div>
  ${children.length?`<div class="home-grid">${children.map(homeTile).join('')}</div>`:''}
  ${row.homeType==='room'?choreRoomPanel(row):''}
+ ${documentRelated('homeItems',row.id)}
  ${row.homeType==='room'?renovationProjects().filter(project=>project.renovation.rooms?.includes(row.id)).map(project=>homeButton('renovation-open',project.title,project.id)).join(''):''}
  ${row.homeType==='item'?homeButton(row.appliance?'device-open':'device-edit',row.appliance?'Дані техніки':'Додати дані техніки',row.id):''}
  ${row.homeType!=='place'?`<div class="actions">${homeButton('home41-create-link','+ Справа',row.id,'tasks')}
@@ -8396,6 +8404,7 @@ function deviceDetail(row){
  ${homeButton('device-shopping','Купити запчастину',row.id,'part')}${homeButton('device-shopping','Додати до покупок',row.id)}
  ${homeButton('home41-link','Пов’язати витрату',row.id,'finTx')}${homeButton('home41-expense','Записати витрату',row.id)}</div>
  ${[a.replaces,a.replacement].filter(id=>device(id)).map(id=>homeButton('device-open',device(id).title,id)).join('')}
+ ${documentRelated('homeItems',row.id)}
  ${deviceServicePanel(row)}${Object.keys(deviceKinds).map(kind=>deviceRecords(row,kind)).join('')}
  <section><h3>Історія</h3><ol class="device-timeline">${deviceTimeline([row])||'<li>Подій немає.</li>'}</ol></section></div>`);
 }
@@ -8927,6 +8936,7 @@ function renovationDetail(row){
  (row[field]||[]).map(id=>find(S[kind],id)).filter(item=>homeLinkVisible(kind,item,row)).map(item=>homeButton(item.appliance?'device-open':act,item.title||item.name||item.payee||label,item.id))).join('')}
  ${renovationDeviceLinks(row)}${homeButton('renovation-device-link','Ремонт або гарантія техніки',row.id)}
  ${homeButton('renovation-link','Пов’язати',row.id)}</section>
+ ${documentRelated('homeItems',row.id)}
  <section><h3>Історія</h3>${renovationHistory(row)}</section></div>`);
 }
 ACT['renovation-open']=(_button,id)=>{const row=renovationProject(id);if(row)renovationDetail(row)};
@@ -9310,6 +9320,7 @@ function utilityMeterCard(row,meter,complete=false){
  }).join('')}
  <div class="actions">${homeButton('utility-reading','+ Показання',key)}${homeButton('utility-meter','Редагувати',key)}
  ${homeButton('utility-replace','Замінити',key)}${meter.inspection?homeButton('utility-reminder','Повірка в календарі',row.id,'inspection:'+meter.id):''}</div>
+ ${documentRelated('meters',row.id,meter.id)}
  ${complete?`<details><summary>Історія та виправлення</summary>${(meter.readings||[]).slice().reverse().map(reading=>
   `<p>${esc([reading.date,reading.zone,reading.value,reading.status,reading.note,reading.corrects?'Виправлення':''].filter(Boolean).join(' · '))}
   ${homeButton('utility-reading','Виправити',utilityKey(row.id,meter.id,reading.id))}</p>`).join('')}</details>`:''}</article>`;
@@ -9327,6 +9338,7 @@ function utilityBillCard(row,bill){
  ${Object.entries(bill.allocations||{}).map(([id,amount])=>{
   const tx=find(utilityOps(row),id);return tx?homeButton('txedit',utilityMoney(amount,cur)+' · '+tx.date,id):'';
  }).join('')}
+ ${documentRelated('bills',row.id,bill.id)}
  <div class="actions">${homeButton('utility-bill','Редагувати',key)}${homeButton('utility-allocate','Прив’язати платіж',key)}
  ${homeButton('utility-pay','Записати витрату',key)}${bill.due?homeButton('utility-reminder','Нагадати про оплату',row.id,'bill:'+bill.id):''}</div></article>`;
 }
@@ -9357,6 +9369,7 @@ function utilityDetail(row){
  ${(u.seriesIds||[]).map(id=>find(S.finPay,id)).filter(item=>homeLinkVisible('finPay',item,row)).map(item=>homeButton('rec-open',item.title||item.name,item.id)).join('')}
  <details><summary>Постачальник і договір</summary>${[u.provider,u.phone,u.contact,u.account,u.contract,u.payer,u.comment].filter(Boolean).map(value=>'<p>'+esc(value)+'</p>').join('')}
  ${u.website?deviceLink(u.website):''} ${u.portal?deviceLink(u.portal):''}</details>
+ ${documentRelated('homeItems',row.id)}
  <h3>Лічильники</h3>${(u.meters||[]).map(meter=>utilityMeterCard(row,meter,true)).join('')||'<p>Лічильників немає.</p>'}
  <h3>Нарахування</h3>${(u.bills||[]).slice().sort((a,b)=>b.to.localeCompare(a.to)).map(bill=>utilityBillCard(row,bill)).join('')||'<p>Рахунків немає.</p>'}
  <h3>Тарифи</h3>${(u.tariffs||[]).map(tariff=>utilityTariffCard(row,tariff)).join('')||'<p>Тарифів немає.</p>'}</div>`);
@@ -9548,6 +9561,312 @@ for(const [id,title] of Object.entries({utilReading:'Передати показ
  DEF_DASH.push({id,size:'M',color:'#a9ead1',hidden:true});
  if(!S.prefs.dash.some(widget=>widget.id===id))S.prefs.dash.push({...DEF_DASH.at(-1)});
 }
+
+const docVault=window.MPDocumentVault;
+const documentCategories=['Документи на житло','Договори','Комунальні послуги','Рахунки та квитанції','Гарантії','Чеки','Інструкції','Ремонт та обслуговування','Побутова техніка','Страхування','Кошториси','Акти виконаних робіт','Документи ОСББ','Інше'];
+const documentTabs={all:'Усі документи',categories:'За категоріями',rooms:'За кімнатами',objects:'За об’єктами',expiry:'Термін дії',renew:'Потрібно оновити',archive:'Архів',trash:'Кошик'};
+const documentProfile=()=>Cloud.profile||profileIdentity();
+let documentSession=null,documentPending=false,documentEpoch=0,documentIdle=0;
+const documentUrls=new Set();
+function documentRelease(){
+ for(const url of documentUrls)URL.revokeObjectURL(url);
+ documentUrls.clear();
+}
+function documentLock(){
+ ++documentEpoch;documentSession=null;documentRelease();clearTimeout(documentIdle);documentIdle=0;
+ const search=$('#sres');if(search){search.replaceChildren();search.hidden=true}
+ U.stageResults=[];
+}
+function documentTouch(){
+ clearTimeout(documentIdle);
+ documentIdle=setTimeout(()=>{documentLock();closeModal();render()},5*60*1000);
+}
+function documentCurrent(){
+ if(documentSession&&documentSession.profile!==documentProfile())documentLock();
+ return documentSession;
+}
+const documentRows=()=>documentCurrent()?.docs||[];
+const documentRow=id=>find(documentRows(),id);
+const documentOpenRows=()=>documentRows().filter(doc=>!doc.archived&&!doc.trash&&documentLinksAllowed(doc));
+const documentState=()=>U.documents||={tab:'all'};
+const documentMessage=error=>homeFail(({size:'Файл має бути до 8 МіБ, сейф — до 32 МіБ.',format:'Формат або сигнатура файлу не підтримується.',
+ password:'Введіть пароль сейфа щонайменше з 12 символів.',integrity:'Файл або метадані пошкоджено.',
+ conflict:'Сейф змінився в іншій вкладці або є конфлікт записів. Відкрийте його знову.',
+ links:'Відновіть доступ до пов’язаних записів перед імпортом.'})[error?.message]||
+ (error?.name==='QuotaExceededError'?'Бракує місця. Попередні записи збережено.':error?.name==='OperationError'?'Пароль неправильний або зашифровані дані пошкоджено.':'Сховище недоступне або запис не завершено.'));
+function documentLinkOptions(){
+ const choices=[];
+ for(const row of homeRows())choices.push({kind:'homeItems',id:row.id,title:row.title,action:row.appliance?'device-open':'home41-detail',row});
+ for(const row of renovationProjects())choices.push({kind:'homeItems',id:row.id,title:row.title,action:'renovation-open',row});
+ for(const row of utilityServices()){
+  choices.push({kind:'homeItems',id:row.id,title:row.title,action:'utility-open',row});
+  for(const [field,label,action] of [['meters','Лічильник','utility-meter'],['bills','Рахунок','utility-bill']])
+   for(const item of row.utility[field]||[])choices.push({kind:field,id:row.id,part:item.id,title:row.title+' · '+label+' · '+(item.title||item.from),action,row});
+ }
+ for(const row of S.finTx.filter(row=>searchable('finTx',row)&&permittedFinance('finTx',row,'all')))
+  choices.push({kind:'finTx',id:row.id,title:[row.date,row.payee||TXT[row.type],money(row.amount,row.cur)].filter(Boolean).join(' · '),action:'txedit',row});
+ return choices;
+}
+const documentLinkKey=link=>JSON.stringify([link.kind,link.id,link.part||'']);
+const documentLinkData=value=>{const [kind,id,part]=deviceRecordKey(value);return {kind,id,part}};
+function documentLinksAllowed(doc){
+ const choices=documentLinkOptions(),house=doc.spaceId&&homeRow(doc.spaceId),room=doc.roomId&&homeRow(doc.roomId);
+ if(doc.spaceId&&(!house||!doc.private&&house.private)||doc.roomId&&(!room||room.spaceId!==doc.spaceId||!doc.private&&room.private))return false;
+ const allowed=new Set(choices.filter(choice=>doc.private||!Cloud.isPriv(choice.kind==='finTx'?'finTx':'homeItems',choice.row)).map(documentLinkKey));
+ return doc.links.every(link=>allowed.has(documentLinkKey(link)));
+}
+function documentRelated(kind,id,part=''){
+ const docs=documentOpenRows().filter(doc=>doc.links.some(link=>link.kind===kind&&link.id===id&&(!part||link.part===part))||kind==='homeItems'&&[doc.spaceId,doc.roomId].includes(id));
+ return docs.length?`<section><h3>Документи</h3>${docs.map(doc=>homeButton('document-open',doc.title,doc.id)).join('')}</section>`:'';
+}
+function documentStatus(doc,date=today()){
+ if(doc.renew)return 'Потребує оновлення';
+ if(!doc.expires)return 'Без терміну';
+ return doc.expires<date?'Завершився':doc.expires<=addDays(date,doc.warning||14)?'Скоро завершується':'Діє';
+}
+function documentCard(doc){
+ const v=find(doc.versions,doc.active);
+ return `<article class="card home-tile" style="--room-color:#a9ead1"><h3>${esc(doc.title)}</h3>
+ <p class="sub">${esc([doc.category,doc.folder,homeRow(doc.spaceId)?.title,documentStatus(doc)].filter(Boolean).join(' · '))}</p>
+ <p>${doc.versions.length} версій · ${esc(v?.mime||'Без вкладення')}</p>${homeButton('document-open','Відкрити',doc.id)}</article>`;
+}
+function documentScreen(){
+ const state=documentState(),session=documentCurrent();
+ if(!session)return `<section class="card home-hero"><h2>Документи дому</h2><p>Локальний зашифрований сейф</p></section>
+ <section class="card home-panel">${utilityForm('document-unlock',homeInput('Пароль сейфа','password','','password','required minlength="12" autocomplete="off"')+
+ '<p class="sub f-wide">Введіть окремий пароль. Для нового сейфа збережіть його у своєму менеджері паролів. Без нього файл відновити неможливо.</p>','Відкрити сейф')}</section>`;
+ const tab=state.tab,docs=documentRows().filter(doc=>(tab==='trash'?doc.trash:tab==='archive'?doc.archived&&!doc.trash:!doc.archived&&!doc.trash)&&
+  (tab!=='expiry'||doc.expires)&&(tab!=='renew'||['Потребує оновлення','Завершився','Скоро завершується'].includes(documentStatus(doc)))&&
+  (!state.query||norm([doc.title,doc.category,doc.folder,...(doc.tags||[])].join(' ')).includes(norm(state.query))));
+ const groups=new Map();
+ for(const doc of docs){
+  const label={categories:doc.category||'Без категорії',rooms:homeRow(doc.roomId)?.title||'Без кімнати',
+   objects:doc.links.length?documentLinkOptions().find(item=>documentLinkKey(item)===documentLinkKey(doc.links[0]))?.title||'Об’єкт недоступний':'Без об’єкта'}[tab]||'';
+  if(!groups.has(label))groups.set(label,[]);groups.get(label).push(doc);
+ }
+ return `<section class="card home-hero"><h2>Документи дому</h2><p>Зашифрований сейф · цей профіль і пристрій</p>
+ ${homeButton('document-new','+ Документ')}${homeButton('document-lock','Заблокувати')}${homeButton('document-backup','Резервна копія сейфа')}${homeButton('document-restore','Відновити сейф')}</section>
+ <nav class="actions">${Object.entries(documentTabs).map(([id,title])=>homeButton('document-tab',title,'',id)).join('')}</nav>
+ ${utilityForm('document-filter',homeInput('Пошук документів','query',state.query,'search'),'Знайти')}
+ ${[...groups].map(([label,rows])=>`${label?'<h3>'+esc(label)+'</h3>':''}<div class="home-grid">${rows.map(documentCard).join('')}</div>`).join('')||'<p>Документів у цьому перегляді немає.</p>'}`;
+}
+ACT['document-tab']=button=>{documentState().tab=button.dataset.v;render()};
+ACT['document-lock']=()=>{documentLock();closeModal();render()};
+FORMS['document-filter']=fd=>{documentState().query=String(fd.get('query')||'');documentTouch();render()};
+FORMS['document-unlock']=async(fd,form)=>{
+ if(documentPending)return;
+ const profile=documentProfile(),epoch=documentEpoch;
+ documentPending=true;
+ try{
+  const session=await docVault.unlock(profile,String(fd.get('password')||''));
+  if(epoch!==documentEpoch||profile!==documentProfile()||!form.isConnected)return;
+  if(!session.store.revision)session.store=await docVault.save(profile,session.key,session.store,[],{});
+  if(epoch!==documentEpoch||profile!==documentProfile())return;
+  documentSession=session;documentTouch();render();
+ }catch(error){documentMessage(error)}
+ finally{documentPending=false}
+};
+async function documentSave(session,docs,files){
+ if(documentCurrent()!==session)throw Error('conflict');
+ const store=await docVault.save(session.profile,session.key,session.store,docs,files);
+ if(documentCurrent()!==session)return false;
+ Object.assign(session,{docs,store});documentTouch();return true;
+}
+function documentEditor(doc={},inbox=''){
+ if(!documentCurrent())return;
+ const data=documentLinkOptions().map(link=>[documentLinkKey(link),link.title]);
+ openModal(doc.id?'Редагувати документ':'Новий документ',utilityForm('document-save',
+ renovationHidden('id',doc.id)+renovationHidden('inbox',inbox)+homeInput('Назва','title',doc.title,'text','required maxlength="120"')+
+ homeSelect('Категорія','category',documentCategories,doc.category,'Без категорії')+
+ homeInput('Власна категорія','custom',documentCategories.includes(doc.category)?'':doc.category)+homeInput('Папка','folder',doc.folder)+
+ homeInput('Опис','description',doc.description)+homeInput('Організація','organization',doc.organization)+homeInput('Номер документа','number',doc.number)+
+ homeSelect('Дім','space',homeOptions('space',null,doc.spaceId),doc.spaceId,'Без дому')+
+ homeSelect('Кімната','room',homeOptions('room',null,doc.roomId),doc.roomId,'Без кімнати')+
+ homeInput('Дата документа','date',doc.date,'date')+homeInput('Початок дії','start',doc.start,'date')+homeInput('Завершення дії','expires',doc.expires,'date')+
+ homeInput('Попередження за днів','warning',doc.warning||14,'number','min="1" max="365"')+homeInput('Теги','tags',(doc.tags||[]).join(', '))+
+ `<label class="cb"><input type="checkbox" name="renew" ${doc.renew?'checked':''}> Потребує оновлення</label>`+
+ `<label class="cb"><input type="checkbox" name="private" ${doc.private===false&&!inbox?'':'checked'} ${inbox?'disabled':''}> Особистий документ</label>`+
+ '<p class="sub f-wide">Сімейна позначка визначає сумісність зв’язків. Цей сейф залишається локальним.</p>'+
+ `<fieldset class="f f-wide"><legend>Пов’язані записи</legend>${renovationChecks('link',data,(doc.links||[]).map(documentLinkKey))}</fieldset>`+
+ '<label class="f f-wide"><span>Вкласти файли</span><input type="file" name="files" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.txt"></label>'+
+ homeInput('Коментар до версії','versionNote')));
+}
+ACT['document-new']=()=>documentEditor();
+ACT['document-edit']=(_button,id)=>{const doc=documentRow(id);if(doc)documentEditor(doc)};
+FORMS['document-save']=async(fd,form)=>{
+ const session=documentCurrent(),get=utilityGet(fd),id=get('id'),inbox=get('inbox');
+ if(!session||documentPending||get('profile')!==profileIdentity()||!get('title'))return;
+ const existing=documentRow(id),{entry,rows}=deviceInboxEntry(inbox);
+ if(id&&!existing||inbox&&!entry)return;
+ const doc={...existing,id:existing?.id||(inbox?'document-inbox-'+inbox:uid()),title:get('title'),category:get('custom')||get('category'),folder:get('folder'),
+  description:get('description'),organization:get('organization'),number:get('number'),spaceId:get('space'),roomId:get('room'),
+  date:get('date'),start:get('start'),expires:get('expires'),warning:Number(get('warning'))||14,
+  tags:get('tags').split(',').map(value=>value.trim()).filter(Boolean).slice(0,20),renew:fd.has('renew'),
+  private:!!inbox||fd.has('private'),owner:existing?.owner||Cloud.user?.id||'local',updated:Date.now(),created:existing?.created||Date.now(),
+  links:[...new Set(fd.getAll('link'))].map(documentLinkData),versions:[...(existing?.versions||[])]};
+ if(doc.start&&doc.expires&&doc.start>doc.expires||!documentLinksAllowed(doc))return homeFail('Перевірте дати, доступ до дому та пов’язані записи');
+ documentPending=true;
+ try{
+  const files={...session.store.files};
+  const uploads=fd.getAll('files').filter(file=>file?.size);
+  if(uploads.length>10)throw Error('size');
+  for(const file of uploads){
+   const {bytes,...info}=await docVault.fileData(file);
+   if(doc.versions.some(v=>v.hash===info.hash))continue;
+   const version=uid();
+   files[version]=await docVault.seal(session.key,session.profile,'file:'+version,bytes);
+   doc.versions.push({...info,id:version,created:Date.now(),author:Cloud.user?.id||'local',note:get('versionNote')});
+   doc.active=version;
+  }
+  if(!form.isConnected||documentCurrent()!==session)return;
+  const docs=appliances.upsert(session.docs,doc);
+  if(await documentSave(session,docs,files)){
+   if(entry){entry.status='processed';entry.target={kind:'documents',id:doc.id,store:Cloud.profile||KEY,committed:true};writeInbox(profileIdentity(),rows)}
+   render();documentDetail(doc);
+  }
+ }catch(error){documentMessage(error)}
+ finally{documentPending=false}
+};
+function documentDetail(doc){
+ const allowed=documentLinksAllowed(doc),choices=documentLinkOptions(),status=documentStatus(doc);
+ const links=doc.links.map(link=>choices.find(candidate=>documentLinkKey(candidate)===documentLinkKey(link))).filter(Boolean);
+ openModal(doc.title,`<div class="home41">
+ <p class="sub">${esc([doc.category,doc.folder,status,doc.expires,doc.private?'Особистий':'Сімейний · локальний'].filter(Boolean).join(' · '))}</p>
+ <p>${esc(doc.description||'')}</p><p>${esc([doc.organization,doc.number,doc.date].filter(Boolean).join(' · '))}</p>
+ ${allowed?'':'<p>Один зі зв’язаних записів недоступний. Перегляньте зв’язки.</p>'}
+ <div class="actions">${homeButton('document-edit','Редагувати / додати файл',doc.id)}
+ ${doc.trash?homeButton('document-state','Відновити',doc.id,'restore'):
+ homeButton('document-state',doc.archived?'Відновити':'В архів',doc.id,doc.archived?'restore':'archive')+homeButton('document-state','У кошик',doc.id,'trash')}
+ ${doc.trash?homeButton('document-delete','Видалити остаточно',doc.id):''}
+ ${!doc.trash&&doc.expires?homeButton('document-remind','Нагадати про термін',doc.id):''}</div>
+ <h3>Пов’язані записи</h3>${links.map(link=>homeButton(link.action,link.title,link.part?utilityKey(link.id,link.part):link.id)).join('')||'<p>Зв’язків немає.</p>'}
+ <h3>Версії та вкладення</h3>${doc.versions.map((v,index)=>`<article class="card home-panel"><h4>Версія ${index+1}${v.id===doc.active?' · поточна':''} · ${esc(v.name)}</h4>
+ <p class="sub">${esc([v.mime,Math.ceil(v.size/1024)+' КіБ',new Date(v.created).toLocaleDateString('uk-UA'),v.note].filter(Boolean).join(' · '))}</p>
+ <details><summary>SHA-256</summary><p class="document-hash">${esc(v.hash)}</p></details>
+ <div class="actions">${homeButton('document-preview','Відкрити',utilityKey(doc.id,v.id))}
+ ${homeButton('document-download','Завантажити',utilityKey(doc.id,v.id))}
+ ${v.id!==doc.active?homeButton('document-version','Зробити поточною',utilityKey(doc.id,v.id)):''}</div></article>`).join('')||'<p>Вкладень немає.</p>'}
+ </div>`);
+}
+ACT['document-open']=(_button,id)=>{const doc=documentRow(id);if(doc){documentTouch();documentDetail(doc)}};
+function documentObject(bytes,media){
+ const url=URL.createObjectURL(new Blob([bytes],{type:media}));documentUrls.add(url);return url;
+}
+async function documentAccess(value,download){
+ const [id,key]=deviceRecordKey(value),doc=documentRow(id),v=find(doc?.versions||[],key),session=documentCurrent(),epoch=documentEpoch,modalContent=$('#mb').firstElementChild;
+ if(!doc||!v||!session)return;
+ try{
+  const bytes=await docVault.readFile(session,v);
+  if(documentCurrent()!==session||documentEpoch!==epoch||$('#modal').hidden||$('#mb').firstElementChild!==modalContent)return;
+  documentTouch();
+  if(download){
+   const url=documentObject(bytes,'application/octet-stream'),link=document.createElement('a');
+   link.href=url;link.download=v.name;link.click();
+   setTimeout(()=>{URL.revokeObjectURL(url);documentUrls.delete(url)},1000);return;
+  }
+  openModal(v.name,`<p class="sub">${esc(v.mime)} · ${Math.ceil(v.size/1024)} КіБ</p><div id="document-preview"></div>
+  <div class="actions">${homeButton('document-download','Завантажити',value)}${homeButton('document-open','До документа',doc.id)}</div>`);
+  const container=$('#document-preview');
+  if(v.mime.startsWith('image/')){
+   const img=document.createElement('img');img.alt='Перегляд вкладення';img.className='document-image';img.src=documentObject(bytes,v.mime);container.append(img);
+  }else if(v.mime==='application/pdf'){
+   const frame=document.createElement('iframe');frame.title='Ізольований перегляд PDF';frame.setAttribute('sandbox','');
+   frame.referrerPolicy='no-referrer';frame.className='document-pdf';frame.src=documentObject(bytes,v.mime);container.append(frame);
+   const note=document.createElement('p');note.textContent='Якщо браузер блокує перегляд PDF у пісочниці, завантажте файл.';container.append(note);
+  }else if(v.mime==='text/plain'){
+   const text=document.createElement('pre');text.className='document-text';
+   text.textContent=new TextDecoder('utf-8',{fatal:true}).decode(bytes.slice(0,Math.min(bytes.length,65536)));container.append(text);
+  }
+ }catch(error){documentMessage(error)}
+}
+ACT['document-preview']=(_button,value)=>documentAccess(value,false);
+ACT['document-download']=(_button,value)=>documentAccess(value,true);
+async function documentUpdate(id,mutate){
+ const session=documentCurrent(),original=documentRow(id);
+ if(!session||!original||documentPending)return;
+ documentPending=true;
+ try{
+  const docs=structuredClone(session.docs),doc=find(docs,id),files={...session.store.files};
+  mutate(doc,docs,files);
+  if(await documentSave(session,docs,files)){
+   render();if(find(docs,id))documentDetail(doc);else closeModal();
+  }
+ }catch(error){documentMessage(error)}
+ finally{documentPending=false}
+}
+ACT['document-version']=(_button,value)=>{
+ const [id,key]=deviceRecordKey(value);return documentUpdate(id,doc=>{if(find(doc.versions,key))doc.active=key});
+};
+ACT['document-state']=(button,id)=>{
+ const op=button.dataset.v;
+ return documentUpdate(id,doc=>{doc.trash=op==='trash';doc.archived=op==='archive'||op==='trash'&&doc.archived});
+};
+ACT['document-delete']=async(_button,id)=>{
+ const session=documentCurrent(),doc=documentRow(id);
+ if(!doc?.trash||!await ask('Остаточно видалити документ і всі його версії з цього пристрою?','Видалити')||session!==documentCurrent())return;
+ return documentUpdate(id,(doc,docs,files)=>{
+  for(const version of doc.versions)delete files[version.id];
+  docs.splice(docs.indexOf(doc),1);
+ });
+};
+ACT['document-remind']=(_button,id)=>{
+ const doc=documentRow(id);if(!doc?.expires)return;
+ const key='vault-reminder-'+id,task=find(S.tasks,key);
+ if(task){ACT.tedit(null,key);return}
+ const before=structuredClone(S);
+ S.tasks.push({id:key,title:'Перевірити термін документа',due:addDays(doc.expires,-doc.warning),cat:'home',
+  prio:'mid',private:true,status:'todo',done:false,subs:[],created:Date.now()});
+ if(homePersist(before)){render();ACT.tedit(null,key)}
+};
+ACT['document-backup']=async()=>{
+ const session=documentCurrent();if(!session)return;
+ try{
+  for(const doc of session.docs)for(const version of doc.versions)await docVault.readFile(session,version);
+  if(session!==documentCurrent())return;
+  await saveFile('miy-prostir-document-vault-v1.json',docVault.archive(session),'application/json');
+ }catch(error){documentMessage(error)}
+};
+ACT['document-restore']=()=>{
+ if(!documentCurrent())return;
+ openModal('Відновити сейф',utilityForm('document-restore',
+ '<label class="f"><span>Зашифрований архів сейфа</span><input type="file" name="file" accept=".json,application/json" required></label>'+
+ homeInput('Пароль архіву','password','','password','required minlength="12" autocomplete="off"')+
+ '<p class="sub f-wide">Відновлення перевірить вкладення, профіль та зв’язки. Ідентичні записи залишаються без змін. Конфлікт зупинить увесь імпорт.</p>','Перевірити й відновити'));
+};
+FORMS['document-restore']=async(fd,form)=>{
+ const session=documentCurrent(),file=fd.get('file');
+ if(!session||documentPending||!file?.size||file.size>48*1024*1024)return homeFail('Оберіть архів до 48 МіБ');
+ documentPending=true;
+ try{
+  const next=await docVault.restore(session,await file.text(),String(fd.get('password')||''),documentLinksAllowed);
+  if(!form.isConnected||session!==documentCurrent())return;
+  if(await documentSave(session,next.docs,next.files)){closeModal();render();toast('Сейф відновлено')}
+ }catch(error){documentMessage(error)}
+ finally{documentPending=false}
+};
+quickTitles.documents='Документ дому';conversions.documents='documents';
+const previousDocumentInbox=ACT.inboxtarget;
+ACT.inboxtarget=(button,id)=>{
+ if(button.dataset.v!=='documents')return previousDocumentInbox(button,id);
+ const {entry}=deviceInboxEntry(id);if(!entry)return;
+ if(!documentCurrent())return homeFail('Спочатку відкрийте сейф у «Документи дому»');
+ documentEditor({title:(entry.text||'').split('\n')[0].slice(0,120)},id);
+};
+const documentWidgets={
+ docRenew:['Документи, які потрібно оновити',doc=>['Потребує оновлення','Завершився'].includes(documentStatus(doc))],
+ docWarranties:['Гарантії завершуються',doc=>doc.category==='Гарантії'&&documentStatus(doc)==='Скоро завершується'],
+ docRecent:['Нещодавні документи',()=>true],
+ docUnsorted:['Документи без категорії',doc=>!doc.category],
+ docUpcoming:['Найближчі терміни',doc=>documentStatus(doc)==='Скоро завершується']
+};
+for(const [id,[title,filter]] of Object.entries(documentWidgets)){
+ WDEF[id]=title;WLINK[id]='#home';
+ WR[id]=()=>documentCurrent()?documentOpenRows().filter(filter).sort((a,b)=>id==='docRecent'?b.updated-a.updated:(a.expires||'9999').localeCompare(b.expires||'9999')).slice(0,4)
+  .map(doc=>homeButton('document-open',doc.title+(doc.expires&&id!=='docRecent'?' · '+doc.expires:''),doc.id)).join('')||wempty('Записів немає'):wempty('Сейф заблоковано');
+ DEF_DASH.push({id,size:'M',color:'#a9ead1',hidden:true});
+ if(!S.prefs.dash.some(widget=>widget.id===id))S.prefs.dash.push({...DEF_DASH.at(-1)});
+}
+window.addEventListener('pagehide',()=>{documentLock();closeModal();render()});
 
 offl();route();Cloud.init();
 }

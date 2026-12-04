@@ -48,7 +48,7 @@
    ids.add(doc.id);
    for(const v of doc.versions){
     if(!v||typeof v.id!=='string'||!/^\w[\w-]{0,100}$/.test(v.id)||!Number.isSafeInteger(v.size)||v.size<1||v.size>maxFile||
-     !Object.values(typeByExt).includes(v.mime)||!/^\p{ASCII}{1,64}$/u.test(v.hash)||!(/^[0-9a-f]{64}$/.test(v.hash))||expected.has(v.id)||!Object.hasOwn(files,v.id))throw Error('integrity');
+     !Object.values(typeByExt).includes(v.mime)||!(/^[0-9a-f]{64}$/.test(v.hash))||expected.has(v.id)||!Object.hasOwn(files,v.id))throw Error('integrity');
     expected.add(v.id);
    }
    if(doc.active&&!doc.versions.some(v=>v.id===doc.active))throw Error('integrity');
@@ -78,7 +78,7 @@
    let failure;
    request.onsuccess=()=>{
     if((request.result?.revision||0)!==revision){failure=Error('conflict');tx.abort();return}
-    store.put(value,profile);
+    try{store.put(value,profile)}catch(error){failure=error;tx.abort()}
    };
    tx.oncomplete=resolve;
    tx.onabort=()=>reject(failure||tx.error||Error('write'));
@@ -110,12 +110,12 @@
   const pack=entry=>({iv:bytesToB64(entry.iv),data:bytesToB64(entry.data)});
   const {schema,revision,salt,files,manifest}=session.store;
   if(!revision)throw Error('format');
-  return JSON.stringify({format:'mp-document-vault',schema,profile:session.profile,revision,salt:bytesToB64(salt),
+  return JSON.stringify({format:'mp-document-vault',schema,revision,salt:bytesToB64(salt),
    manifest:pack(manifest),files:Object.fromEntries(Object.entries(files).map(([id,entry])=>[id,pack(entry)]))});
  }
  async function restore(session,json,password,allowed){
   const pack=JSON.parse(json);
-  if(pack.format!=='mp-document-vault'||pack.schema!==schema||pack.profile!==session.profile||
+  if(pack.format!=='mp-document-vault'||pack.schema!==schema||
    !Number.isSafeInteger(pack.revision)||pack.revision<1||!pack.files||Object.keys(pack.files).length>4000)throw Error('format');
   const unpack=entry=>({iv:b64ToBytes(entry.iv),data:b64ToBytes(entry.data)});
   const salt=b64ToBytes(pack.salt);
