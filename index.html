@@ -9337,11 +9337,12 @@ function utilityServiceCard(row){
  const data=row.utility;
  const bills=(data.bills||[]).map(bill=>utilityModel.billState(bill,utilityOps(row),today()));
  const next=(data.bills||[]).filter(bill=>utilityModel.billState(bill,utilityOps(row),today()).outstanding>0).map(bill=>bill.due).filter(Boolean).sort()[0];
+ const pending=(data.bills||[]).filter(bill=>bill.official==null&&bill.status!=='Скасовано').length;
  const last=(data.meters||[]).flatMap(meter=>meter.zones.flatMap(zone=>utilityModel.history(meter,zone).slice(-1))).sort((a,b)=>b.date.localeCompare(a.date))[0];
  return `<article class="card home-tile" style="--room-color:#a9ead1"><h3>${esc(row.title)}</h3>
  <p class="sub">${esc([homeRow(row.spaceId)?.title,data.provider,data.type,data.status].filter(Boolean).join(' · '))}</p>
  <p>До сплати · ${esc(utilityMoney(bills.reduce((sum,bill)=>sum+Math.max(0,bill.outstanding||0),0),data.currency))}
- ${next?' · '+esc(next):''}</p>${last?`<p class="sub">Останнє показання · ${esc(last.date)} · ${esc(last.value)}</p>`:''}
+ ${next?' · '+esc(next):''}</p>${pending?`<p class="sub">Очікують підтвердження · ${pending}</p>`:''}${last?`<p class="sub">Останнє показання · ${esc(last.date)} · ${esc(last.value)}</p>`:''}
  ${homeButton('utility-open','Відкрити',row.id)}</article>`;
 }
 function utilityDetail(row){
@@ -9360,7 +9361,7 @@ function utilityDetail(row){
  <h3>Тарифи</h3>${(u.tariffs||[]).map(tariff=>utilityTariffCard(row,tariff)).join('')||'<p>Тарифів немає.</p>'}</div>`);
 }
 ACT['utility-create-series']=(_button,id)=>{
- const row=utilityService(id);if(row)recurringModal({title:row.title,scope:row.private?'personal':'family'},'utilities');
+ const row=utilityService(id);if(row&&canWriteRecurring())recurringModal({title:row.title,cur:row.utility.currency,scope:row.private?'personal':'family'},'utilities');
 };
 ACT['utility-link-series']=(_button,id)=>{
  const row=utilityService(id);if(!row)return;
@@ -9377,7 +9378,11 @@ ACT['utility-open']=(_button,id)=>{const row=utilityService(id);if(row)utilityDe
 function utilityAnalytics(row,month){
  const from=month+'-01',to=addDays(Daily.monthStep(from,1),-1),u=row.utility;
  const current=utilityModel.cost(u,from,to),previous=utilityModel.cost(u,Daily.monthStep(from,-1),addDays(from,-1));
- const physical=new Map();
+ const physical=new Map(),earlier=new Map();
+ for(const part of previous.parts){
+  const type=(u.meters||[]).find(meter=>meter.id===part.meter)?.resource||u.type;
+  const key=type+' · '+part.unit;earlier.set(key,(earlier.get(key)||0n)+utilityModel.quantity(part.amount));
+ }
  for(const part of current.parts){
   const type=(u.meters||[]).find(meter=>meter.id===part.meter)?.resource||u.type;
   const key=type+' · '+part.unit;
@@ -9387,7 +9392,12 @@ function utilityAnalytics(row,month){
  const paid=bills.reduce((sum,bill)=>sum+utilityModel.billState(bill,utilityOps(row),today()).paid,0);
  const debts=(u.bills||[]).filter(bill=>bill.due&&bill.due<today()).reduce((sum,bill)=>sum+Math.max(0,utilityModel.billState(bill,utilityOps(row),today()).outstanding||0),0);
  return `<section class="card home-panel"><h3>${esc(row.title)} · ${esc(homeRow(row.spaceId)?.title||'')}</h3>
- ${[...physical].map(([unit,amount])=>`<p>${esc(unit)} · ${esc(utilityModel.display(amount))}</p>`).join('')||'<p>Недостатньо показань.</p>'}
+ ${[...physical].map(([unit,amount])=>{
+  const prior=earlier.get(unit),max=prior==null||prior<amount?amount:prior;
+  const value=n=>max>0n?Number(n*100n/max):0;
+  return `<p>${esc(unit)} · ${esc(utilityModel.display(amount))}</p><label class="utility-chart">Поточний період <meter max="100" value="${value(amount)}"></meter></label>
+  ${prior==null?'':`<label class="utility-chart">Попередній період · ${esc(utilityModel.display(prior))} <meter max="100" value="${value(prior)}"></meter></label>`}`;
+ }).join('')||'<p>Недостатньо показань.</p>'}
  <p>Розрахунок ${esc(utilityMoney(current.total,u.currency))} · Попередній період ${esc(utilityMoney(previous.total,u.currency))} · Сплачено ${esc(utilityMoney(paid,u.currency))}</p>
  <p>Прострочений залишок ${esc(utilityMoney(debts,u.currency))}</p>
  ${current.parts.map(part=>`<p class="sub">${esc(part.zone+' · '+part.amount+' '+part.unit)} · ${esc(utilityMoney(part.minor,u.currency))}</p>`).join('')}
