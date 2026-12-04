@@ -5779,6 +5779,132 @@ function recurringDashboard(currency,publicOnly=false){
 }
 ACT['rec-go-agenda']=()=>{U.ft='finance-agenda';if(U.view==='fin')render();else go('fin')};
 
+const analytics=window.MPAnalytics;
+const analysisViews={all:'Загальний огляд',income:'Доходи',expense:'Витрати',budget:'Бюджети',accounts:'Рахунки',funds:'Накопичення',debt:'Борги та кредити',subscriptions:'Підписки',trends:'Динаміка',net:'Чистий капітал'};
+const analysisPeriods={today:'Сьогодні',week:'Тиждень',month:'Поточний місяць',previous:'Попередній місяць',financial:'Фінансовий місяць',quarter:'Квартал',year:'Рік',custom:'Свій період'};
+const analysisLabels={income:'Звичайні доходи',consumer:'Споживчі витрати',financial:'Фінансові витрати',financeIncome:'Фінансові надходження',
+ principalOut:'Погашення тіла боргу',principalIn:'Повернення виданого тіла боргу',borrowed:'Отримані позики',issued:'Видані позики',
+ settlements:'Спільні компенсації нетто',internal:'Внутрішні перекази',flow:'Чистий грошовий потік',difference:'Різниця доходів і витрат',
+ regular:'Регулярні споживчі витрати',irregular:'Нерегулярні споживчі витрати',essential:'Необхідні витрати',optional:'Інші споживчі витрати'};
+const analysisDefinitions={income:'Фактичні звичайні надходження, без отриманих позик.',consumer:'Підтверджені покупки за вирахуванням повернень.',
+ financial:'Сплачені відсотки та комісії.',flow:'Зовнішні надходження мінус відтоки, включно з рухом тіла боргу.',
+ difference:'Звичайні й фінансові надходження мінус споживчі та фінансові витрати.',internal:'Оборот переміщень між власними рахунками.',
+ principalOut:'Тіло отриманих позик, сплачене за період.'};
+function financeAnalysisPrefs(){
+ const now=today(),current=analytics.dates('month',now,period(now)),previous=analytics.dates('previous',now,period(now));
+ return U.analysis||{view:'all',kind:'month',...current,otherFrom:previous.from,otherTo:previous.to,currency:base()};
+}
+function activeAnalysisData(){
+ const prefs=financeAnalysisPrefs(),essential=S.prefs.financeEssential||[];
+ const input={today:today(),currency:prefs.currency,base:base(),rate:historicalRate,allow:scopeOk,essential};
+ const actual=analytics.report(S.finTx,{...input,from:prefs.from,to:prefs.to});
+ const previous=analytics.report(S.finTx,{...input,from:prefs.otherFrom,to:prefs.otherTo});
+ return {prefs,actual,previous};
+}
+function analyticMoney(metric,cur){
+ return metric.value===null?`Частково: ${money(metric.known,cur)} · без курсу або даних ${metric.missing.join(', ')}`:money(metric.value,cur);
+}
+function analysisControls(prefs){
+ return `<form class="card daily-controls analysis-controls" data-form="analytics-filter">
+ ${filterField('Розділ','view',analysisViews,prefs.view)}
+ ${filterField('Період','kind',analysisPeriods,prefs.kind)}
+ <label class="f"><span>Від</span><input name="from" type="date" value="${esc(prefs.from)}" required></label>
+ <label class="f"><span>До</span><input name="to" type="date" value="${esc(prefs.to)}" required></label>
+ <label class="f"><span>Порівняти від</span><input name="otherFrom" type="date" value="${esc(prefs.otherFrom)}" required></label>
+ <label class="f"><span>Порівняти до</span><input name="otherTo" type="date" value="${esc(prefs.otherTo)}" required></label>
+ ${filterField('Валюта звіту','currency',debtCurrencies(),prefs.currency)}
+ <label class="f"><span>Необхідні категорії</span><select name="essential" multiple>${planningOptions(planningCategories(),S.prefs.financeEssential)}</select></label>
+ <button class="btn pri">Застосувати</button></form>`;
+}
+FORMS['analytics-filter']=fd=>{
+ const kind=fd.get('kind'),now=today(),range=kind==='custom'?{from:fd.get('from'),to:fd.get('to')}:analytics.dates(kind,now,period(now));
+ const otherFrom=fd.get('otherFrom'),otherTo=fd.get('otherTo');
+ if(![range.from,range.to,otherFrom,otherTo].every(validDebtDate)||range.from>range.to||otherFrom>otherTo){
+  toast('Перевірте межі періодів','err');return;
+ }
+ S.prefs.financeEssential=fd.getAll('essential');
+ U.analysis={view:fd.get('view'),kind,...range,otherFrom,otherTo,currency:fd.get('currency')};return 1;
+};
+function metricCards(keys,actual,previous,cur){
+ return `<div class="sstats analytic-stats">${keys.map(key=>{
+  const a=actual.metrics[key],p=previous.metrics[key];
+  return `<article class="sstat"><b>${esc(analyticMoney(a,cur))}</b><span>${analysisLabels[key]}</span>
+   <p class="sub">Порівняння: ${esc(analyticMoney(p,cur))}</p><button class="btn sm" data-act="analysis-metric" data-id="${esc(key)}">Операції</button>
+   ${analysisDefinitions[key]?`<details><summary>Розрахунок</summary><p>${analysisDefinitions[key]}</p></details>`:''}</article>`;
+ }).join('')}</div>`;
+}
+function analyzeGroups(groups,previous,cur,kind,metrics){
+ const rows=groups.filter(row=>row.kind===kind).sort((a,b)=>b.money.known-a.money.known);
+ if(!rows.length)return empty('Немає даних за період','Проведіть операцію або оберіть інші дати.');
+ const complete=rows.every(row=>row.money.value!==null),positive=rows.filter(row=>row.money.known>0);
+ const total=positive.reduce((sum,row)=>sum+row.money.known,0),net=kind==='expense'?
+  (metrics.consumer.value===null||metrics.financial.value===null?null:metrics.consumer.value+metrics.financial.value):
+  (metrics.income.value===null||metrics.financeIncome.value===null?null:metrics.income.value+metrics.financeIncome.value);
+ const items=rows.slice(0,40);
+ const chart=complete&&total>0&&positive.length<=200&&!S.prefs.finHide?financeDonut(positive,total):'';
+ return `<section class="card stage-record"><h2>${kind==='income'?'Структура доходів':'Структура витрат'}</h2>${chart}
+ ${kind==='expense'?'<p class="sub">Кільце відображає додатні суми категорій. Повернення зі знаком мінус залишаються у списку.</p>':''}
+ <ul class="list">${items.map(row=>{
+  const name=[catOf2(row.id)?.name||row.id,row.sub].filter(Boolean).join(' › ');
+  const prior=previous.find(p=>p.kind===kind&&p.id===row.id&&p.sub===row.sub);
+  const share=row.money.value===null||!net?null:Math.round(row.money.known*100/net);
+  return `<li class="analytic-category"><div class="ch"><button class="linkbtn" data-act="analysis-category" data-id="${esc(JSON.stringify([kind,row.id,row.sub]))}">${esc(name)}</button>
+  <b>${esc(analyticMoney(row.money,cur))}</b></div>
+  ${!S.prefs.finHide?`<progress value="${Math.max(0,row.money.known)}" max="${Math.max(1,...items.map(x=>x.money.known))}" aria-label="${esc(name)}"></progress>`:''}
+  <p class="sub">${share===null||S.prefs.finHide?'':share+'% · '}Порівняння: ${esc(prior?analyticMoney(prior.money,cur):money(0,cur))}</p></li>`;
+ }).join('')}</ul>${rows.length>40?'<p class="sub">Показано перші 40 категорій і підкатегорій.</p>':''}</section>`;
+}
+function financeDonut(rows,total){
+ let offset=0;
+ const circles=rows.map(row=>{
+  const width=row.money.known/total*100,start=offset;offset+=width;
+  const color=catOf2(row.id)?.color||'#FF9854',safe=/^#[\da-f]{6}$/i.test(color)?color:'#FF9854';
+  return `<circle cx="55" cy="55" r="42" pathLength="100" fill="none" stroke="${safe}" stroke-width="17" stroke-dasharray="${width} ${100-width}" stroke-dashoffset="${-start}"/>`;
+ }).join('');
+ return `<svg class="analysis-ring" viewBox="0 0 110 110" aria-hidden="true"><g transform="rotate(-90 55 55)">${circles}</g></svg>`;
+}
+function analysisTransactions(title,ids){
+ const set=new Set(ids),rows=S.finTx.filter(row=>set.has(row.id)&&scopeOk(row)).sort((a,b)=>b.date.localeCompare(a.date));
+ openModal(title,`<p class="sub">Операцій: ${rows.length}</p><ul class="list">${rows.slice(0,100).map(txRow).join('')||'<li>Немає операцій</li>'}</ul>`);
+}
+ACT['analysis-category']=(_button,id)=>{
+ const [kind,cat,sub]=JSON.parse(id),{actual}=activeAnalysisData();
+ const ids=actual.groups.find(row=>row.kind===kind&&row.id===cat&&row.sub===sub)?.ids||[];
+ analysisTransactions(catOf2(cat)?.name||cat,ids);
+};
+ACT['analysis-metric']=(_button,id)=>{
+ const {prefs}=activeAnalysisData();
+ const eligible={
+  income:['income'],consumer:['expense','refund'],financial:['fee','transfer','debtOut'],financeIncome:['debtIn'],
+  principalOut:['debtOut'],principalIn:['debtIn'],borrowed:['debtIn'],issued:['debtOut'],settlements:['settlementIn','settlementOut'],
+  internal:['transfer','save','unsave'],regular:['expense','refund'],irregular:['expense','refund'],essential:['expense','refund'],optional:['expense','refund']
+ };
+ const matches=row=>{
+  if(!eligible[id]?.includes(row.type)&&eligible[id])return false;
+  if(id==='financial')return row.type==='fee'||!!row.fee||!!row.interest;
+  if(id==='principalOut'||id==='principalIn')return row.debtRole==='repay'&&row.principal>0;
+  if(id==='borrowed'||id==='issued')return row.debtRole==='originate';
+  if(id==='financeIncome')return !!(row.interest||row.fee);
+  if(id==='regular'||id==='irregular')return !!(row.seriesId||row.payId)===(id==='regular');
+  if(id==='essential'||id==='optional')return (row.splits?.length?row.splits:[row]).some(part=>(S.prefs.financeEssential||[]).includes(part.catId)===(id==='essential'));
+  return true;
+ };
+ const ids=S.finTx.filter(row=>scopeOk(row)&&financeLedger.posted(row)&&row.date>=prefs.from&&row.date<=prefs.to&&row.date<=today()&&matches(row)).map(row=>row.id);
+ analysisTransactions(analysisLabels[id],ids);
+};
+function analysisScreen(){
+ const {prefs,actual,previous}=activeAnalysisData(),cur=prefs.currency,section=prefs.view;
+ let contents='';
+ if(section==='all')contents=metricCards(['income','consumer','financial','principalOut','flow','difference'],actual,previous,cur);
+ if(section==='income')contents=metricCards(['income','financeIncome','borrowed','principalIn'],actual,previous,cur)+analyzeGroups(actual.groups,previous.groups,cur,'income',actual.metrics);
+ if(section==='expense')contents=metricCards(['consumer','financial','regular','irregular','essential','optional'],actual,previous,cur)+
+  `<p>Середнє за день ${esc(analyticMoney(actual.perDay,cur))} · За 30 днів ${esc(analyticMoney(actual.perMonth,cur))}</p>`+
+  analyzeGroups(actual.groups,previous.groups,cur,'expense',actual.metrics)+`<section class="card stage-record"><h2>Найбільші покупки</h2><ul class="list">${actual.large.map(row=>`<li class="row"><button class="linkbtn" data-act="txedit" data-id="${esc(row.id)}">${esc(find(S.finTx,row.id)?.payee||row.date)}</button><b>${esc(analyticMoney(row.amount,cur))}</b></li>`).join('')}</ul></section>`;
+ if(['all','trends'].includes(section))contents+=analysisTrend(actual,previous,cur);
+ if(!contents)contents=analysisBalanceView(prefs,actual,previous);
+ return fhead('Аналітика')+analysisControls(prefs)+`<p class="sub">${esc(prefs.from+' — '+prefs.to+' · порівняння '+prefs.otherFrom+' — '+prefs.otherTo)}</p>`+contents;
+}
+
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
  if(!S.prefs.finance35Version)S.prefs.finance35Version=1;
@@ -5790,6 +5916,7 @@ V.fin=()=>{
  }
  const malformed=S.finTx.some(tx=>!Number.isSafeInteger(tx.amount));
  const incomplete=Cloud.hh&&!Cloud.ledger;
+ if(U.ft==='fana'){finEnsure();return analysisScreen()}
  if(U.ft==='finance-agenda'){finEnsure();return financialAgenda()}
  if(U.ft==='pay'){finEnsure();return regularScreen()}
  if(isFin()&&U.ft==='legacy-pay'){finEnsure();return fPay()}

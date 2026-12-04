@@ -57,7 +57,7 @@
   });
  }
  function report(rows,{from,to,today,currency,base,rate,allow=()=>true,essential=[]}){
-  const known=new Map(rows.map(row=>[row.id,row])),selected=rows.filter(row=>allow(row)&&ledger().posted(row)&&row.date>=from&&row.date<=to&&row.date<=today);
+  const known=new Map(rows.filter(allow).map(row=>[row.id,row])),selected=rows.filter(row=>allow(row)&&ledger().posted(row)&&row.date>=from&&row.date<=to&&row.date<=today);
   const fields=['income','consumer','financial','financeIncome','principalOut','principalIn','borrowed','issued','settlements','internal','flow','difference','regular','irregular','essential','optional'];
   const metrics=Object.fromEntries(fields.map(name=>[name,empty()]));
   const groups=new Map(),daily=new Map(),large=[];
