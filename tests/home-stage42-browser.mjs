@@ -69,6 +69,27 @@ try{
  assert.ok(state.tasks.some(task=>task.id==='legacy'));
  assert.equal(state.homeItems.filter(item=>item.homeType==='room').length,5);
  assert.equal(state.homeItems.find(item=>item.id==='lamp').txIds[0],'expense');
+ await page.setViewportSize({width:1320,height:930});
+ await page.locator('#q').fill('Протерти кухонні поверхні');
+ await page.locator('#sres').getByText('Протерти кухонні поверхні',{exact:true}).first().waitFor();
+ await page.locator('#q').fill('');
+ await page.locator('[data-act="home41-tab"][data-v="rooms"]').first().click();
+ await page.locator('.home-tile').filter({has:page.getByRole('heading',{name:'Кухня',exact:true})}).first().getByRole('button',{name:'Відкрити'}).click();
+ await page.locator('[data-act="home41-archive"]').click();
+ await page.locator('[data-act="home41-tab"][data-v="clean"]').first().click();
+ await page.locator('[data-act="chore-tab"][data-v="week"]').click();
+ assert.equal(await page.locator(`[data-act="tdone"][data-id^="${root.id}:chore:"]`).count(),0);
+ assert.equal((await stored()).tasks.find(task=>task.id===root.id).choreMarks[0].status,'done');
+ await page.goto(base+'#inbox');
+ await page.locator('[data-act="inboxnew"]').first().click();
+ await page.locator('form[data-form="inbox-edit"] textarea').fill('Вигадана чернетка обов’язку');
+ await page.locator('form[data-form="inbox-edit"] button.pri').click();
+ await page.locator('[data-act="inboxconvert"]').first().click();
+ await page.locator('[data-act="inboxtarget"][data-v="chores"]').click();
+ await form.locator('[name="title"]').fill('Підтверджений обов’язок');
+ assert.ok(!(await stored()).tasks.some(task=>task.title==='Підтверджений обов’язок'));
+ await form.getByRole('button',{name:'Зберегти'}).click();
+ assert.ok((await stored()).tasks.some(task=>task.title==='Підтверджений обов’язок'&&task.private));
  assert.deepEqual(errors,[]);
- console.log('Chromium 4.2: one task ID in home, Tasks and Calendar, checklist, shopping, offline completion and 4.1 fixture');
+ console.log('Chromium 4.2: one task ID in home, Tasks and Calendar, checklist, shopping, offline completion, room archive, search, Inbox confirmation and 4.1 fixture');
 }finally{await browser.close()}
