@@ -28,7 +28,7 @@
    for(const id of [row.accId,row.accTo])if(id&&!accounts.has(id))add('high','account','finTx',row);
    if(row.type==='transfer'&&(!row.accId||!row.accTo||row.accId===row.accTo||row.amountTo<0))add('high','transfer','finTx',row);
    if(!Array.isArray(row.splits)&&row.splits!==undefined||row.splits?.length&&
-    (!integer(row.amount)||!global.MPFinanceLedger.validSplit(row.amount,row.splits)))add('high','split','finTx',row);
+    (!integer(row.amount)||!row.splits.every(Boolean)||!global.MPFinanceLedger.validSplit(row.amount,row.splits)))add('high','split','finTx',row);
    if(row.refundOf&&!txs.has(row.refundOf))add('medium','refund','finTx',row);
    if(row.debtId&&!indexes.get('finDebts').has(row.debtId))add('high','debt','finTx',row);
    for(const entry of Array.isArray(row.importEntries)?row.importEntries:[]){

@@ -697,7 +697,7 @@ function normalize(d){const b=blank();if(!d||typeof d!=='object')return b;for(co
  if(!['list','cards','kanban','calendar'].includes(b.prefs.tview))b.prefs.tview='list';if(!['list','cards'].includes(b.prefs.sview))b.prefs.sview='list';if(!['month','week','day','year','agenda'].includes(b.prefs.cview))b.prefs.cview='week';if(!['system','light','dark'].includes(b.prefs.theme))b.prefs.theme='system';b.templates.forEach(t=>{if(!Array.isArray(t.items))t.items=[]});return b}
 let S;try{S=normalize(JSON.parse(localStorage.getItem(KEY)))}catch(e){S=blank()}
 let lastErr=0;
-function save(){window.__mpSched&&setTimeout(window.__mpSched,0);try{if(window.__mpCloud)window.__mpCloud.storeLocal();else localStorage.setItem(KEY,JSON.stringify(S));return true}catch(e){if(Date.now()-lastErr>4000){toast('Не вдалося зберегти: можливо, закінчилось місце в браузері (фото займають найбільше)','err');lastErr=Date.now()}}}
+function save(){try{if(window.__mpCloud)window.__mpCloud.storeLocal();else localStorage.setItem(KEY,JSON.stringify(S));window.__mpSched&&setTimeout(window.__mpSched,0);return true}catch(e){if(Date.now()-lastErr>4000){toast('Не вдалося зберегти: можливо, закінчилось місце в браузері (фото займають найбільше)','err');lastErr=Date.now()}}}
 
 const U={view:'today',tf:'open',tp:'',calM:today().slice(0,8)+'01',calSel:today(),shopTab:'all',shopCat:'',wl:'all',wc:'',rtag:'',week:weekStart(today()),open:new Set(),openT:new Set(),serv:{},share:null,sr:[],sp:30,edit:false,swOpen:'',ws:'',showDone:false,qpre:null,nf:[],keepScroll:false};
 
@@ -4062,8 +4062,8 @@ FORMS['daily-backup']=async (fd,form)=>{
 };
 function compatibleBackup(data){
  return data?.schema===1&&data.scope===backupScope()&&data.mode===backupMode()&&data.prefs&&
-  Array.isArray(data.inbox)&&Array.isArray(data.drafts)&&
-  (data.mode==='profile'||data.state&&typeof data.state==='object'&&Object.keys(blank()).every(key=>!Array.isArray(blank()[key])||['finReserves','finDebts','finShared'].includes(key)&&data.state[key]===undefined||Array.isArray(data.state[key])));
+  typeof data.prefs==='object'&&!Array.isArray(data.prefs)&&Array.isArray(data.inbox)&&Array.isArray(data.drafts)&&
+  (data.mode==='profile'||MPFinanceIntegrity.validBackupState(data.state,blank()));
 }
 FORMS['daily-restore']=async (fd,form)=>{
  const file=fd.get('file'),scope=backupScope();
