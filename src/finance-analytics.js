@@ -162,5 +162,55 @@
   }
   return {assets,liabilities,receivable,total:[...assets,...liabilities.map(row=>({...row,amount:-row.amount})),...(includeReceivable?receivable:[])]};
  }
- global.MPAnalytics={estimate,dates,report,accounts,netWorth,plus,result};
+ function forecast({from,to,accounts,reserves,events,currency,rates,includeExpected=true}){
+  const cash=new Map(),held=new Map(),buckets=new Map();
+  const movements=new Map(),keys=new Set(),flow=[];
+  const bump=(map,cur,amount)=>map.set(cur,map.get(cur)===null||amount===null?null:(map.get(cur)||0n)+BigInt(amount));
+  for(const account of accounts)bump(cash,account.cur,Number.isSafeInteger(account.amount)?account.amount:null);
+  for(const reserve of reserves){
+   const value=reserve.amount===null?null:BigInt(reserve.amount);
+   buckets.set(reserve.id,{...reserve,amount:value});
+   bump(held,reserve.cur,value);
+  }
+  for(const item of events){
+   if(keys.has(item.id)||item.date>to||!Number.isSafeInteger(item.amount)||!item.amount||item.amount<0&&item.kind!=='reserve')continue;
+   if(item.kind==='income'&&!includeExpected&&item.expected)continue;
+   keys.add(item.id);
+   const day=item.date<from?from:item.date;
+   if(!movements.has(day))movements.set(day,[]);
+   movements.get(day).push(item);flow.push({...item,date:day});
+  }
+  const evaluate=map=>estimate([...map].map(([cur,amount])=>({amount,cur})),currency,rates);
+  const free=()=>{
+   const map=new Map(cash);
+   for(const [cur,amount] of held)bump(map,cur,amount===null?null:-amount);
+   return evaluate(map);
+  };
+  const before={balance:evaluate(cash),reserved:evaluate(held),free:free()};
+  const daily=[],needs=empty();
+  for(let date=from;date<=to;date=recurring().plus(date,1)){
+   const scheduled=movements.get(date)||[];
+   for(const row of scheduled){
+    const amount=BigInt(row.amount),bucket=buckets.get(row.reserveId);
+    if(row.kind==='income')bump(cash,row.cur,amount);
+    if(row.kind==='expense')bump(cash,row.cur,-amount);
+    if(bucket&&bucket.cur===row.cur&&bucket.amount!==null){
+     if(row.kind==='reserve'){
+      const delta=amount<0n&&-amount>bucket.amount?-bucket.amount:amount;
+      bucket.amount+=delta;bump(held,row.cur,delta);
+     }else if(row.kind==='expense'){
+      const used=amount>bucket.amount?bucket.amount:amount;
+      bucket.amount-=used;bump(held,row.cur,-used);
+     }
+    }else if(row.kind==='reserve')moneyInto(needs,amount,row.cur,currency,rates(row.cur,currency));
+   }
+   daily.push({date,balance:evaluate(cash),reserved:evaluate(held),free:free()});
+  }
+  const minimum=key=>daily.reduce((min,row)=>row[key].value===null?min:
+   min===null||row[key].value<min[key].value?row:min,null);
+  const gap=daily.find(row=>row.balance.value!==null&&row.balance.value<0);
+  const reserveGap=daily.find(row=>row.free.value!==null&&row.free.value<0);
+  return {before,daily,minimum:minimum('balance'),minimumFree:minimum('free'),gap,reserveGap,flow,unassignedReserve:result(needs)};
+ }
+ global.MPAnalytics={estimate,dates,report,accounts,netWorth,forecast,plus,result};
 })(typeof window==='undefined'?globalThis:window);

@@ -1539,7 +1539,7 @@ const accOpts=(sel,flt=()=>true,empty)=>`${empty?`<option value="">${empty}</opt
 const sortedCategories=rows=>rows.slice().sort((a,b)=>(a.order??9999)-(b.order??9999));
 const catOpts=(type,sel)=>sortedCategories(S.finCats.filter(c=>c.type===type&&(!c.archived||c.id===sel))).map(c=>`<option value="${esc(c.id)}"${c.id===sel?' selected':''}>${esc(c.name)}</option>`).join('');
 const goalOpts=sel=>`<option value="">— без цілі —</option>`+S.finGoals.filter(g=>g.status!=='done').map(g=>`<option value="${esc(g.id)}"${g.id===sel?' selected':''}>${esc(g.title)}</option>`).join('');
-const FTABS=[['overview','Огляд','dash'],['ops','Операції','receipt'],['budget','Бюджети','scale'],['envelopes','Конверти','wallet'],['funds','Накопичення','piggy'],['debts','Борги','receipt'],['loans','Кредити','landmark'],['installments','Розстрочки','calendar'],['shared-expenses','Спільні витрати','userplus'],['accounts','Рахунки','card'],['subscriptions','Підписки','repeat'],['finance-agenda','Фінансовий календар','calendar'],['pay','Регулярні платежі','calclock'],['goals','Цілі','target'],['fana','Аналітика','stats'],['fset','Налаштування','sliders']];
+const FTABS=[['overview','Огляд','dash'],['ops','Операції','receipt'],['budget','Бюджети','scale'],['envelopes','Конверти','wallet'],['funds','Накопичення','piggy'],['debts','Борги','receipt'],['loans','Кредити','landmark'],['installments','Розстрочки','calendar'],['shared-expenses','Спільні витрати','userplus'],['accounts','Рахунки','card'],['subscriptions','Підписки','repeat'],['finance-agenda','Фінансовий календар','calendar'],['pay','Регулярні платежі','calclock'],['goals','Цілі','target'],['fana','Аналітика','stats'],['forecast','Прогноз','trendup'],['fset','Налаштування','sliders']];
 /* --- forms --- */
 function txSplitFields(t,cur){
  return `<details class="f-wide" ${t.splits?.length?'open':''}><summary>Розподіл витрати</summary><div id="fin-split-rows">${(t.splits||[]).map(row=>txSplitRow(row,cur)).join('')}</div><button type="button" class="btn sm" data-act="fin-split-add">Додати частину</button></details>`;
@@ -5982,6 +5982,98 @@ function analysisBalanceView(prefs,actual,previous){
  <span>${esc(item.date)} · ${esc(occurrenceStatuses[item.status])}</span><b>${esc(money(item.amount,item.cur))}</b></li>`).join('')||'<li>Немає нарахувань за період.</li>'}</ul></section>`;
 }
 
+const forecastKinds={salary:'До зарплати',month:'До кінця місяця',week:'7 днів',days30:'30 днів',days90:'90 днів',half:'6 місяців',year:'12 місяців',custom:'Свій період'};
+function forecastScope(item,publicOnly){
+ return publicOnly?!item.personal:U.fscope==='family'?!item.personal:U.fscope==='personal'?item.personal:true;
+}
+function forecastInputs(to,{publicOnly=false}={}){
+ const from=today(),history=addDays(from,-90);
+ const accounts=sourceAccounts().filter(publicOnly?a=>a.shared===true:accountScope);
+ const ids=new Set(accounts.map(a=>a.id));
+ const reserveInput=accounts.flatMap(a=>{
+  const book=reserveBook(a.id),bank=bankFund(book);
+  const current=accBal(a),available=reserveSourceBalance(a);
+  const legacy=Number.isSafeInteger(current)&&Number.isSafeInteger(available)?BigInt(Math.max(0,current-available)):null;
+  const rows=[{id:'legacy:'+a.id,cur:a.cur,amount:legacy}];
+  if(bank)return [...rows,{id:bank.id,cur:a.cur,amount:Number.isSafeInteger(current)?BigInt(Math.max(0,current)):null}];
+  const positions=book?reserves.usage(book,reserveRows(book),from).positions:new Map();
+  for(const [id,amount] of positions)rows.push({id,cur:a.cur,amount:amount>0n?amount:0n});
+  return rows;
+ });
+ const calendar=financeEvents(history,to).filter(item=>forecastScope(item,publicOnly)&&agendaOpen.has(item.status)&&item.remaining>0);
+ const events=[];
+ for(const item of calendar){
+  if(item.origin==='shared')continue;
+  const row=item.series,debt=item.debt;
+  if(item.account&&!ids.has(item.account)&&!(debt&&accOf(item.account)?.type==='credit')&&item.kind!=='transfer')continue;
+  if(item.kind==='transfer'){
+   const source=accOf(item.account),target=accOf(row?.toId);
+   if(ids.has(source?.id)&&!ids.has(target?.id))events.push({id:item.id,date:item.date,amount:item.remaining,cur:item.cur,kind:'expense',title:item.title});
+   if(ids.has(target?.id)&&!ids.has(source?.id)&&target.cur===item.cur)events.push({id:item.id,date:item.date,amount:item.remaining,cur:target.cur,kind:'income',expected:true,title:item.title});
+   continue;
+  }
+  const kind=item.kind==='saving'?'reserve':item.kind==='income'||debt?.direction==='receivable'?'income':'expense';
+  events.push({id:item.id,date:item.date,amount:item.remaining,cur:item.cur,kind,expected:kind==='income',title:item.title,
+   reserveId:row?.reserveId||debt?.reserveId,source:item.origin});
+ }
+ for(const tx of S.finTx){
+  const posted=financeLedger.posted(tx),eligibleDate=tx.date>=from&&tx.date<=to&&(!posted||tx.date>from);
+  if(!eligibleDate||tx.status==='cancelled'||tx.seriesId||tx.payId||tx.debtId||!ids.has(tx.accId))continue;
+  if((publicOnly||U.fscope==='family')&&(Cloud.isPriv('finTx',tx)||Cloud.snap['finTx:'+tx.id]?.private)||!publicOnly&&!scopeOk(tx))continue;
+  const kind=['expense','fee'].includes(tx.type)?'expense':['income','refund'].includes(tx.type)?'income':'';
+  if(kind)events.push({id:'tx:'+tx.id,date:tx.date,amount:tx.amount,cur:tx.cur||base(),kind,expected:kind==='income'&&!posted,title:tx.payee||TXT[tx.type]});
+ }
+ return {from,to,accounts:accounts.map(a=>({id:a.id,cur:a.cur,amount:accBal(a)})),reserves:reserveInput,events};
+}
+function forecastPrefs(){
+ const date=today();
+ return U.finForecast||{kind:'days30',to:recurring.plus(date,29),currency:base(),expected:true};
+}
+function forecastEnd(kind,own){
+ const date=today();
+ if(kind==='salary'){
+  const next=financeEvents(date,addMonths(date,12)).find(row=>row.kind==='income'&&agendaOpen.has(row.status)&&forecastScope(row,false)&&(!row.account||sourceAccounts().some(a=>a.id===row.account&&accountScope(a))));
+  return next?.date||null;
+ }
+ if(kind==='month')return analytics.dates('month',date,period(date)).to;
+ if(kind==='half'||kind==='year')return addMonths(date,kind==='half'?6:12);
+ if(kind==='custom')return own;
+ return addDays(date,({week:7,days30:30,days90:90})[kind]-1);
+}
+const forecastRun=(inputs,currency,expected=true,overrides={})=>analytics.forecast({...inputs,currency,rates:analyticsRates(overrides),includeExpected:expected});
+function forecastControls(prefs){
+ return `<form class="card daily-controls analysis-controls" data-form="forecast-filter">
+ ${filterField('Горизонт','kind',forecastKinds,prefs.kind)}
+ <label class="f"><span>До</span><input type="date" name="to" value="${esc(prefs.to)}"></label>
+ ${filterField('Валюта прогнозу','currency',debtCurrencies(),prefs.currency)}
+ <label class="cb"><input type="checkbox" name="expected" ${prefs.expected?'checked':''}> Враховувати очікувані надходження</label>
+ <button class="btn pri">Застосувати</button></form>`;
+}
+FORMS['forecast-filter']=fd=>{
+ const kind=fd.get('kind'),to=forecastEnd(kind,fd.get('to'));
+ if(!to||!validDebtDate(to)||to<today()||diffDays(to,today())>730){toast('Вкажіть дату надходження або період до 730 днів','err');return}
+ U.finForecast={kind,to,currency:fd.get('currency'),expected:fd.has('expected')};return 1;
+};
+function forecastResult(run,currency){
+ const end=run.daily.at(-1);
+ const tiles=[['Очікуваний залишок',end.balance],['Очікуваний резерв',end.reserved],['Вільні кошти',end.free],
+  ['Мінімальний залишок',run.minimum?.balance||end.balance],['Зміна резерву',
+  end.reserved.value===null||run.before.reserved.value===null?{...end.reserved,value:null,missing:[...new Set([...end.reserved.missing,...run.before.reserved.missing])]}:
+  {value:end.reserved.value-run.before.reserved.value}]];
+ return `<div class="sstats analytic-stats">${tiles.map(([label,value])=>`<div class="sstat"><b>${esc(analyticMoney(value,currency))}</b><span>${label}</span></div>`).join('')}</div>
+ ${run.gap?`<p class="alert w">Можливий касовий розрив ${esc(run.gap.date)} · ${esc(money(-run.gap.balance.value,currency))}</p>`:''}
+ ${run.reserveGap?`<p class="alert w">Недостатнє покриття вільних коштів ${esc(run.reserveGap.date)} · ${esc(money(-run.reserveGap.free.value,currency))}</p>`:''}
+ ${end.balance.value===null?'<p class="alert w">Без частини курсів повний залишок, мінімум і дату розриву визначити неможливо.</p>':''}
+ ${run.unassignedReserve.known||run.unassignedReserve.missing.length?'<p class="alert w">Деякі планові резерви не мають доступного джерела.</p>':''}`;
+}
+function financialForecastScreen(){
+ const prefs=forecastPrefs(),inputs=forecastInputs(prefs.to),run=forecastRun(inputs,prefs.currency,prefs.expected);
+ return fhead('Прогноз')+forecastControls(prefs)+
+  `<p class="sub">Валюта ${esc(prefs.currency)} · ${esc(fs().rateSource||'Збережені курси')} · ${esc(fs().ratesDate||'дату курсів не вказано')}. Майбутні суми є оцінками.</p>`+
+  forecastResult(run,prefs.currency)+analyticsChart([{label:'Залишок',values:run.daily.map(d=>[d.date,d.balance.value])},{label:'Вільні кошти',values:run.daily.map(d=>[d.date,d.free.value])}],prefs.currency)+
+  `<section class="card stage-record"><h2>Найближчі рухи</h2><ul class="list">${run.flow.slice(0,30).map(row=>`<li class="row"><span>${esc(row.date+' · '+row.title)}</span><b>${esc(money(row.amount,row.cur))}</b></li>`).join('')||'<li>Немає підтверджених або очікуваних рухів.</li>'}</ul></section>`;
+}
+
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
  if(!S.prefs.finance35Version)S.prefs.finance35Version=1;
@@ -5993,6 +6085,7 @@ V.fin=()=>{
  }
  const malformed=S.finTx.some(tx=>!Number.isSafeInteger(tx.amount));
  const incomplete=Cloud.hh&&!Cloud.ledger;
+ if(U.ft==='forecast'){finEnsure();return financialForecastScreen()}
  if(U.ft==='fana'){finEnsure();return analysisScreen()}
  if(U.ft==='finance-agenda'){finEnsure();return financialAgenda()}
  if(U.ft==='pay'){finEnsure();return regularScreen()}
