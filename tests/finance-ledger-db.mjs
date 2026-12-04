@@ -341,6 +341,24 @@ try {
  assert.ok(!JSON.stringify(access).includes('hidden-test-serial'));
  await as(2);
  assert.equal((await db.query("select id from public.items where id in ($1,$2)",[washer.id,personalDevice.id])).rows.length,0);
+ await db.exec('reset role');
+ await load('supabase-stage44-renovation.sql');
+ await load('supabase-stage44-renovation.sql');
+ await as(0);
+ const publicProject=item('homeItems','project-public',{title:'Family renovation',private:false,spaceId:'test-home',
+  renovation:{rooms:['test-room'],stages:[{id:'a'},{id:'b',dependencies:['a']}],currency:'UAH',budget:5000000}});
+ const privateProject=item('homeItems','project-private',{title:'Private renovation',private:true,spaceId:'test-home',
+  renovation:{rooms:['test-room'],stages:[]}},{private:true});
+ await write(publicProject,privateProject);
+ const badProject=(renovation)=>({...publicProject,expected:1,data:{...publicProject.data,renovation}});
+ await assert.rejects(write(badProject({rooms:['test-room'],stages:[{id:'a',dependencies:['b']},{id:'b',dependencies:['a']}]})),{code:'23514'});
+ await assert.rejects(write(badProject({rooms:['test-room'],materials:[{id:'m',txIds:['private-outward']}]})),{code:'23514'});
+ await as(1);
+ const visibleProjects=(await db.query("select id from public.items where id in ($1,$2)",[publicProject.id,privateProject.id])).rows;
+ assert.deepEqual(visibleProjects.map(row=>row.id),[publicProject.id]);
+ await as(2);
+ assert.equal((await db.query("select id from public.items where id in ($1,$2)",[publicProject.id,privateProject.id])).rows.length,0);
+ console.log('Renovation SQL: idempotent migration, cycle rejection, private nested link rejection and family/outsider access');
  console.log('Appliances SQL: migration replay, family visibility, private links rejected and outsider isolation');
  console.log('Chores SQL: migration replay, shared result, duplicate retry, stale competing completion, immutable completion and outsider isolation');
  console.log('Home SQL: idempotent migration, shared edit, owner-only private record, rejected dependent links, outsider denied');
