@@ -46,7 +46,7 @@
   return {from:m,to:end(m,1)};
  }
  function refundParts(row,source){
-  if(!source?.splits?.length||!Number.isSafeInteger(source.amount)||source.amount<=0)
+  if(!source?.splits?.length||!Number.isSafeInteger(source.amount)||source.amount<=0||!ledger().validSplit(source.amount,source.splits))
    return [{amount:-row.amount,catId:source?.catId||row.catId,sub:source?.sub||row.sub}];
   let cumulative=0n,prev=0n;
   return source.splits.map(part=>{
@@ -78,6 +78,8 @@
     case 'expense':cash=-amount;consumer=row.splits?.length&&ledger().validSplit(amount,row.splits)?row.splits:[row];break;
     case 'refund':cash=amount;consumer=refundParts(row,known.get(row.refundOf));break;
     case 'fee':cash=-amount;financial=amount;break;
+    case 'settlementIn':cash=amount;add('settlements',row,cash);break;
+    case 'settlementOut':cash=-amount;add('settlements',row,cash);break;
     case 'transfer':add('internal',row,amount);cash=-fee;financial=fee;break;
     case 'save':case 'unsave':if(row.accId&&row.accTo)add('internal',row,amount);break;
     case 'debtIn':
@@ -140,7 +142,10 @@
   for(const tx of transactions){
    if(tx.date>to||!ledger().posted(tx))continue;
    try{for(const [id,value] of ledger().effects(tx))apply(id,tx.date,value,tx)}
-   catch(_){for(const id of [tx.accId,tx.accTo])if(map.has(id))map.get(id).after=null}
+   catch(_){for(const id of [tx.accId,tx.accTo])if(map.has(id)){
+    map.get(id).after=null;
+    if(tx.date<from)map.get(id).before=null;
+   }}
   }
   for(const row of projection||[])if(map.get(row.account_id)?.account.shared===true)apply(row.account_id,row.date,BigInt(row.delta));
   const number=value=>value===null||!Number.isSafeInteger(Number(value))?null:Number(value);
@@ -204,19 +209,21 @@
      }
     }else if(row.kind==='reserve')moneyInto(needs,amount,row.cur,currency,rates(row.cur,currency));
    }
-   daily.push({date,balance:evaluate(cash),reserved:evaluate(held),free:free()});
+   const nativeDeficits=[...cash].filter(([,amount])=>amount!==null&&amount<0n).map(([cur,amount])=>({cur,amount:-amount}));
+   daily.push({date,balance:evaluate(cash),reserved:evaluate(held),free:free(),nativeDeficits});
   }
   const minimum=key=>daily.reduce((min,row)=>row[key].value===null?min:
    min===null||row[key].value<min[key].value?row:min,null);
+  const deficits=daily.flatMap(row=>row.nativeDeficits.map(item=>({...item,date:row.date})));
   const gap=daily.find(row=>row.balance.value!==null&&row.balance.value<0);
   const reserveGap=daily.find(row=>row.free.value!==null&&row.free.value<0);
-  return {before,daily,minimum:minimum('balance'),minimumFree:minimum('free'),gap,reserveGap,flow,unassignedReserve:result(needs)};
+  return {before,daily,minimum:minimum('balance'),minimumFree:minimum('free'),gap,reserveGap,nativeGap:deficits[0],flow,unassignedReserve:result(needs)};
  }
  function applyScenario(inputs,scenario){
   const prefix='scenario:'+scenario.id+':';
   const events=inputs.events.map(item=>({...item}));
   const add=(kind,amount,date,index=0)=>events.push({id:prefix+index,kind,amount,date,cur:scenario.cur,reserveId:scenario.reserveId,
-   expected:kind==='income',title:scenario.title});
+   expected:kind==='income',title:scenario.title,accountId:scenario.account});
   if(['purchase','trip','emergency','prepay'].includes(scenario.kind)){
    if(scenario.count>1){
     const installments=global.MPObligations.schedule({amount:scenario.amount,count:scenario.count,first:scenario.date,

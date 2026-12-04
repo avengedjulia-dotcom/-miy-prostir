@@ -71,3 +71,9 @@
 .analysis-table {overflow:auto;max-height:26rem}
 .analysis-table th,.analysis-table td {padding:.45rem;text-align:left;border-bottom:1px solid var(--bd)}
 .analysis-controls {margin-bottom:1rem;padding:.8rem}
+
+#app .sstats.analytic-stats {grid-template-columns:repeat(auto-fit,minmax(min(11rem,100%),1fr))}
+#app .analytic-stats .sstat b {font-size:clamp(1.1rem,3vw,1.9rem)}
+@media (max-width:600px) {
+ #app .sstats.analytic-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
+}

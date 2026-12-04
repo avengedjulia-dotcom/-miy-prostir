@@ -2199,7 +2199,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
  switchStore(key){
   key=key||(this.user?KEY+':account:'+CFG.url+':'+this.user.id:null);
   if(key===this.profile)return;
-  U.snapshot=null;U.stageResults=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
+  U.snapshot=null;U.stageResults=[];U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
   $('#q').value='';$('#sres').hidden=true;$('#sres').replaceChildren();
   this.profile=key;
   const stored=key?lsGet(key,null):null;
@@ -5899,7 +5899,7 @@ ACT['analysis-metric']=(_button,id)=>{
 function analysisScreen(){
  const {prefs,actual,previous}=activeAnalysisData(),cur=prefs.currency,section=prefs.view;
  let contents='';
- if(section==='all')contents=metricCards(['income','consumer','financial','principalOut','flow','difference'],actual,previous,cur);
+ if(section==='all')contents=metricCards(['income','consumer','financial','principalOut','internal','flow','difference'],actual,previous,cur);
  if(section==='income')contents=metricCards(['income','financeIncome','borrowed','principalIn'],actual,previous,cur)+analyzeGroups(actual.groups,previous.groups,cur,'income',actual.metrics);
  if(section==='expense')contents=metricCards(['consumer','financial','regular','irregular','essential','optional'],actual,previous,cur)+
   `<p>Середнє за день ${esc(analyticMoney(actual.perDay,cur))} · За 30 днів ${esc(analyticMoney(actual.perMonth,cur))}</p>`+
@@ -5937,8 +5937,15 @@ function analysisAccountView(prefs){
 function analysisNet(prefs){
  const filter=debtScope,accounts=S.finAccounts.filter(account=>accountScope(account)&&account.inNet!==false),asof=prefs.to<today()?prefs.to:today();
  const estimate=entries=>analyticMoney(analytics.estimate(entries,prefs.currency,analyticsRates()),prefs.currency);
- const balances=accounts.map(account=>({id:account.id,cur:account.cur,amount:accBal(account,asof),credit:account.type==='credit'}));
+ const balances=analyticsBalances(accounts,S.finTx,Cloud.ledger?.movements,asof,asof)
+  .map(({account,after})=>({id:account.id,cur:account.cur,amount:after,credit:account.type==='credit'}));
  const debts=S.finDebts.filter(filter).filter(d=>d.start<=asof).map(debt=>({...debt,...obligations.principal(debt,S.finTx,asof)}));
+ const person=signedMember()||(!Cloud.hh?S.people[0]?.id:'');
+ const shared=sharedRows().filter(row=>row.date<=asof).map(row=>({...row,settlements:row.settlements.filter(payment=>payment.date<=asof)}));
+ for(const pair of obligations.balances(shared)){
+  if(pair.from!==person&&pair.to!==person)continue;
+  debts.push({direction:pair.from===person?'owed':'receivable',cur:pair.cur,remaining:pair.amount,unpaidInterest:0,unpaidFees:0});
+ }
  const net=analytics.netWorth(balances,debts,!!S.prefs.analysisReceivables);
  return `<section class="card stage-record"><h2>Чистий капітал · ${esc(asof)}</h2>
  <div class="sstats analytic-stats">${[['Активи на рахунках',net.assets],['Зареєстровані зобов’язання',net.liabilities],
@@ -5951,7 +5958,7 @@ function analysisBalanceView(prefs,actual,previous){
  if(prefs.view==='accounts')return analysisAccountView(prefs);
  if(prefs.view==='net')return analysisNet(prefs);
  if(prefs.view==='budget'){
-  const visible=b=>U.fscope==='family'?b.scope==='family':U.fscope==='personal'?b.scope==='personal':true;
+  const visible=b=>U.fscope==='family'?b.scope==='family'&&!Cloud.isPriv('finBudgets',b):U.fscope==='personal'?b.scope==='personal':true;
   const rows=S.finBudgets.filter(b=>b.plan&&visible(b)&&b.to>=prefs.from&&b.from<=prefs.to);
   const prior=S.finBudgets.filter(b=>b.plan&&visible(b)&&b.to>=prefs.otherFrom&&b.from<=prefs.otherTo);
   return `<h2>Ліміти поточного періоду</h2><p class="sub">Кожен бюджет розраховано окремо.</p><div class="g2">${budgetCards(rows)||'<p>Бюджетів за період немає.</p>'}</div>
@@ -5965,7 +5972,8 @@ function analysisBalanceView(prefs,actual,previous){
   return `<div class="g2">${rows.map(({book,bucket})=>{
    const amount=at(book,bucket,end),change=amount-at(book,bucket,begin),cur=book.cur;
    return `<article class="card stage-record"><h2>${esc(bucket.title)}</h2><p>Резерв на кінець ${esc(reserveMoney(amount,cur))} · Зміна ${esc(reserveMoney(change,cur))}</p>
-   ${fundProgress(book,bucket)}<button class="btn" data-act="reserve-search" data-id="${esc(bucket.id)}">Журнал фонду</button></article>`;
+   ${fundProgress(book,bucket)}<button class="btn" data-act="reserve-search" data-id="${esc(bucket.id)}">Журнал фонду</button>
+   ${bucket.goalId?`<button class="btn sm" data-act="goaledit" data-id="${esc(bucket.goalId)}">Пов’язана ціль</button>`: ''}</article>`;
   }).join('')||'<p>Немає фондів у вибраній області.</p>'}</div>`;
  }
  if(prefs.view==='debt'){
@@ -5998,14 +6006,18 @@ function forecastInputs(to,{publicOnly=false}={}){
   const book=reserveBook(a.id),bank=bankFund(book);
   const current=accBal(a),available=reserveSourceBalance(a);
   const legacy=Number.isSafeInteger(current)&&Number.isSafeInteger(available)?BigInt(Math.max(0,current-available)):null;
-  const rows=[{id:'legacy:'+a.id,cur:a.cur,amount:legacy}];
-  if(bank)return [...rows,{id:bank.id,cur:a.cur,amount:Number.isSafeInteger(current)?BigInt(Math.max(0,current)):null}];
+  const rows=[{id:'legacy:'+a.id,accountId:a.id,cur:a.cur,amount:legacy}];
+  if(bank)return [...rows,{id:bank.id,accountId:a.id,cur:a.cur,amount:Number.isSafeInteger(current)?BigInt(Math.max(0,current)):null}];
   const positions=book?reserves.usage(book,reserveRows(book),from).positions:new Map();
-  for(const [id,amount] of positions)rows.push({id,cur:a.cur,amount:amount>0n?amount:0n});
+  for(const [id,amount] of positions)rows.push({id,accountId:a.id,cur:a.cur,amount:amount>0n?amount:0n});
   return rows;
  });
  const calendar=financeEvents(history,to).filter(item=>forecastScope(item,publicOnly)&&agendaOpen.has(item.status)&&item.remaining>0);
- const events=[];
+ const events=[],principalRemaining=new Map(),debtStates=new Map(),paidPrincipal=new Map();
+ for(const tx of S.finTx)if(tx.debtRole==='repay'&&tx.termId&&obligations.posted(tx,from)){
+  const key=tx.debtId+'@'+tx.termId;
+  paidPrincipal.set(key,(paidPrincipal.get(key)||0)+tx.principal);
+ }
  for(const item of calendar){
   if(item.origin==='shared')continue;
   const row=item.series,debt=item.debt;
@@ -6017,15 +6029,29 @@ function forecastInputs(to,{publicOnly=false}={}){
    continue;
   }
   const kind=item.kind==='saving'?'reserve':item.kind==='income'||debt?.direction==='receivable'?'income':'expense';
-  events.push({id:item.id,date:item.date,amount:item.remaining,cur:item.cur,kind,expected:kind==='income',title:item.title,
-   reserveId:row?.reserveId||debt?.reserveId,source:item.origin,sourceId:debt?'debt:'+debt.id:row?.id,principal:item.term?.principal});
+  let amount=item.remaining,principal=0;
+  if(debt){
+   if(!debtStates.has(debt.id))debtStates.set(debt.id,debtState(debt));
+   const debtTotal=debtStates.get(debt.id);
+   if(!debtTotal.remaining&&!debtTotal.unpaidInterest&&!debtTotal.unpaidFees)continue;
+   const termPrincipal=Math.max(0,item.term.principal-(paidPrincipal.get(debt.id+'@'+item.term.id)||0));
+   const available=principalRemaining.get(debt.id)??Math.max(0,debtTotal.remaining);
+   principal=Math.min(termPrincipal,available);
+   principalRemaining.set(debt.id,available-principal);
+   amount=Math.max(0,amount-termPrincipal+principal);
+  }
+  const preferred=debt?.reserveAccountId||item.account,accountId=ids.has(preferred)?preferred:'';
+  const reserveId=kind==='reserve'?row?.reserveId:
+   debt&&debt.reserveAccountId===accountId?debt.reserveId:row?.reserveAccountId===accountId?row?.reserveId:undefined;
+  events.push({id:item.id,date:item.date,amount,cur:item.cur,kind,expected:kind==='income',title:item.title,
+   reserveId,accountId,source:item.origin,sourceId:debt?'debt:'+debt.id:row?.id,principal,action:'rec-occ',target:item.id});
  }
  for(const tx of S.finTx){
   const posted=financeLedger.posted(tx),eligibleDate=tx.date>=from&&tx.date<=to&&(!posted||tx.date>from);
   if(!eligibleDate||tx.status==='cancelled'||tx.seriesId||tx.payId||tx.debtId||!ids.has(tx.accId))continue;
   if((publicOnly||U.fscope==='family')&&(Cloud.isPriv('finTx',tx)||Cloud.snap['finTx:'+tx.id]?.private)||!publicOnly&&!scopeOk(tx))continue;
   const kind=['expense','fee'].includes(tx.type)?'expense':['income','refund'].includes(tx.type)?'income':'';
-  if(kind)events.push({id:'tx:'+tx.id,date:tx.date,amount:tx.amount,cur:tx.cur||base(),kind,expected:kind==='income'&&!posted,title:tx.payee||TXT[tx.type]});
+  if(kind)events.push({id:'tx:'+tx.id,date:tx.date,amount:tx.amount,cur:tx.cur||base(),kind,expected:kind==='income'&&!posted,title:tx.payee||TXT[tx.type],accountId:tx.accId,action:'txedit',target:tx.id});
  }
  return {from,to,accounts:accounts.map(a=>({id:a.id,cur:a.cur,amount:accBal(a)})),reserves:reserveInput,events};
 }
@@ -6066,6 +6092,7 @@ function forecastResult(run,currency){
   {value:end.reserved.value-run.before.reserved.value}]];
  return `<div class="sstats analytic-stats">${tiles.map(([label,value])=>`<div class="sstat"><b>${esc(analyticMoney(value,currency))}</b><span>${label}</span></div>`).join('')}</div>
  ${run.gap?`<p class="alert w">Можливий касовий розрив ${esc(run.gap.date)} · ${esc(money(-run.gap.balance.value,currency))}</p>`:''}
+ ${run.nativeGap&&run.nativeGap.cur!==currency?`<p class="alert w">Дефіцит у валюті ${esc(run.nativeGap.cur)} · ${esc(run.nativeGap.date)} · ${esc(reserveMoney(run.nativeGap.amount,run.nativeGap.cur))}</p>`:''}
  ${run.reserveGap?`<p class="alert w">Недостатнє покриття вільних коштів ${esc(run.reserveGap.date)} · ${esc(money(-run.reserveGap.free.value,currency))}</p>`:''}
  ${end.balance.value===null?'<p class="alert w">Без частини курсів повний залишок, мінімум і дату розриву визначити неможливо.</p>':''}
  ${run.unassignedReserve.known||run.unassignedReserve.missing.length?'<p class="alert w">Деякі планові резерви не мають доступного джерела.</p>':''}`;
@@ -6075,7 +6102,7 @@ function financialForecastScreen(){
  return fhead('Прогноз')+forecastControls(prefs)+
   `<p class="sub">Валюта ${esc(prefs.currency)} · ${esc(fs().rateSource||'Збережені курси')} · ${esc(fs().ratesDate||'дату курсів не вказано')}. Майбутні суми є оцінками.</p>`+
   forecastResult(run,prefs.currency)+analyticsChart([{label:'Залишок',values:run.daily.map(d=>[d.date,d.balance.value])},{label:'Вільні кошти',values:run.daily.map(d=>[d.date,d.free.value])}],prefs.currency)+
-  `<section class="card stage-record"><h2>Найближчі рухи</h2><button class="btn sm" data-act="analysis-calendar-preset">Неоплачені у календарі</button><ul class="list">${run.flow.slice(0,30).map(row=>`<li class="row"><span>${esc(row.date+' · '+row.title)}</span><b>${esc(money(row.amount,row.cur))}</b></li>`).join('')||'<li>Немає підтверджених або очікуваних рухів.</li>'}</ul></section>`+paycheckPanel(prefs);
+  `<section class="card stage-record"><h2>Найближчі рухи</h2><button class="btn sm" data-act="analysis-calendar-preset">Неоплачені у календарі</button><ul class="list">${run.flow.slice(0,30).map(row=>`<li class="row">${row.action?`<button class="linkbtn" data-act="${row.action}" data-id="${esc(row.target)}">${esc(row.date+' · '+row.title)}</button>`:`<span>${esc(row.date+' · '+row.title)}</span>`}<b>${esc(money(row.amount,row.cur))}</b></li>`).join('')||'<li>Немає підтверджених або очікуваних рухів.</li>'}</ul></section>`+paycheckPanel(prefs);
 }
 
 function salaryForecast(inputs,currency){
@@ -6121,7 +6148,7 @@ function analysisScenarios(){
  return S.prefs.financeScenarios;
 }
 function scenarioSignature(inputs){
- const text=JSON.stringify([U.fscope||'all',inputs.accounts,inputs.reserves.map(r=>[r.id,r.cur,String(r.amount)]),
+ const text=JSON.stringify([U.fscope||'all',inputs.from,inputs.to,inputs.accounts,inputs.reserves.map(r=>[r.id,r.cur,String(r.amount)]),
   inputs.events.map(e=>[e.id,e.date,e.amount,e.cur,e.kind,e.reserveId]),fs().ratesDate,fs().rates]);
  let hash=2166136261;
  for(let i=0;i<text.length;i++)hash=Math.imul(hash^text.charCodeAt(i),16777619);
@@ -6196,13 +6223,20 @@ function calculatorResult(row,inputs){
  const delayed={...row,date:addDays(row.date,30)<=row.to?addDays(row.date,30):row.to};
  const costNow=scenarioRun(row,inputs,currency),costLater=scenarioRun(delayed,inputs,currency);
  const original=inputs.accounts.find(a=>a.id===row.account);
+ const localInputs=original?{
+  ...inputs,accounts:[original],reserves:inputs.reserves.filter(r=>r.accountId===original.id),
+  events:inputs.events.filter(event=>event.accountId===original.id)
+ }:null;
+ const local=localInputs?scenarioRun(row,localInputs,currency):null;
  const afterDate=costNow.daily.find(day=>day.date===row.date)||costNow.daily.at(-1);
  const laterDay=costLater.daily.find(day=>day.date===delayed.date)||costLater.daily.at(-1);
  const later=delayed.date!==row.date;
+ const atSavedRate=row.rate?scenarioRun({...row,rate:''},inputs,currency).daily.at(-1).free:null;
  openModal('Оцінка великої покупки',`<p>Після покупки ${esc(row.date)}: залишок ${esc(analyticMoney(afterDate.balance,currency))} · вільно ${esc(analyticMoney(afterDate.free,currency))}</p>
  ${later?`<p>Якщо перенести на ${esc(delayed.date)}: вільно на дату ${esc(analyticMoney(laterDay.free,currency))}</p>`:''}
- ${original?`<p class="sub">Вибраний рахунок зараз: ${esc(money(original.amount,original.cur))}. Графік показує весь вибраний пул рахунків.</p>`:''}
- ${row.rate?`<p class="sub">Допущення сценарію: 1 ${esc(row.cur)} = ${esc(row.rate)} ${esc(base())}</p>`:''}
+ ${original?`<p class="sub">Вибраний рахунок зараз: ${esc(money(original.amount,original.cur))}. На дату покупки вільно ${esc(analyticMoney(local.daily.find(day=>day.date===row.date).free,currency))}. Графік показує весь пул рахунків, включно з рухами без визначеного джерела.</p>`:''}
+ ${row.rate?`<p class="sub">Допущення сценарію: 1 ${esc(row.cur)} = ${esc(row.rate)} ${esc(base())}. Вільно в кінці за збереженими курсами ${esc(analyticMoney(atSavedRate,currency))},
+ за цим допущенням ${esc(analyticMoney(costNow.daily.at(-1).free,currency))}.</p>`:''}
  <p class="sub">Це оцінка доступності за конкретних припущень. Симуляція не створює покупку або кредит.</p>
  ${forecastResult(costNow,currency)}${analyticsChart([scenarioLine('Базовий прогноз',baseline),scenarioLine('Купити зараз',costNow),...(later?[scenarioLine('Купити пізніше',costLater)]:[])],currency)}`);
 }
@@ -6303,9 +6337,11 @@ V.fin=()=>{
  }
  const malformed=S.finTx.some(tx=>!Number.isSafeInteger(tx.amount));
  const incomplete=Cloud.hh&&!Cloud.ledger;
- if(U.ft==='scenario'){finEnsure();return scenarioScreen()}
- if(U.ft==='forecast'){finEnsure();return financialForecastScreen()}
- if(U.ft==='fana'){finEnsure();return analysisScreen()}
+ if(['scenario','forecast','fana'].includes(U.ft)){
+  finEnsure();
+  const note=incomplete?'<p class="alert w">Поточний знімок родинних рахунків потребує синхронізації. Показники можуть бути неповними.</p>':'';
+  return note+({scenario:scenarioScreen,forecast:financialForecastScreen,fana:analysisScreen})[U.ft]();
+ }
  if(U.ft==='finance-agenda'){finEnsure();return financialAgenda()}
  if(U.ft==='pay'){finEnsure();return regularScreen()}
  if(isFin()&&U.ft==='legacy-pay'){finEnsure();return fPay()}

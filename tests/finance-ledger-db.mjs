@@ -7,6 +7,9 @@ import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 const moduleContext={window:{}};
 runInNewContext(await readFile(new URL('../src/finance-ledger.js',import.meta.url),'utf8'),moduleContext);
 const client=moduleContext.window.MPFinanceLedger;
+for(const name of ['recurring','analytics'])runInNewContext(
+ await readFile(new URL('../src/finance-'+name+'.js',import.meta.url),'utf8'),moduleContext);
+const analytics=moduleContext.window.MPAnalytics;
 const total=snapshot=>client.balance(snapshot.rows.find(row=>row.id==='finAccounts:common').data,
  snapshot.rows.filter(row=>row.kind==='finTx'&&!row.deleted).map(row=>row.data),snapshot.movements);
 const db=new PGlite({extensions:{pgcrypto}});
@@ -63,6 +66,15 @@ try {
  const redacted=await read();
  assert.equal(total(redacted),125000);
  assert.deepEqual(redacted.movements,[{account_id:'common',date:'2026-01-01',delta:'25000'}]);
+ const redactTransactions=redacted.rows.filter(row=>row.kind==='finTx'&&!row.deleted).map(row=>row.data);
+ const accountReport=analytics.accounts([common.data],redactTransactions,redacted.movements,'2026-01-01','2026-01-01')[0];
+ assert.equal(accountReport.after,125000);
+ assert.equal(accountReport.incoming,25000);
+ assert.equal(accountReport.transfers,0);
+ const report=analytics.report(redactTransactions,{from:'2026-01-01',to:'2026-01-01',today:'2026-01-01',currency:'UAH',base:'UAH',rate:()=>null});
+ assert.equal(report.metrics.consumer.value,0);
+ assert.equal(report.metrics.internal.value,0);
+ assert.equal(report.large.length,0);
  assert.ok(!JSON.stringify(redacted).includes('never exposed'));
  assert.ok(!redacted.rows.some(row=>row.id===transfer.id||row.id===personal.id));
  await assert.rejects(db.query('select public.mp_sync_items_v2_internal($1,$2)',[house,'[]']),{code:'42501'});
