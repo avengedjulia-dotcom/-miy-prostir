@@ -1540,7 +1540,7 @@ const accOpts=(sel,flt=()=>true,empty)=>`${empty?`<option value="">${empty}</opt
 const sortedCategories=rows=>rows.slice().sort((a,b)=>(a.order??9999)-(b.order??9999));
 const catOpts=(type,sel)=>sortedCategories(S.finCats.filter(c=>c.type===type&&(!c.archived||c.id===sel))).map(c=>`<option value="${esc(c.id)}"${c.id===sel?' selected':''}>${esc(c.name)}</option>`).join('');
 const goalOpts=sel=>`<option value="">— без цілі —</option>`+S.finGoals.filter(g=>g.status!=='done').map(g=>`<option value="${esc(g.id)}"${g.id===sel?' selected':''}>${esc(g.title)}</option>`).join('');
-const FTABS=[['overview','Огляд','dash'],['ops','Операції','receipt'],['budget','Бюджети','scale'],['envelopes','Конверти','wallet'],['funds','Накопичення','piggy'],['debts','Борги','receipt'],['loans','Кредити','landmark'],['installments','Розстрочки','calendar'],['shared-expenses','Спільні витрати','userplus'],['accounts','Рахунки','card'],['subscriptions','Підписки','repeat'],['finance-agenda','Фінансовий календар','calendar'],['pay','Регулярні платежі','calclock'],['goals','Цілі','target'],['fana','Аналітика','stats'],['forecast','Прогноз','trendup'],['scenario','Сценарії','sliders'],['fset','Налаштування','sliders']];
+const FTABS=[['overview','Огляд','dash'],['ops','Операції','receipt'],['budget','Бюджети','scale'],['envelopes','Конверти','wallet'],['funds','Накопичення','piggy'],['debts','Борги','receipt'],['loans','Кредити','landmark'],['installments','Розстрочки','calendar'],['shared-expenses','Спільні витрати','userplus'],['accounts','Рахунки','card'],['subscriptions','Підписки','repeat'],['finance-agenda','Фінансовий календар','calendar'],['pay','Регулярні платежі','calclock'],['goals','Цілі','target'],['fana','Аналітика','stats'],['forecast','Прогноз','trendup'],['import','Імпорт операцій','download'],['scenario','Сценарії','sliders'],['fset','Налаштування','sliders']];
 /* --- forms --- */
 function txSplitFields(t,cur){
  return `<details class="f-wide" ${t.splits?.length?'open':''}><summary>Розподіл витрати</summary><div id="fin-split-rows">${(t.splits||[]).map(row=>txSplitRow(row,cur)).join('')}</div><button type="button" class="btn sm" data-act="fin-split-add">Додати частину</button></details>`;
@@ -6326,6 +6326,187 @@ ACT['analysis-calendar-preset']=()=>{
 };
 ACT['analysis-scenario-search']=(_button,id)=>{const row=find(analysisScenarios(),id);if(row&&row.scope===(U.fscope||'all'))scenarioModal(row)};
 
+const exchange=window.MPExchange;
+const importLabels={date:'Дата',time:'Час',amount:'Сума',currency:'Валюта',type:'Тип',category:'Категорія',payee:'Контрагент',note:'Опис',
+ external:'ID банківської операції',balance:'Залишок після операції',fee:'Комісія',account:'Рахунок',extra:'Додаткове поле',rate:'Історичний курс'};
+const importTypes={expense:'Витрата',income:'Дохід',fee:'Комісія',transfer:'Переказ на звірці'};
+const importStates={new:'Нова',exact:'Точний повтор',probable:'Ймовірний збіг',conflict:'Конфлікт ID',error:'Помилка',transfer:'Потрібна пара'};
+const statementError={size:'Файл завеликий (до 5 МіБ)',columns:'Забагато стовпців (до 100)',cell:'Завелике поле',rows:'Забагато рядків',
+ encoding:'Не вдалося декодувати файл. Перевірте кодування.'};
+const importTemplates=()=>S.prefs.financeImportTemplates||[];
+const statementAccounts=()=>Object.fromEntries([['','Оберіть рахунок'],...visAccs().map(a=>[a.id,a.name+' · '+a.cur])]);
+const statementCategories=()=>Object.fromEntries([['','Без категорії'],...S.finCats.filter(row=>!row.archived).map(row=>[row.id,row.name])]);
+const previewSize=25;
+function importScreen(){
+ const draft=U.financeImport;
+ return fhead('Імпорт операцій')+`<div class="daily-toolbar"><button class="btn" data-act="import-start-over">Нова виписка</button>
+ <button class="btn" data-act="import-history">Історія імпорту</button></div>`+
+  (draft?.rows?statementPreview(draft):draft?.table?statementMapping(draft):statementStart());
+}
+function statementStart(){
+ return `<section class="card stage-record"><h2>Завантажити виписку CSV</h2>
+ <form class="fgrid" data-form="statement-file">
+ <div class="f f-wide statement-drop" id="statement-drop"><label for="statement-file">Оберіть CSV або перетягніть файл сюди</label>
+ <input type="file" name="file" id="statement-file" accept=".csv,.tsv,text/csv,text/tab-separated-values"></div>
+ ${filterField('Кодування','encoding',{'utf-8':'UTF-8 / UTF-8 з BOM','windows-1251':'Windows-1251'},'utf-8')}
+ ${filterField('Роздільник','delimiter',{auto:'Автоматично',',':'Кома',';':'Крапка з комою','\t':'Табуляція'},'auto')}
+ <label class="cb"><input type="checkbox" name="header" checked> Перший рядок містить назви стовпців</label>
+ <label class="f f-wide"><span>Або вставте CSV</span><textarea name="text" rows="4"></textarea></label>
+ <p class="sub f-wide">Виписка обробляється в браузері. Після підтвердження зберігаються вибрані операції.</p>
+ <button class="btn pri">Налаштувати поля</button></form></section>`;
+}
+document.addEventListener('dragover',event=>{
+ if(event.target.closest('#statement-drop'))event.preventDefault();
+});
+document.addEventListener('drop',event=>{
+ if(!event.target.closest('#statement-drop'))return;
+ event.preventDefault();
+ if(event.dataTransfer.files.length===1)$('#statement-file').files=event.dataTransfer.files;
+});
+ACT['import-start-over']=async()=>{
+ if(U.financeImport?.rows&&!await ask('Почати новий перегляд виписки?','Почати'))return;
+ U.financeImport=null;U.ft='import';if(U.view==='fin')render();else go('fin');
+};
+FORMS['statement-file']=async(fd,form)=>{
+ if(form.dataset.busy)return;
+ const profile=profileIdentity(),file=fd.get('file'),encoding=fd.get('encoding');
+ form.dataset.busy='1';
+ try{
+  const line=file?.size?exchange.decode(await file.arrayBuffer(),encoding):fd.get('text');
+  const chosen=fd.get('delimiter'),parsed=exchange.parse(line,chosen==='auto'?undefined:chosen);
+  if(profile!==profileIdentity()||!form.isConnected)return;
+  if(!parsed.rows.length||fd.has('header')&&parsed.rows.length<2){toast('У виписці немає рядків даних','err');return}
+  if(parsed.rows.length>5001){toast('Розділіть виписку на файли до 5 000 операцій','err');return}
+  const header=fd.has('header'),width=parsed.rows.reduce((max,row)=>Math.max(max,row.cells.length),0);
+  const headers=Array.from({length:width},(_,i)=>header?parsed.rows[0].cells[i]||'Стовпець '+(i+1):'Стовпець '+(i+1));
+  if(header&&parsed.rows[0].issue){toast('Перевірте лапки в заголовку CSV','err');return}
+  U.financeImport={table:header?parsed.rows.slice(1):parsed.rows,headers,mapping:exchange.suggest(headers),name:file?.name||'Вставлений CSV',delimiter:parsed.delimiter};
+  render();
+ }catch(error){toast(statementError[error.message]||statementError.encoding,'err')}
+ finally{delete form.dataset.busy}
+};
+function statementMapping(draft){
+ const templates=importTemplates();
+ return `<section class="card stage-record"><h2>Зіставлення полів</h2><p>${esc(draft.name)} · ${draft.table.length} рядків</p>
+ <form class="fgrid" data-form="statement-map">
+ ${filterField('Шаблон','template',{'':'Ручне налаштування',...Object.fromEntries(templates.map(row=>[row.id,row.title]))},'')}
+ <label class="f"><span>Назва для збереження шаблону</span><input name="templateName" maxlength="60"></label>
+ <label class="f"><span>Сталий ідентифікатор джерела</span><input name="source" maxlength="80" required value="${esc(draft.source||'')}" placeholder="Наприклад, банк і тип виписки"></label>
+ ${filterField('Рахунок за замовчуванням','account',statementAccounts(),draft.defaultAccount||'')}
+ ${filterField('Порядок локальної дати','dateOrder',{dmy:'День, місяць, рік',mdy:'Місяць, день, рік'},draft.dateOrder||'dmy')}
+ ${filterField('Десятковий роздільник','numberFormat',{auto:'Автоматично',comma:'Кома',dot:'Крапка'},draft.numberFormat||'auto')}
+ ${Object.entries(importLabels).map(([key,label])=>filterField(label,'col-'+key,{'-1':'Не вказано',...Object.fromEntries(draft.headers.map((name,index)=>[index,(index+1)+'. '+name]))},String(draft.mapping[key]??-1))).join('')}
+ <p class="sub f-wide">Укажіть, чи сума вже включає банківську комісію.</p>
+ <label class="cb f-wide"><input name="feeIncluded" type="checkbox" checked> Комісія вже входить у суму рядка</label>
+ <button class="btn pri">Попередній перегляд</button></form></section>`;
+}
+document.addEventListener('change',event=>{
+ const form=event.target.closest('[data-form="statement-map"]');
+ if(!form||event.target.name!=='template')return;
+ const item=find(importTemplates(),event.target.value);if(!item)return;
+ for(const [key,index] of Object.entries(item.mapping)){
+  const control=form.elements.namedItem('col-'+key);
+  control.value=[...control.options].some(option=>option.value===String(index))?String(index):'-1';
+ }
+ for(const name of ['source','dateOrder','numberFormat'])form.elements.namedItem(name).value=item[name];
+ form.elements.namedItem('feeIncluded').checked=item.feeIncluded;
+});
+function statementRead(line,draft){
+ const field=key=>String(line.cells[draft.mapping[key]]||'').trim();
+ const accountId=visAccs().find(a=>a.id===field('account')||a.name.toLocaleLowerCase('uk')===field('account').toLocaleLowerCase('uk'))?.id||draft.defaultAccount;
+ const account=accOf(accountId);
+ const date=exchange.civil(field('date'),draft.dateOrder),time=field('time')?exchange.clock(field('time')):date?.time;
+ const cur=field('currency')?exchange.currency(field('currency')):account?.cur;
+ const amount=cur?exchange.monetary(field('amount'),cur,draft.numberFormat):NaN;
+ const fee=field('fee')&&cur?Math.abs(exchange.monetary(field('fee'),cur,draft.numberFormat)):0;
+ const type=exchange.rowType(field('type'),amount);
+ const cat=catOf2(field('category'))||S.finCats.find(c=>exchange.normalized(c.name)===exchange.normalized(field('category')));
+ const fatal=line.issue||line.cells.length<=Math.max(draft.mapping.date,draft.mapping.amount)||!Number.isSafeInteger(amount)||!amount||!cur||
+  !Number.isSafeInteger(fee)||fee>99999999999999||Math.abs(amount)>999999999999999||time===null;
+ const rate=field('rate').replace(',','.');
+ return {line:line.line,accountId,date:date?.date||'',time:time||'',cur,amount:Math.abs(amount),signed:amount,fee,type,
+  catId:cat?.id||(type==='income'?'i-other':type==='fee'?'e-fin':guessCat(field('payee')||field('note'))),
+  payee:field('payee').slice(0,80),note:field('note').slice(0,200),external:field('external').slice(0,200),
+  balance:field('balance').slice(0,45),extra:field('extra').slice(0,80),rate:financeLedger.decimal(rate)?.n>0n?rate:null,
+  fatal:!!fatal,raw:JSON.stringify(line.cells),selected:true,decision:false};
+}
+FORMS['statement-map']=async(fd,form)=>{
+ if(form.dataset.busy)return;
+ const draft=U.financeImport,profile=profileIdentity();if(!draft?.table)return;
+ const mapping=Object.fromEntries(Object.keys(importLabels).map(key=>[key,Number(fd.get('col-'+key))]));
+ const source=fd.get('source').trim(),defaultAccount=fd.get('account');
+ if(mapping.date<0||mapping.amount<0||mapping.date===mapping.amount||!source||!accOf(defaultAccount)||!crypto?.subtle){
+  toast('Вкажіть джерело, рахунок, різні стовпці дати й суми. Потрібен HTTPS.','err');return;
+ }
+ form.dataset.busy='1';
+ const next={...draft,mapping,source,defaultAccount,dateOrder:fd.get('dateOrder'),numberFormat:fd.get('numberFormat'),feeIncluded:fd.has('feeIncluded'),page:0};
+ try{
+  next.rows=next.table.map(row=>statementRead(row,next));
+  await prepareStatement(next);
+  if(profile!==profileIdentity()||!form.isConnected)return;
+  const title=fd.get('templateName').trim();
+  if(title){
+   S.prefs.financeImportTemplates=[...importTemplates().filter(row=>row.title!==title),{id:uid(),title,mapping,source,
+    dateOrder:next.dateOrder,numberFormat:next.numberFormat,feeIncluded:next.feeIncluded}].slice(-20);
+   save();
+  }
+  U.financeImport=next;render();
+ }catch(_){toast('Не вдалося підготувати перегляд','err')}
+ finally{delete form.dataset.busy}
+};
+function statementPreview(draft){
+ const rows=draft.rows, counts=statementCounts(draft);
+ const totals=statementTotals(draft);
+ const from=rows.map(row=>row.date).filter(Boolean).sort()[0],to=rows.map(row=>row.date).filter(Boolean).sort().at(-1);
+ const shown=rows.slice(draft.page*previewSize,(draft.page+1)*previewSize);
+ return `<section class="card stage-record"><h2>Попередній перегляд виписки</h2>
+ <p>${esc(draft.name)} · ${rows.length} рядків · ${esc(from||'—')} — ${esc(to||'—')}</p>
+ <p>Рахунок за замовчуванням: ${esc(accOf(draft.defaultAccount)?.name||'—')} · Валюти: ${esc([...new Set(rows.map(row=>row.cur).filter(Boolean))].join(', '))}</p>
+ <p class="sub">Розпізнано: ${rows.length-(counts.error||0)} · ${Object.entries(counts).map(([key,n])=>esc(importStates[key])+': '+n).join(' · ')}</p>
+ <ul class="list">${totals.map(([cur,sums])=>`<li>Надходження ${esc(reserveMoney(sums.in,cur))} · Списання ${esc(reserveMoney(sums.out,cur))} · Зміна ${esc(reserveMoney(sums.in-sums.out,cur))}</li>`).join('')}</ul>
+ <div class="daily-toolbar"><button class="btn" data-act="import-remap">Стовпці</button><button class="btn" data-act="import-pair">Зв’язати дві сторони переказу</button>
+ <button class="btn pri" data-act="import-commit">Підтвердити вибрані</button></div>
+ <div class="statement-rows">${shown.map(row=>statementRow(row,draft)).join('')}</div>
+ <div class="daily-toolbar"><button class="btn" data-act="import-page" data-v="-1" ${draft.page===0?'disabled':''}>Назад</button>
+ <span>Сторінка ${draft.page+1} з ${Math.ceil(rows.length/previewSize)}</span><button class="btn" data-act="import-page" data-v="1" ${(draft.page+1)*previewSize>=rows.length?'disabled':''}>Далі</button></div></section>`;
+}
+function statementRow(row,draft){
+ const status=statementStatus(row,draft);
+ return `<article class="statement-row"><div class="ch"><b>Рядок ${row.line} · ${esc(row.payee||row.note||'Без опису')}</b><span class="tag">${esc(importStates[status])}</span></div>
+ <p class="sub">${esc(row.date||'Невідома дата')} · ${esc(row.cur||'Невідома валюта')} · ${esc(money(row.amount,row.cur||base()))}${row.balance?' · Залишок у виписці '+esc(row.balance):''}${row.extra?' · '+esc(row.extra):''}</p>
+ <label class="cb"><input type="checkbox" data-import-select="${row.line}" ${row.selected?'checked':''} ${['error','exact','conflict'].includes(status)?'disabled':''}> Включити</label>
+ ${!row.fatal?`<button class="btn sm" data-act="import-row" data-id="${row.line}">Виправити</button>`:''}
+ ${status==='probable'?`<button class="btn sm" data-act="import-resolve" data-id="${row.line}">Це окрема операція</button>`:''}
+ ${row.pair?`<span class="sub">Переказ: рядок ${row.pair}</span><button class="btn sm" data-act="import-unpair" data-id="${row.line}">Роз’єднати</button>`:''}</article>`;
+}
+document.addEventListener('change',event=>{
+ const line=event.target.dataset.importSelect;
+ if(!line)return;
+ const row=U.financeImport?.rows?.find(item=>String(item.line)===line);
+ if(row){row.selected=event.target.checked;render()}
+});
+ACT['import-remap']=()=>{if(U.financeImport){delete U.financeImport.rows;render()}};
+ACT['import-page']=button=>{const draft=U.financeImport;if(draft){draft.page+=Number(button.dataset.v);render()}};
+ACT['import-row']=(_button,id)=>{
+ const row=U.financeImport?.rows?.find(item=>String(item.line)===id);if(!row||row.fatal)return;
+ openModal('Виправити рядок',`<form class="fgrid" data-form="import-row">
+ <input name="line" type="hidden" value="${row.line}">
+ <label class="f"><span>Дата</span><input name="date" type="date" required value="${esc(row.date)}"></label>
+ ${filterField('Напрям','type',importTypes,row.type)}
+ ${filterField('Рахунок','account',statementAccounts(),row.accountId)}
+ ${filterField('Категорія','category',statementCategories(),row.catId)}
+ ${saveBtns()}</form>`);
+};
+FORMS['import-row']=async(fd,form)=>{
+ const draft=U.financeImport,row=draft?.rows?.find(item=>item.line===Number(fd.get('line')));
+ if(!row||row.fatal||row.pair)return;
+ const account=accOf(fd.get('account')),date=fd.get('date');
+ if(!account||account.cur!==row.cur||!validDebtDate(date)){toast('Звірте дату й валюту рахунку','err');return}
+ Object.assign(row,{accountId:account.id,date,type:fd.get('type'),catId:fd.get('category'),decision:false});
+ await prepareStatement(draft);
+ if(form.isConnected&&U.financeImport===draft){closeModal();render()}
+};
+
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
  if(!S.prefs.finance36Version)S.prefs.finance36Version=1;
@@ -6338,6 +6519,7 @@ V.fin=()=>{
  }
  const malformed=S.finTx.some(tx=>!Number.isSafeInteger(tx.amount));
  const incomplete=Cloud.hh&&!Cloud.ledger;
+ if(U.ft==='import'){finEnsure();return importScreen()}
  if(['scenario','forecast','fana'].includes(U.ft)){
   finEnsure();
   const note=incomplete?'<p class="alert w">Поточний знімок родинних рахунків потребує синхронізації. Показники можуть бути неповними.</p>':'';
