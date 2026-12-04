@@ -358,6 +358,34 @@ try {
  assert.deepEqual(visibleProjects.map(row=>row.id),[publicProject.id]);
  await as(2);
  assert.equal((await db.query("select id from public.items where id in ($1,$2)",[publicProject.id,privateProject.id])).rows.length,0);
+ await db.exec('reset role');
+ await load('supabase-stage45-utilities.sql');
+ await load('supabase-stage45-utilities.sql');
+ await as(0);
+ const meter={id:'m',room:'test-room',zones:['day'],readings:[{id:'first',zone:'day',date:'2026-01-01',value:'1250',status:'Записано'}]};
+ const light=item('homeItems','test-utilities',{title:'Family bill',spaceId:'test-home',private:false,
+  utility:{currency:'UAH',meters:[meter],bills:[{id:'bill',currency:'UAH',allocations:{spend:10000}}]}});
+ const secretSupply=item('homeItems','test-private-utilities',{title:'Private electric bill',spaceId:'test-home',private:true,
+  utility:{currency:'UAH',account:'utility-secret-number'}},{private:true});
+ await write(light,secretSupply);
+ const repeated=await write(light,secretSupply);
+ assert.equal(repeated.rows.length,2);
+ const excessive=item('homeItems','another-bill',{title:'Duplicate allocation',spaceId:'test-home',private:false,
+  utility:{currency:'UAH',bills:[{id:'other',currency:'UAH',allocations:{spend:41000}}]}});
+ await assert.rejects(write(excessive),{code:'23514'});
+ const badReading={...light,expected:1,data:{...light.data,utility:{...light.data.utility,
+  meters:[{...meter,readings:[...meter.readings,{...meter.readings[0],id:'duplicate'}]}]}}};
+ await assert.rejects(write(badReading),{code:'23514'});
+ const rewritten={...light,expected:1,data:{...light.data,utility:{...light.data.utility,
+  meters:[{...meter,readings:[{...meter.readings[0],value:'1400'}]}]}}};
+ await assert.rejects(write(rewritten),{code:'23514'});
+ await as(1);
+ const supplies=(await db.query("select id,data from public.items where id in ($1,$2)",[light.id,secretSupply.id])).rows;
+ assert.deepEqual(supplies.map(row=>row.id),[light.id]);
+ assert.ok(!JSON.stringify(supplies).includes('utility-secret-number'));
+ await as(2);
+ assert.equal((await db.query("select id from public.items where id in ($1,$2)",[light.id,secretSupply.id])).rows.length,0);
+ console.log('Utilities SQL: migration replay, duplicate reading and over-allocation rejection, family and outsider access');
  console.log('Renovation SQL: idempotent migration, cycle rejection, private nested link rejection and family/outsider access');
  console.log('Appliances SQL: migration replay, family visibility, private links rejected and outsider isolation');
  console.log('Chores SQL: migration replay, shared result, duplicate retry, stale competing completion, immutable completion and outsider isolation');
