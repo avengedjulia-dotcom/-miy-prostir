@@ -58,6 +58,8 @@ try {
  await load('supabase-stage34-obligations.sql');
  await load('supabase-stage35-recurring.sql');
  await load('supabase-stage35-recurring.sql');
+ await load('supabase-stage37-exchange.sql');
+ await load('supabase-stage37-exchange.sql');
  await as(0);
  assert.equal((await read()).rows.find(row=>row.id===transfer.id).data.amountTo,25000);
  assert.deepEqual((await read()).movements,[]);
@@ -229,5 +231,31 @@ try {
  await write({...withSavings,expected:2,data:{...withSavings.data,events:[...withSavings.data.events,reverse]}});
  await as(2);
  assert.equal(await read(),null);
- console.log('PostgreSQL projection: migration/replay, A and B visibility, third-party denial, private-account reference rejection, edit, atomic conflict, cancellation, deletion, protected refunds, splits, fees, reserve funding, idempotency, concurrency revisions, classified obligations, private settlements, recurring payments and savings, and RLS');
+ await as(0);
+ const store=item('shop','bread',{name:'Bread',list:'bought'});
+ const purchaseLink=item('finTx','receipt-for-bread',{type:'expense',date,accId:'cash-a',cur:'UAH',amount:9500,shopIds:['bread']},{private:true});
+ await write(store,purchaseLink);
+ const bankKey='a'.repeat(64),bankSig='b'.repeat(64),bankId='bank-'+bankKey.slice(0,40);
+ const bank=item('finTx',bankId,{type:'expense',date,accId:'common',cur:'UAH',amount:10000,importBatchId:'batch-test',
+  importEntries:[{key:bankKey,signature:bankSig}],status:'posted'});
+ await write(bank);
+ const secretBucket=item('wishLists','secret-wishes',{title:'Private wishes'},{private:true});
+ const secretWish=item('wish','secret-gift',{title:'secret gift title',listId:'secret-wishes',secret:true},{private:true});
+ await write(secretBucket,secretWish);
+ const wishPurchase=item('finTx','wishlist-plan',{type:'expense',date,accId:'cash-a',cur:'UAH',amount:10000,
+  wishId:'secret-gift',status:'planned'},{private:true});
+ await write(wishPurchase);
+ await assert.rejects(write(item('finTx','duplicate-plan',{...wishPurchase.data},{private:true})),{code:'40001'});
+ await as(1);
+ assert.ok(!(await read()).rows.some(row=>[purchaseLink.id,secretWish.id,wishPurchase.id].includes(row.id)));
+ const publicReceipt=item('finTx','duplicate-bread',{type:'expense',date,accId:'common',cur:'UAH',amount:9500,shopIds:['bread']});
+ await assert.rejects(write(publicReceipt),{code:'40001'});
+ const conflictId='bank-'+'c'.repeat(40);
+ await assert.rejects(write(item('finTx',conflictId,{...bank.data,amount:11000})),{code:'40001'});
+ await assert.rejects(write({...bank,expected:1,data:{...bank.data,status:'cancelled'}}),{code:'42501'});
+ await as(0);
+ await write({...bank,expected:1,data:{...bank.data,status:'cancelled'}});
+ await as(2);
+ assert.equal(await read(),null);
+ console.log('PostgreSQL projection: migration/replay, A and B visibility, third-party denial, private-account reference rejection, edit, atomic conflict, cancellation, deletion, protected refunds, splits, fees, reserve funding, idempotency, concurrency revisions, classified obligations, private settlements, recurring payments and savings, exchange uniqueness, and RLS');
 } finally { await db.close() }

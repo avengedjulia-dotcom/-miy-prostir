@@ -1323,7 +1323,7 @@ V.wish=()=>{const L=S.wishLists,cur=find(L,U.wl),custom=cur&&!DEF_LISTS.some(d=>
  const cover=l=>{const p=S.wish.filter(w=>w.listId===l.id).map(w=>safeImg(w.photo)).find(Boolean);return p};
  const tile=(id,name,color,n,ph,pv)=>`<button class="coll${ph?' photo':''}" data-act="wl" data-v="${esc(id)}" aria-pressed="${U.wl===id}" style="--c:${esc(color)}${ph?`;background-image:url('${ph}')`:''}"><b>${pv?I.lock+' ':''}${esc(name)}</b><span class="cn">${n}</span></button>`;
  const card=w=>{const u=safeUrl(w.url),ph=safeImg(w.photo),l=find(L,w.listId),got=w.status==='got';return`<article class="gc${got?' got':''}">${ph?`<img src="${ph}" alt="">`:`<div class="gtop" style="--c:${esc(l?.color||'#F5ACD7')}"><h3>${esc(w.title)}</h3></div>`}<div class="gb">
-<div class="gh">${ph?`<h3>${esc(w.title)}</h3>`:'<span></span>'}${w.price?`<span class="price">${esc(fmtPrice(w.price))}</span>`:''}</div>
+<div class="gh">${ph?`<h3>${esc(w.title)}</h3>`:'<span></span>'}${w.price||w.expectedMinor?`<span class="price">${esc(Number.isSafeInteger(w.expectedMinor)?money(w.expectedMinor,w.currency||base()):fmtPrice(w.price))}</span>`:''}</div>
 <div class="meta" style="margin:0"><span class="tag">${esc(w.cat||'Інше')}</span>${WPRIO[w.prio]?`<span class="tag p-${w.prio}">${I.star}${WPRIO[w.prio]}</span>`:''}${U.wl==='all'&&l?`<span class="tag" style="background:${esc(l.color||'#F5ACD7')};color:#202020">${esc(l.name)}</span>`:''}${got?`<span class="tag ok">${I.tick}Вже є</span>`:''}</div>
 ${w.note?`<p class="note">${esc(w.note)}</p>`:''}
 <div class="ga">${u?`<a class="btn sm" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${I.ext}Посилання</a>`:''}<button class="btn sm${got?'':' acc-b'}" data-act="gstat" data-id="${esc(w.id)}" aria-pressed="${got}">${got?'Повернути в ідеї':I.gift+'Вже є'}</button>${(()=>{const g=S.finGoals.find(x=>x.wishId===w.id);if(got&&!g)return'';const pc=g&&g.target?Math.min(100,Math.round(goalSaved(g)/g.target*100)):0;return`<button class="btn sm" data-act="wishgoal" data-id="${esc(w.id)}">${g?I.target+pc+'%':I.piggy+'Почати копити'}</button>`})()}<button class="ib push" data-act="gedit" data-id="${esc(w.id)}" aria-label="Редагувати ідею">${I.edit}</button><button class="ib del" data-act="gdel" data-id="${esc(w.id)}" aria-label="Видалити ідею">${I.trash}</button></div></div></article>`};
@@ -1647,7 +1647,7 @@ function readTx(fd,prev){
  }else Object.assign(t,{amountTo:0,fee:0,toCur:'',feeCur:'',transferRate:null});
  return t;
 }
-function openTx(pre={},title){pre={...pre,draftId:pre.draftId||uid()};if(!isFin()){finOnboard();return}openModal(title||(pre.id?'Редагувати операцію':'Нова операція'),`<form data-form="tx" class="fgrid" id="txForm">${txFields(pre)}${pre.id?`<div class="actions f-wide" style="justify-content:space-between"><span class="actions"><button type="button" class="btn ghost sm" data-act="txdup" data-id="${esc(pre.id)}">${I.copy}Дублювати</button><button type="button" class="btn ghost sm" data-act="txdel" data-id="${esc(pre.id)}">${I.trash}Видалити</button></span><span class="actions"><button type="button" class="btn ghost" data-act="close">Скасувати</button><button class="btn pri">Зберегти</button></span></div>`:saveBtns('Записати')}</form>`);U.txPre=pre;setTimeout(()=>{const i=$('#txForm [name=amount]');i&&i.focus()},30)}
+function openTx(pre={},title){pre={...pre,draftId:pre.draftId||uid()};if(!isFin()){finOnboard();return}openModal(title||(pre.id?'Редагувати операцію':'Нова операція'),`<form data-form="tx" class="fgrid" id="txForm">${txFields(pre)}${pre.id?`<div class="actions f-wide" style="justify-content:space-between"><span class="actions"><button type="button" class="btn ghost sm" data-act="txdup" data-id="${esc(pre.id)}">${I.copy}Дублювати</button><button type="button" class="btn ghost sm" data-act="txdel" data-id="${esc(pre.id)}">${I.trash}Видалити</button></span><span class="actions"><button type="button" class="btn ghost" data-act="close">Скасувати</button><button class="btn pri">Зберегти</button></span></div>`:saveBtns('Записати')}</form>`);U.txPre=pre}
 function finOnboard(step){U.fob=step??(U.fob||0);const s=fs(),st=U.fob;const steps=['Валюта й формат','Перший рахунок','Фінансовий місяць','Регулярні гроші'];
  const head=`<div class="obar">${steps.map((x,i)=>`<span class="${i<=st?'on':''}">${i+1}. ${x}</span>`).join('')}</div>`;let body='';
  if(st===0)body=`<form data-form="fob0" class="fgrid"><label class="f"><span>Основна валюта</span><select name="cur">${opts({UAH:'Гривня ₴',USD:'Долар $',EUR:'Євро €',PLN:'Злотий zł',GBP:'Фунт £'},s.cur)}</select></label><fieldset class="f f-wide"><legend>Як ведете бюджет</legend><div class="seg full">${[['personal','Особистий'],['family','Сімейний'],['mixed','Змішаний']].map(([k,l])=>`<label><input type="radio" name="mode" value="${k}"${s.mode===k?' checked':''}><span>${l}</span></label>`).join('')}</div></fieldset>${obtns(false)}</form>`;
@@ -1953,7 +1953,8 @@ Object.assign(ACT,{
  txtype2:b=>{const k=U.txKeep||{};const pre={...U.txPre,...k,type:b.dataset.v};pre.amount=financeLedger.parse(pre.amount,accOf(pre.accId)?.cur||base())||0;openTx(pre)},
  txedit:(b,id)=>{const linked=find(S.finTx,id);if(linked?.seriesId){ACT['rec-receipt'](b,id);return}if(linked?.debtId){const d=find(S.finDebts,linked.debtId);if(d)debtPaymentModal(d,linked.debtRole,linked);return}if(linked?.sharedId){ACT['shared-open'](b,linked.sharedId);return}const t=find(S.finTx,id);t&&openTx({...t})},
  txdup:(b,id)=>{const t=find(S.finTx,id);if(!t||t.debtId||t.sharedId||t.seriesId)return;const{id:_,payId,payDate,importKey,importEntries,importBatchId,shopIds,wishId,draftId,reserveParts,...rest}=t;openTx({...rest,date:today()},'Копія для перевірки')},
- txdel:(b,id)=>{const t=find(S.finTx,id);if(!t||t.debtId||t.sharedId||t.seriesId)return;if(postedRefunds(id).length){toast('Спочатку перегляньте пов’язані повернення','err');return}closeModal();removeUndo('finTx',t,'Операцію видалено')},
+ txdel:(b,id)=>{const t=find(S.finTx,id);if(!t||t.debtId||t.sharedId||t.seriesId)return;
+  if(t.importBatchId){toast('Скористайтеся історією імпорту для скасування','err');return}if(postedRefunds(id).length){toast('Спочатку перегляньте пов’язані повернення','err');return}closeModal();removeUndo('finTx',t,'Операцію видалено')},
  fcat:b=>{U.fops={per:'all',cat:b.dataset.v};U.ft='ops';if(U.view!=='fin')go('fin');else render()},
  fmonth:b=>{const[f,t]=b.dataset.v.split('|');U.fops={per:'custom',from:f,to:t};U.ft='ops';render()},
  foreset:()=>{U.fops={};render()},
@@ -2135,7 +2136,7 @@ const recordFingerprint=(data,priv)=>{
 const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const authReturnUrl=()=>new URL('./',location.href).href;
-const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
+const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
 const SYNC_TXT={local:'Лише цей пристрій',out:'Не виконано вхід',nohh:'Без родини',ok:'Синхронізовано',sync:'Синхронізація…',offline:'Офлайн — зміни збережуться',err:'Помилка синхронізації',boot:'Підключення…'};
 const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:null,conflicts:[],profile:null,bootId:0,timer:null,running:null,chan:null,pendingJoin:'',lastErr:'',
  storeLocal(){localStorage.setItem(this.profile||KEY,JSON.stringify(this.profile?{state:S,snap:this.snap,ledger:this.ledger}:S))},
@@ -2389,6 +2390,8 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
    if(changes.length){
     // Clone before the network call so edits made while it is in flight stay pending.
     const sent=structuredClone(changes);
+    if(!CFG.financeExchange&&sent.some(change=>change.kind==='finTx'&&change.data?.importBatchId))
+     throw new Error('Для синхронізації імпорту потрібна міграція 3.7');
     if(!CFG.financeLedger&&sent.some(change=>this.needsFinanceLedger(change)))
      throw new Error('Приватні рухи на спільних рахунках потребують узгодженого родинного обліку на сервері');
     const{data,error}=await this.sb.rpc('mp_sync_items',{p_household:household,p_changes:sent});
@@ -4344,6 +4347,9 @@ function readFund(fd,book,id){
  if(due&&due<start){toast('Бажана дата має бути після початку','err');return}
  if(book.scope==='family'&&(Cloud.privateRef('finGoals',goalId)||Cloud.privateRef('wish',wishId))){
   toast('Для сімейного фонду оберіть спільні записи','err');return;
+ }
+ if(wishId&&allBuckets().some(({bucket})=>bucket.id!==id&&bucket.wishId===wishId&&bucket.status!=='archive')){
+  toast('Бажання вже пов’язане з фондом','err');return;
  }
  if(goalId&&allBuckets().some(({bucket})=>bucket.id!==id&&bucket.goalId===goalId&&bucket.status!=='archive')){
   toast('Ціль уже пов’язана з фондом','err');return;
@@ -6396,7 +6402,7 @@ FORMS['statement-file']=async(fd,form)=>{
   const header=fd.has('header'),width=parsed.rows.reduce((max,row)=>Math.max(max,row.cells.length),0);
   const headers=Array.from({length:width},(_,i)=>header?parsed.rows[0].cells[i]||'Стовпець '+(i+1):'Стовпець '+(i+1));
   if(header&&parsed.rows[0].issue){toast('Перевірте лапки в заголовку CSV','err');return}
-  U.financeImport={source:U.financeImportSource||'',table:header?parsed.rows.slice(1):parsed.rows,headers,mapping:exchange.suggest(headers),name:file?.name||'Вставлений CSV',delimiter:parsed.delimiter};
+  U.financeImport={source:U.financeImportSource||'',table:header?parsed.rows.slice(1):parsed.rows,headers,mapping:exchange.suggest(headers),name:exchange.redact(file?.name)||'Вставлений CSV',delimiter:parsed.delimiter};
   render();
  }catch(error){toast(statementError[error.message]||statementError.encoding,'err')}
  finally{delete form.dataset.busy}
@@ -6429,10 +6435,11 @@ document.addEventListener('change',event=>{
 });
 function statementRead(line,draft){
  const field=key=>String(line.cells[draft.mapping[key]]||'').trim();
- const accountId=visAccs().find(a=>a.id===field('account')||a.name.toLocaleLowerCase('uk')===field('account').toLocaleLowerCase('uk'))?.id||draft.defaultAccount;
+ const label=field('account'),matching=visAccs().filter(a=>a.name.toLocaleLowerCase('uk')===label.toLocaleLowerCase('uk'));
+ const accountId=label?(accOf(label)?.id||(matching.length===1?matching[0].id:'')):draft.defaultAccount;
  const account=accOf(accountId);
  const date=exchange.civil(field('date'),draft.dateOrder),time=field('time')?exchange.clock(field('time')):date?.time;
- const cur=field('currency')?exchange.currency(field('currency')):account?.cur;
+ const cur=field('currency')?exchange.currency(field('currency')):account?.cur||accOf(draft.defaultAccount)?.cur;
  const amount=cur?exchange.monetary(field('amount'),cur,draft.numberFormat):NaN;
  const fee=field('fee')&&cur?Math.abs(exchange.monetary(field('fee'),cur,draft.numberFormat)):0;
  const type=exchange.rowType(field('type'),amount);
@@ -6442,7 +6449,7 @@ function statementRead(line,draft){
  const rate=field('rate').replace(',','.');
  return {line:line.line,accountId,date:date?.date||'',time:time||'',cur,amount:Math.abs(amount),signed:amount,fee,type,
   catId:cat?.id||(type==='income'?'i-other':type==='fee'?'e-fin':guessCat(field('payee')||field('note'))),
-  payee:field('payee').slice(0,80),note:field('note').slice(0,200),external:field('external').slice(0,200),
+  payee:exchange.redact(field('payee')).slice(0,80),note:exchange.redact(field('note')).slice(0,200),external:field('external').slice(0,200),
   balance:field('balance').slice(0,45),extra:field('extra').slice(0,80),rate:financeLedger.decimal(rate)?.n>0n?rate:null,
   fatal:!!fatal,raw:JSON.stringify(line.cells),selected:true,decision:false};
 }
@@ -6450,7 +6457,7 @@ FORMS['statement-map']=async(fd,form)=>{
  if(form.dataset.busy)return;
  const draft=U.financeImport,profile=profileIdentity();if(!draft?.table)return;
  const mapping=Object.fromEntries(Object.keys(importLabels).map(key=>[key,Number(fd.get('col-'+key))]));
- const source=fd.get('source').trim(),defaultAccount=fd.get('account');
+ const source=exchange.redact(fd.get('source')),defaultAccount=fd.get('account');
  if(mapping.date<0||mapping.amount<0||mapping.date===mapping.amount||!source||!accOf(defaultAccount)||!crypto?.subtle){
   toast('Вкажіть джерело, рахунок, різні стовпці дати й суми. Потрібен HTTPS.','err');return;
  }
@@ -6554,7 +6561,7 @@ function statementStatus(row,draft){
  const account=accOf(row.accountId);
  const invalid=row.fatal||!account||account.archived||account.cur!==row.cur||!validDebtDate(row.date)||
   account.openedOn&&row.date<account.openedOn||row.date>today()||!Object.hasOwn(importTypes,row.type)||
-  exchange.amountParts(row,draft.feeIncluded,row.signed>0).principal<=0;
+  exchange.amountParts(row,draft.feeIncluded,row.type==='transfer'||row.pair?row.signed>0:row.type==='income').principal<=0;
  return invalid?'error':row.repeated||exchange.classify({...row,invalid},draft.index);
 }
 function statementCounts(draft){
@@ -6590,7 +6597,7 @@ document.addEventListener('change',event=>{
 });
 ACT['import-pair']=()=>{
  const draft=U.financeImport;if(!draft?.rows)return;
- const available=draft.rows.filter(row=>!row.pair&&['new','transfer','probable'].includes(statementStatus(row,draft)));
+ const available=draft.rows.filter(row=>!row.pair&&row.type!=='fee'&&['new','transfer','probable'].includes(statementStatus(row,draft)));
  const opts=sign=>Object.fromEntries(available.filter(row=>Math.sign(row.signed)===sign).map(row=>[row.line,row.line+' · '+row.date+' · '+money(row.amount,row.cur)+' · '+(accOf(row.accountId)?.name||'')]));
  openModal('Дві сторони одного переказу',`<form data-form="import-pair" class="fgrid">
  <p class="sub f-wide">Підтвердьте за випискою, що списання й надходження належать одному переказу. Рахунки мають відрізнятися.</p>
@@ -6598,7 +6605,7 @@ ACT['import-pair']=()=>{
 };
 FORMS['import-pair']=fd=>{
  const draft=U.financeImport,out=draft?.rows?.find(row=>row.line===Number(fd.get('out'))),inbound=draft?.rows?.find(row=>row.line===Number(fd.get('in')));
- if(!out||!inbound||out.pair||inbound.pair||!exchange.pair(out,inbound,draft.feeIncluded)||
+ if(!out||!inbound||out.type==='fee'||inbound.type==='fee'||out.pair||inbound.pair||!exchange.pair(out,inbound,draft.feeIncluded)||
   [out,inbound].some(row=>['error','exact','conflict'].includes(statementStatus(row,draft)))){
   toast('Перевірте дати, рахунки, знаки сум і комісію переказу','err');return;
  }
@@ -6636,6 +6643,7 @@ async function importResultDownload(batch){
 }
 ACT['import-commit']=async()=>{
  const draft=U.financeImport,profile=profileIdentity();if(!draft?.rows||draft.busy)return;
+ if(Cloud.hh&&!CFG.financeExchange){toast('Для хмарного імпорту потрібна міграція 3.7','err');return}
  statementReindex(draft);
  const initial=statementAccepted(draft);
  if(!initial.length){toast('Немає вибраних рядків, готових до імпорту','err');return}
@@ -6731,7 +6739,7 @@ function permittedFinance(kind,row,scope){
  return scope==='family'?!personal:scope==='personal'?personal:true;
 }
 function exchangeMoney(amount,cur){
- return typeof amount==='bigint'||Number.isSafeInteger(amount)?financeLedger.input(amount,cur):null;
+ return typeof amount==='bigint'?financeLedger.input(String(amount),cur):Number.isSafeInteger(amount)?financeLedger.input(amount,cur):null;
 }
 function financeExportData(options){
  const date=today(),within=day=>!day||(!options.from||day>=options.from)&&(!options.to||day<=options.to);
@@ -6785,7 +6793,7 @@ function financeExportData(options){
  analyticsRows.push({label:'Чистий капітал за вибраними рахунками й зобов’язаннями',currency:options.currency,value:exchangeMoney(current.value,options.currency),
   known:exchangeMoney(current.known,options.currency),missing:current.missing.join(', ')});
  const scheduleFrom=options.from&&options.from>addDays(date,-370)?options.from:date;
- const scheduleTo=options.to&&options.to<addDays(scheduleFrom,370)?options.to:addDays(scheduleFrom,Math.min(370,options.to?370:60));
+ const scheduleTo=options.to&&options.to<addDays(scheduleFrom,370)?options.to:addDays(scheduleFrom,options.to?370:60);
  const kindData={operations,accounts:accountReport.map(({account,after,before,change})=>({title:account.name,currency:account.cur,
   opening:exchangeMoney(before,account.cur),closing:exchangeMoney(after,account.cur),change:exchangeMoney(change,account.cur)})),
   categories:S.finCats.filter(row=>permittedFinance('finCats',row,options.scope)&&categoryMatch(row.id)).map(row=>({title:row.name,type:row.type,status:row.archived?'archive':'active'})),
@@ -6897,7 +6905,7 @@ function financeWidgetValue(id){
   }).join('')||wempty('Немає активних бюджетів');
  }
  if(id==='fwUpcoming'||id==='fwOverdue'){
-  const rows=planned().filter(row=>row.date<date===(id==='fwOverdue'));
+  const rows=planned().filter(row=>(row.date<date)===(id==='fwOverdue'));
   return rows.slice(0,4).map(row=>`<p>${esc(row.title+' · '+row.date)} · ${esc(money(row.remaining,row.cur))}</p>`).join('')||wempty('Платежів немає');
  }
  if(id==='fwSubs'){
@@ -7014,6 +7022,7 @@ function wishFinanceActions(w){
  <button type="button" class="btn sm" data-act="wish-finance" data-id="${esc(w.id)}">Вартість і фонд</button>
  <button type="button" class="btn sm" data-act="wishgoal" data-id="${esc(w.id)}">${goal?'Відкрити фінансову ціль':'Створити фінансову ціль'}</button>
  ${fund?`<button type="button" class="btn sm" data-act="reserve-search" data-id="${esc(fund.bucket.id)}">Фонд і прогрес</button>`:''}
+ ${!fund?`<button type="button" class="btn sm" data-act="wish-fund-new" data-id="${esc(w.id)}">Створити фонд</button>`:''}
  <button type="button" class="btn sm" data-act="wish-plan" data-id="${esc(w.id)}">${planned?'Відкрити план покупки':'Запланувати покупку'}</button>
  <button type="button" class="btn sm" data-act="wish-buy" data-id="${esc(w.id)}">${expense?'Проведена витрата':'Підтвердити витрату'}</button></div></section>`;
 }
@@ -7040,8 +7049,16 @@ FORMS['wish-finance']=fd=>{
  }
  if(previous&&previous.bucket!==next?.bucket)previous.bucket.wishId='';
  if(next)next.bucket.wishId=w.id;
- Object.assign(w,{currency:cur,expectedMinor:amount});
+ Object.assign(w,{currency:cur,expectedMinor:amount,price:amount?exchangeMoney(amount,cur)+(cur==='UAH'?'':' '+cur):''});
  return 1;
+};
+ACT['wish-fund-new']=(_button,id)=>{
+ const w=find(S.wish,id);if(!w||!reserveAvailable())return;
+ const previous=wishFund(w);
+ if(previous){reserveModal('fund',previous.book,previous.bucket);return}
+ const acc=sourceAccounts()[0],cur=w.currency||base();
+ if(!acc){toast('Створіть рахунок для накопичення','err');return}
+ reserveModal('fund',null,{title:w.title,wishId:w.id,target:acc.cur===cur?wishAmount(w):0});
 };
 function wishTransaction(w,status){
  const done=S.finTx.find(tx=>tx.wishId===w.id&&tx.type==='expense'&&financeLedger.posted(tx));

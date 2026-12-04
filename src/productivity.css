@@ -77,3 +77,10 @@
 @media (max-width:600px) {
  #app .sstats.analytic-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+.statement-drop {border:1px dashed var(--bd);border-radius:1rem;padding:1.1rem;display:grid;gap:.65rem}
+.statement-drop input {max-width:100%}
+.statement-rows {display:grid;gap:.7rem;margin-block:1rem}
+.statement-row {padding:.8rem;border:1px solid var(--bd);border-radius:1rem;overflow-wrap:anywhere}
+.statement-row .cb {display:inline-flex;margin-inline-end:.5rem}
+.statement-row .tag {white-space:normal}

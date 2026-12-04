@@ -70,6 +70,12 @@
   return {delimiter,rows};
  }
  const trimmed=value=>String(value??'').trim();
+ function redact(value){
+  return trimmed(value)
+   .replace(/(^|[^\p{L}\p{N}])(?:CVV2?|CVC2?|PIN|пароль|токен|secret\s+key)\s*[:=]\s*[^,;\s]+/giu,'$1[приховано]')
+   .replace(/\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){14,30}\b/g,'[приховано]')
+   .replace(/(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)/g,'[приховано]');
+ }
  const normalized=value=>trimmed(value).normalize('NFKC').toLocaleLowerCase('uk').replace(/[^\p{L}\p{N}]/gu,'');
  const aliases={
   date:['дата','датаоперації','датаоперации','date','datetime','bookingdate','transactiondate'],
@@ -138,7 +144,7 @@
   if(['transfer','переказ','перевод'].includes(key))return 'transfer';
   return '';
  }
- global.MPExchange={decode,parse,suggest,civil,clock,currency,monetary,rowType,normalized,MAX_BYTES};
+ global.MPExchange={decode,parse,suggest,civil,clock,currency,monetary,rowType,normalized,redact,MAX_BYTES};
 })(typeof window==='undefined'?globalThis:window);
 
 ;((global)=>{
@@ -186,7 +192,7 @@
  function safeCell(cell){
   if(cell&&typeof cell==='object'&&/^-?\d+(?:\.\d+)?$/.test(cell.decimal))return cell.decimal;
   const value=String(cell??'');
-  return /^[\s\uFEFF]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|^[\t\r\n]/u.test(value)?"'"+value:value;
+  return /^[\s\p{Cf}\p{Cc}]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|^[\t\r\n]/u.test(value)?"'"+value:value;
  }
  function csv(rows,separator=';'){
   return '\uFEFF'+rows.map(row=>row.map(cell=>'"'+safeCell(cell).replaceAll('"','""')+'"').join(separator)).join('\r\n')+'\r\n';
