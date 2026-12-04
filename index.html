@@ -5905,6 +5905,83 @@ function analysisScreen(){
  return fhead('Аналітика')+analysisControls(prefs)+`<p class="sub">${esc(prefs.from+' — '+prefs.to+' · порівняння '+prefs.otherFrom+' — '+prefs.otherTo)}</p>`+contents;
 }
 
+function analyticsRates(overrides={}){
+ const rates=Object.fromEntries(Object.keys(CURS).map(cur=>[cur,rateOf(cur)]));
+ return (from,to)=>financeLedger.crossRate(from,to,base(),{...rates,...overrides});
+}
+function analyticsBalances(accounts,transactions,projection,from,to){
+ return analytics.accounts(accounts,transactions,projection,from,to);
+}
+function analysisAccountView(prefs){
+ const accounts=S.finAccounts.filter(accountScope),now=today(),end=prefs.to<now?prefs.to:now;
+ const rows=analyticsBalances(accounts,S.finTx,Cloud.ledger?.movements,prefs.from,end);
+ const converted=key=>analyticMoney(analytics.estimate(rows.map(row=>({amount:row[key],cur:row.account.cur})),prefs.currency,analyticsRates()),prefs.currency);
+ return `<section class="card stage-record"><h2>Рахунки за період</h2>
+ <p>На початок ${esc(converted('before'))} · На кінець ${esc(converted('after'))} · Зміна ${esc(converted('change'))}</p>
+ <p class="sub">Суми у валюті звіту оцінено за поточними курсами. Знеособлений рух спільного рахунку враховано в остатку.</p>
+ <ul class="list">${rows.map(row=>{
+  const a=row.account,book=reserveBook(a.id),held=book?reserves.usage(book,reserveRows(book),end).reserved:0n;
+  const reserve=bankFund(book)?BigInt(Math.max(0,row.after||0)):held;
+  const free=reserves.coverage(row.after,reserve).free;
+  return `<li class="analytic-category"><button class="linkbtn" data-act="accopen" data-id="${esc(a.id)}">${esc(a.name)}</button>
+  <p>Початок ${esc(money(row.before,a.cur))} · Кінець ${esc(money(row.after,a.cur))} · Зміна ${esc(money(row.change,a.cur))}</p>
+  <div class="sub">Вхід ${esc(money(row.incoming,a.cur))} · Вихід ${esc(money(row.outgoing,a.cur))} · Перекази нетто ${esc(money(row.transfers,a.cur))}
+  · Комісії ${esc(money(row.fees,a.cur))} · Коригування ${esc(money(row.adjustments,a.cur))}</div>
+  <div class="sub">Резерв ${esc(reserveMoney(reserve,a.cur))} · Вільно ${esc(a.type==='credit'||a.inAvail===false||a.archived?'—':reserveMoney(free,a.cur))}</div></li>`;
+ }).join('')||'<li>Немає рахунків</li>'}</ul></section>`;
+}
+function analysisNet(prefs){
+ const filter=debtScope,accounts=S.finAccounts.filter(account=>accountScope(account)&&account.inNet!==false),asof=prefs.to<today()?prefs.to:today();
+ const estimate=entries=>analyticMoney(analytics.estimate(entries,prefs.currency,analyticsRates()),prefs.currency);
+ const balances=accounts.map(account=>({id:account.id,cur:account.cur,amount:accBal(account,asof),credit:account.type==='credit'}));
+ const debts=S.finDebts.filter(filter).filter(d=>d.start<=asof).map(debt=>({...debt,...obligations.principal(debt,S.finTx,asof)}));
+ const net=analytics.netWorth(balances,debts,!!S.prefs.analysisReceivables);
+ return `<section class="card stage-record"><h2>Чистий капітал · ${esc(asof)}</h2>
+ <div class="sstats analytic-stats">${[['Активи на рахунках',net.assets],['Зареєстровані зобов’язання',net.liabilities],
+  ['Видані позики окремо',net.receivable],['Чистий капітал',net.total]].map(([label,rows])=>`<div class="sstat"><b>${esc(estimate(rows))}</b><span>${label}</span></div>`).join('')}</div>
+ <p class="sub">Курси: ${esc(fs().rateSource||'Збережені курси')} · ${esc(fs().ratesDate||'дату не вказано')}. Резерви входять в залишки рахунків. Видані позики можуть бути неліквідними.</p>
+ <button class="btn" data-act="analysis-receivables" aria-pressed="${!!S.prefs.analysisReceivables}">${S.prefs.analysisReceivables?'Виключити видані позики':'Включити видані позики в оцінку'}</button></section>`;
+}
+ACT['analysis-receivables']=()=>{S.prefs.analysisReceivables=!S.prefs.analysisReceivables;save();render()};
+function analysisBalanceView(prefs,actual,previous){
+ if(prefs.view==='accounts')return analysisAccountView(prefs);
+ if(prefs.view==='net')return analysisNet(prefs);
+ if(prefs.view==='budget'){
+  const visible=b=>U.fscope==='family'?b.scope==='family':U.fscope==='personal'?b.scope==='personal':true;
+  const rows=S.finBudgets.filter(b=>b.plan&&visible(b)&&b.to>=prefs.from&&b.from<=prefs.to);
+  const prior=S.finBudgets.filter(b=>b.plan&&visible(b)&&b.to>=prefs.otherFrom&&b.from<=prefs.otherTo);
+  return `<h2>Ліміти поточного періоду</h2><p class="sub">Кожен бюджет розраховано окремо.</p><div class="g2">${budgetCards(rows)||'<p>Бюджетів за період немає.</p>'}</div>
+   <h2>Порівняння</h2><div class="g2">${budgetCards(prior)||'<p>Немає бюджетів для порівняння.</p>'}</div>`;
+ }
+ if(prefs.view==='funds'){
+  const end=prefs.to<today()?prefs.to:today(),begin=addDays(prefs.from,-1);
+  const rows=allBuckets().filter(({book,bucket})=>bucket.kind==='fund'&&accountScope(accOf(book.id)||{}));
+  const at=(book,bucket,date)=>bucket.mode==='bank'?BigInt(Math.max(0,accBal(accOf(book.id),date)||0)):
+   reserves.usage(book,reserveRows(book),date).positions.get(bucket.id)||0n;
+  return `<div class="g2">${rows.map(({book,bucket})=>{
+   const amount=at(book,bucket,end),change=amount-at(book,bucket,begin),cur=book.cur;
+   return `<article class="card stage-record"><h2>${esc(bucket.title)}</h2><p>Резерв на кінець ${esc(reserveMoney(amount,cur))} · Зміна ${esc(reserveMoney(change,cur))}</p>
+   ${fundProgress(book,bucket)}<button class="btn" data-act="reserve-search" data-id="${esc(bucket.id)}">Журнал фонду</button></article>`;
+  }).join('')||'<p>Немає фондів у вибраній області.</p>'}</div>`;
+ }
+ if(prefs.view==='debt'){
+  const end=prefs.to<today()?prefs.to:today(),rows=S.finDebts.filter(debtScope).filter(d=>d.start<=end);
+  return metricCards(['principalOut','borrowed','issued','financial'],actual,previous,prefs.currency)+`<div class="g2">${rows.map(d=>{
+   const state=obligations.principal(d,S.finTx,end);
+   return `<article class="card stage-record"><h2>${esc(d.title)}</h2>
+   <p>Тіло ${esc(money(state.remaining,d.cur))} · Нараховані відсотки ${esc(money(state.accruedInterest,d.cur))}</p>
+   <p>Сплачені відсотки ${esc(money(state.interest,d.cur))} · Комісії ${esc(money(state.fees,d.cur))}</p>
+   <button class="btn" data-act="debt-open" data-id="${esc(d.id)}">Графік і погашення</button></article>`;
+  }).join('')||'<p>Немає зобов’язань.</p>'}</div>${obligationDashboard(prefs.currency)}`;
+ }
+ const list=seriesRows().filter(row=>row.kind==='sub'&&recurringScope(row));
+ const receipts=financeEvents(prefs.from,prefs.to).filter(item=>item.kind==='sub'&&(U.fscope==='family'?!item.personal:U.fscope==='personal'?item.personal:true));
+ return `<section class="card stage-record"><h2>Підписки за період</h2>
+ <p>Оцінка на місяць ${esc(money(monthlySubscriptions(list,prefs.currency),prefs.currency))} · На рік ${esc(money(monthlySubscriptions(list,prefs.currency,12),prefs.currency))}</p>
+ <ul class="list">${receipts.slice(0,60).map(item=>`<li class="row"><button class="linkbtn" data-act="rec-occ" data-id="${esc(item.id)}">${esc(item.title)}</button>
+ <span>${esc(item.date)} · ${esc(occurrenceStatuses[item.status])}</span><b>${esc(money(item.amount,item.cur))}</b></li>`).join('')||'<li>Немає нарахувань за період.</li>'}</ul></section>`;
+}
+
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
  if(!S.prefs.finance35Version)S.prefs.finance35Version=1;

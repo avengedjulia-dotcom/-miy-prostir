@@ -121,5 +121,46 @@
    daily:[...daily].sort(([a],[b])=>a.localeCompare(b)).map(([date,day])=>({date,...Object.fromEntries(Object.entries(day).map(([key,raw])=>[key,result(raw)]))})),
    large:large.sort((a,b)=>(b.amount.value??-1)-(a.amount.value??-1)).slice(0,15)};
  }
- global.MPAnalytics={estimate,dates,report,plus,result};
+ function accounts(accounts,transactions,projection,from,to){
+  const map=new Map(accounts.map(account=>[account.id,{account,before:account.openedOn&&account.openedOn>=from?0:Number(account.init||0),
+   after:account.openedOn&&account.openedOn>to?0:Number(account.init||0),incoming:0,outgoing:0,transfers:0,fees:0,adjustments:0}]));
+  for(const row of map.values())for(const key of ['before','after','incoming','outgoing','transfers','fees','adjustments'])
+   row[key]=Number.isSafeInteger(row[key])?BigInt(row[key]):null;
+  const add=(row,key,value)=>{if(row[key]!==null)row[key]+=BigInt(value)};
+  const apply=(id,date,delta,tx)=>{
+   const row=map.get(id);
+   if(!row||date>to||row.account.openedOn&&date<row.account.openedOn)return;
+   add(row,'after',delta);
+   if(date<from){add(row,'before',delta);return}
+   add(row,delta>0n?'incoming':'outgoing',delta>0n?delta:-delta);
+   if(['transfer','save','unsave'].includes(tx?.type))add(row,'transfers',delta+(tx.type==='transfer'&&tx.accId===id?BigInt(tx.fee||0):0n));
+   if(tx?.type==='adjust')add(row,'adjustments',delta);
+   if(tx?.accId===id)add(row,'fees',tx.type==='fee'?tx.amount:tx.fee||0);
+  };
+  for(const tx of transactions){
+   if(tx.date>to||!ledger().posted(tx))continue;
+   try{for(const [id,value] of ledger().effects(tx))apply(id,tx.date,value,tx)}
+   catch(_){for(const id of [tx.accId,tx.accTo])if(map.has(id))map.get(id).after=null}
+  }
+  for(const row of projection||[])if(map.get(row.account_id)?.account.shared===true)apply(row.account_id,row.date,BigInt(row.delta));
+  const number=value=>value===null||!Number.isSafeInteger(Number(value))?null:Number(value);
+  return [...map.values()].map(row=>({...Object.fromEntries(Object.entries(row).filter(([key])=>key!=='account').map(([key,value])=>[key,number(value)])),
+   account:row.account,change:row.after===null||row.before===null?null:number(row.after-row.before)}));
+ }
+ function netWorth(balances,debts,includeReceivable){
+  const assets=[],liabilities=[],receivable=[],negative=new Map();
+  for(const item of balances){
+   if(item.amount===null||!Number.isSafeInteger(item.amount)||item.amount>=0)assets.push(item);
+   else{liabilities.push({...item,amount:-item.amount});if(item.credit)negative.set(item.id,-item.amount)}
+  }
+  for(const debt of debts){
+   const principal=Math.max(0,debt.remaining),amount=principal+debt.unpaidInterest+debt.unpaidFees;
+   if(debt.direction==='receivable'){receivable.push({cur:debt.cur,amount});continue}
+   const covered=Math.min(principal,negative.get(debt.accId)||0);
+   if(covered)negative.set(debt.accId,negative.get(debt.accId)-covered);
+   liabilities.push({cur:debt.cur,amount:amount-covered});
+  }
+  return {assets,liabilities,receivable,total:[...assets,...liabilities.map(row=>({...row,amount:-row.amount})),...(includeReceivable?receivable:[])]};
+ }
+ global.MPAnalytics={estimate,dates,report,accounts,netWorth,plus,result};
 })(typeof window==='undefined'?globalThis:window);
