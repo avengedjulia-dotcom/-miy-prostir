@@ -301,6 +301,27 @@ try {
  await as(2);
  assert.equal((await db.query("select id from public.items where kind='homeItems'")).rows.length,0);
  await assert.rejects(write(houseCard),{code:'42501'});
+ await db.exec('reset role');
+ await load('supabase-stage42-chores.sql');
+ await load('supabase-stage42-chores.sql');
+ await as(0);
+ const rule={at:0,spaceId:'test-home',roomIds:['test-room'],person:'member-a',mode:'once',start:date};
+ const duty=item('tasks','home-duty',{title:'Clean the kitchen',cat:'home',private:false,chore:{segments:[rule]}});
+ await write(duty);
+ const mark={status:'done',scheduled:date,completedOn:date,completedAt:date+'T10:00:00Z',completedBy:users[0],who:'member-a'};
+ const completedDuty={...duty,expected:1,data:{...duty.data,choreMarks:{0:mark}}};
+ const attempted=[await write(completedDuty)];
+ assert.deepEqual((await write(completedDuty)).rows,attempted[0].rows);
+ await as(1);
+ await assert.rejects(write({...completedDuty,data:{...completedDuty.data,choreMarks:{0:{...mark,completedBy:users[1]}}}}),{code:'40001'});
+ await assert.rejects(write({...completedDuty,expected:2,data:{...completedDuty.data,choreMarks:{}}}),{code:'23514'});
+ const wrongRoom=item('tasks','bad-duty',{...duty.data,chore:{segments:[{...rule,roomIds:['test-secret']}]}});
+ await assert.rejects(write(wrongRoom),{code:'23514'});
+ const history=(await db.query("select data->'choreMarks' marks from public.items where id=$1",[duty.id])).rows[0].marks;
+ assert.deepEqual(history,{0:mark});
+ await as(2);
+ assert.equal((await db.query('select id from public.items where id=$1',[duty.id])).rows.length,0);
+ console.log('Chores SQL: migration replay, shared result, duplicate retry, stale competing completion, immutable completion and outsider isolation');
  console.log('Home SQL: idempotent migration, shared edit, owner-only private record, rejected dependent links, outsider denied');
  console.log('PostgreSQL projection: migration/replay, A and B visibility, third-party denial, private-account reference rejection, edit, atomic conflict, cancellation, deletion, protected refunds, splits, fees, reserve funding, idempotency, concurrency revisions, classified obligations, private settlements, recurring payments and savings, exchange uniqueness, and RLS');
 } finally { await db.close() }
