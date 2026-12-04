@@ -2148,7 +2148,7 @@ const recordFingerprint=(data,priv)=>{
 const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const authReturnUrl=()=>new URL('./',location.href).href;
-const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
+const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,homeUtilities:c.homeUtilities===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
 const SYNC_TXT={local:'Лише цей пристрій',out:'Не виконано вхід',nohh:'Без родини',ok:'Синхронізовано',sync:'Синхронізація…',offline:'Офлайн — зміни збережуться',err:'Помилка синхронізації',boot:'Підключення…'};
 const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:null,conflicts:[],profile:null,bootId:0,timer:null,running:null,chan:null,pendingJoin:'',lastErr:'',
  storeLocal(){localStorage.setItem(this.profile||KEY,JSON.stringify(this.profile?{state:S,snap:this.snap,ledger:this.ledger}:S))},
@@ -2220,7 +2220,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
  switchStore(key){
   key=key||(this.user?KEY+':account:'+CFG.url+':'+this.user.id:null);
   if(key===this.profile)return;
-  U.renovation=null;U.appliances=null;U.chores=null;U.home41=null;U.snapshot=null;U.stageResults=[];U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
+  U.utilities=null;U.utilityImport=null;U.renovation=null;U.appliances=null;U.chores=null;U.home41=null;U.snapshot=null;U.stageResults=[];U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
   $('#q').value='';$('#sres').hidden=true;$('#sres').replaceChildren();
   this.profile=key;
   const stored=key?lsGet(key,null):null;
@@ -2290,7 +2290,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   if(!row.deleted){
    const data={...row.data,id};
    if(index===-1)bucket.push(data);else bucket[index]=data;
-   this.snap[row.id]={revision:row.revision,fingerprint:recordFingerprint(data,row.private),private:row.private,owner:row.owner_id,homeSpace:!!data.homeType,homeChore:!!data.chore,appliance:!!(data.appliance||data.chore?.deviceId),renovation:!!data.renovation};
+   this.snap[row.id]={revision:row.revision,fingerprint:recordFingerprint(data,row.private),private:row.private,owner:row.owner_id,homeSpace:!!data.homeType,homeChore:!!data.chore,appliance:!!(data.appliance||data.chore?.deviceId),renovation:!!data.renovation,utility:!!data.utility};
   }else{
    if(index!==-1)bucket.splice(index,1);
    this.snap[row.id]={revision:row.revision,deleted:true,private:row.private};
@@ -2344,7 +2344,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
  diff(){
   const local=this.localRows(),changes=[];
   for(const [id,row] of local){
-   if(!CFG.homeRenovation&&row.data.renovation)continue;
+   if(!CFG.homeRenovation&&row.data.renovation||!CFG.homeUtilities&&row.data.utility)continue;
    if(!CFG.homeAppliances&&(row.data.appliance||row.data.chore?.deviceId))continue;
    if(!CFG.homeSpace&&row.kind==='homeItems'&&row.data.homeType||!CFG.homeChores&&row.kind==='tasks'&&row.data.chore)continue;
    if(this.changed(id,row)){
@@ -2353,7 +2353,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
    }
   }
   for(const [id,prev] of Object.entries(this.snap)){
-   if(!prev.deleted&&!local.has(id)&&!(!CFG.homeSpace&&id.startsWith('homeItems:')&&prev.homeSpace)&&!(!CFG.homeChores&&prev.homeChore)&&!(!CFG.homeAppliances&&prev.appliance)&&!(!CFG.homeRenovation&&prev.renovation)){
+   if(!prev.deleted&&!local.has(id)&&!(!CFG.homeSpace&&id.startsWith('homeItems:')&&prev.homeSpace)&&!(!CFG.homeChores&&prev.homeChore)&&!(!CFG.homeAppliances&&prev.appliance)&&!(!CFG.homeRenovation&&prev.renovation)&&!(!CFG.homeUtilities&&prev.utility)){
     changes.push({id,kind:id.slice(0,id.indexOf(':')),data:{},private:prev.private,expected:prev.revision,deleted:true});
    }
   }
@@ -2419,7 +2419,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
     for(const row of data){
      const draft=byId.get(row.id);
      this.snap[row.id]={revision:row.revision,deleted:row.deleted,private:row.private,
-      owner:this.snap[row.id]?.owner||this.user.id,homeSpace:!!draft.data?.homeType,homeChore:!!draft.data?.chore,appliance:!!(draft.data?.appliance||draft.data?.chore?.deviceId),renovation:!!draft.data?.renovation,
+      owner:this.snap[row.id]?.owner||this.user.id,homeSpace:!!draft.data?.homeType,homeChore:!!draft.data?.chore,appliance:!!(draft.data?.appliance||draft.data?.chore?.deviceId),renovation:!!draft.data?.renovation,utility:!!draft.data?.utility,
       fingerprint:row.deleted?undefined:recordFingerprint(draft.data,row.private)};
     }
     this.storeLocal();
@@ -2588,7 +2588,7 @@ const homeGroups=[['Прибирання','#DED0FC'],['Рослини','#70D4AB'
 let homeFilter='';
 const homeLinked=x=>S.tasks.filter(t=>t.homeId===x.id&&!t.private);
 const homeBtn=(act,label,id='',v='')=>`<button class="btn sm" data-act="${act}" data-id="${esc(id)}" data-v="${esc(v)}">${label}</button>`;
-V.home=()=>{const ts=S.tasks.filter(t=>t.cat==='home'&&!t.private&&!t.done&&t.due&&t.due<=today());const rows=S.homeItems.filter(x=>!x.homeType&&!x.renovation&&(!homeFilter||x.cat===homeFilter));return `<h2>Наш дім</h2><div class="card" style="padding:18px;background:#D4F84C;color:#202020"><b>СЬОГОДНІ ВДОМА</b><h2>${ts.length} справ потребують уваги</h2>${ts.slice(0,5).map(t=>`<p>${esc(t.title)} · ${esc(t.due)}</p>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0">${homeGroups.map(([c,color])=>`<button class="card" style="padding:16px;text-align:left;background:${color};color:#202020;border:2px solid #202020;cursor:pointer" data-act="homefilter" data-v="${esc(c)}"><b>${esc(c)}</b><p>${S.homeItems.filter(x=>x.cat===c).length} записів</p></button>`).join('')}<button class="card" style="padding:16px" data-act="homeallstock">Запаси →</button></div><div class="actions">${homeBtn('homefilter','Усі записи')}${homeBtn('homeadd','+ Додати запис','',homeFilter)}</div><h3>${esc(homeFilter||'Усі записи')}</h3>${rows.map(x=>`<div class="card" style="padding:14px;margin:10px 0">${safeImg(x.photo)?`<img alt="" src="${safeImg(x.photo)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px">`:''}<h3>${esc(x.title)}</h3><p class="sub">${esc(x.cat)} · ${esc(x.zone||'')}</p><p>${esc(x.note||'')}</p>${x.detail?`<p>${esc(x.detail)}</p>`:''}${homeLinked(x).map(t=>`<div style="margin:8px 0"><b>${esc(t.title)}</b><p class="sub">${esc(t.due||'Без дати')} ${esc(t.time||'')} · ${esc(find(S.people,t.who)?.name||'Не призначено')}</p>${homeBtn('tdone',t.done?'Відновити':'Виконано',t.id)} ${homeBtn('tedit','Редагувати справу',t.id)}</div>`).join('')}<div class="actions">${homeBtn('homecare','+ Дія / догляд',x.id)}${homeBtn('homeedit','Редагувати',x.id)}${homeBtn('homedel','Видалити',x.id)}</div></div>`).join('')||'<p class="sub">Додайте перший запис.</p>'}`};
+V.home=()=>{const ts=S.tasks.filter(t=>t.cat==='home'&&!t.private&&!t.done&&t.due&&t.due<=today());const rows=S.homeItems.filter(x=>!x.homeType&&!x.renovation&&!x.utility&&(!homeFilter||x.cat===homeFilter));return `<h2>Наш дім</h2><div class="card" style="padding:18px;background:#D4F84C;color:#202020"><b>СЬОГОДНІ ВДОМА</b><h2>${ts.length} справ потребують уваги</h2>${ts.slice(0,5).map(t=>`<p>${esc(t.title)} · ${esc(t.due)}</p>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0">${homeGroups.map(([c,color])=>`<button class="card" style="padding:16px;text-align:left;background:${color};color:#202020;border:2px solid #202020;cursor:pointer" data-act="homefilter" data-v="${esc(c)}"><b>${esc(c)}</b><p>${S.homeItems.filter(x=>x.cat===c).length} записів</p></button>`).join('')}<button class="card" style="padding:16px" data-act="homeallstock">Запаси →</button></div><div class="actions">${homeBtn('homefilter','Усі записи')}${homeBtn('homeadd','+ Додати запис','',homeFilter)}</div><h3>${esc(homeFilter||'Усі записи')}</h3>${rows.map(x=>`<div class="card" style="padding:14px;margin:10px 0">${safeImg(x.photo)?`<img alt="" src="${safeImg(x.photo)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px">`:''}<h3>${esc(x.title)}</h3><p class="sub">${esc(x.cat)} · ${esc(x.zone||'')}</p><p>${esc(x.note||'')}</p>${x.detail?`<p>${esc(x.detail)}</p>`:''}${homeLinked(x).map(t=>`<div style="margin:8px 0"><b>${esc(t.title)}</b><p class="sub">${esc(t.due||'Без дати')} ${esc(t.time||'')} · ${esc(find(S.people,t.who)?.name||'Не призначено')}</p>${homeBtn('tdone',t.done?'Відновити':'Виконано',t.id)} ${homeBtn('tedit','Редагувати справу',t.id)}</div>`).join('')}<div class="actions">${homeBtn('homecare','+ Дія / догляд',x.id)}${homeBtn('homeedit','Редагувати',x.id)}${homeBtn('homedel','Видалити',x.id)}</div></div>`).join('')||'<p class="sub">Додайте перший запис.</p>'}`};
 ACT.homefilter=b=>{homeFilter=b.dataset.v||'';render()};ACT.homeallstock=()=>go('shop');
 function homeEditor(x={},cat=''){openModal(x.id?'Редагувати запис':'Новий запис',`<form data-form="homev2" class="fgrid"><input type="hidden" name="id" value="${esc(x.id||'')}"><label class="f f-wide">Назва<input name="title" required value="${esc(x.title||'')}"></label><label class="f">Категорія<select name="cat">${homeGroups.map(([c])=>`<option${c===(x.cat||cat)?' selected':''}>${esc(c)}</option>`).join('')}</select></label><label class="f">Зона / кімната<input name="zone" value="${esc(x.zone||'')}"></label><label class="f f-wide">Фото<input type="file" name="photo" accept="image/*"></label><label class="f f-wide">Деталі (сорт, вага, модель, гарантія)<textarea name="detail">${esc(x.detail||'')}</textarea></label><label class="f f-wide">Нотатки<textarea name="note">${esc(x.note||'')}</textarea></label><button class="btn pri f-wide">Зберегти</button></form>`)}
 ACT.homeadd=b=>homeEditor({},b?.dataset.v);ACT.homeedit=(b,id)=>{const x=find(S.homeItems,id);if(x)homeEditor(x)};
@@ -2736,6 +2736,7 @@ V.inbox = () => {
  <p class="stage-text">${esc(entry.text)}</p>${safeUrl(entry.url)?`<a href="${esc(entry.url)}" target="_blank" rel="noopener noreferrer">${esc(entry.url)}</a>`:''}
  <p class="sub">${esc(entry.tags.join(' · '))}</p><div class="actions">
  <button class="btn sm" data-act="inboxedit" data-id="${esc(entry.id)}">Редагувати</button>
+ ${entry.target?.kind==='utility'?homeButton('utility-open','Відкрити послугу',entry.target.id):''}
  ${entry.target?.kind==='renovation'?homeButton('renovation-open','Відкрити проєкт',entry.target.id):''}
  ${entry.target?.kind==='appliances'?homeButton('device-open','Відкрити пристрій',entry.target.id):''}
  ${entry.target?.kind==='chores'?homeButton('chore-edit-root','Відкрити обов’язок',entry.target.id):''}
@@ -4046,7 +4047,7 @@ function publicBackupData(){
  delete copy.prefs.productivity;
  delete copy.prefs.choreSession;
  delete copy.prefs.renovationContractors;
- copy.homeItems=copy.homeItems.filter(row=>!row.renovation);
+ copy.homeItems=copy.homeItems.filter(row=>!row.renovation&&!row.utility);
  delete copy.prefs.financeScenarios;
  delete copy.prefs.financeImportBatches;
  delete copy.prefs.financeImportTemplates;
@@ -4189,7 +4190,7 @@ const searchSources = {
  wish:[['wish','gedit'],['wishLists','wledit']],
  notes:[['notes','nopen']],
  fin:[['analysisScenario','analysis-scenario-search'],['finDebts','debt-open'],['finShared','shared-open'],['reserveSearch','reserve-search'],['budgetSearch','plan-edit'],['finTx','txedit',row=>catOf2(row.catId)?.name],['finAccounts','accedit'],['finGoals','goaledit'],['finPay','payedit'],['finCats','catedit']],
- home:[['homeItems','homeedit',row=>row.renovation?[renovationLocation(row),row.renovation.type,...renovation.stages(row).map(stage=>stage.title),...(row.renovation.materials||[]).map(item=>item.title),...(row.renovation.offers||[]).map(item=>item.title)].join(' · '):row.appliance?[homePath(row),row.appliance.maker,row.appliance.model,row.appliance.category,row.appliance.status,...(row.appliance.repairs||[]).map(entry=>entry.type||entry.description)].filter(Boolean).join(' · '):row.homeType?homePath(row):row.cat]],
+ home:[['homeItems','homeedit',row=>row.utility?[row.utility.provider,row.utility.type,homeRow(row.spaceId)?.title,...(row.utility.meters||[]).map(meter=>meter.title),...(row.utility.bills||[]).flatMap(bill=>[bill.from,bill.to])].filter(Boolean).join(' · '):row.renovation?[renovationLocation(row),row.renovation.type,...renovation.stages(row).map(stage=>stage.title),...(row.renovation.materials||[]).map(item=>item.title),...(row.renovation.offers||[]).map(item=>item.title)].join(' · '):row.appliance?[homePath(row),row.appliance.maker,row.appliance.model,row.appliance.category,row.appliance.status,...(row.appliance.repairs||[]).map(entry=>entry.type||entry.description)].filter(Boolean).join(' · '):row.homeType?homePath(row):row.cat]],
  storage:[['archiveItems',null],['trashItems',null]],
  family:[['people',null]],
  habits:[['habits','habit-open']],
@@ -7526,7 +7527,7 @@ function homeDashboard(rows){
  const recent=rows.slice().sort((a,b)=>(b.updated||0)-(a.updated||0)).slice(0,4);
  return `<div class="card home-hero"><h2>Наш дім</h2><p>${spaces.length} просторів · ${rooms.length} кімнат · ${tasks.length} відкритих справ</p>${homeButton('home41-new','+ Додати простір','','space')}</div>
  <div class="home-grid">${homeDashboardTabs.map(([id,title])=>{
-  const planned=!['rooms','tasks','clean','items','expenses','appliances','repair'].includes(id);
+  const planned=!['rooms','tasks','clean','items','expenses','appliances','repair','utility'].includes(id);
   return `<article class="card home-tile"><h3>${title}</h3>${planned?'<p class="sub">Заплановано</p>':homeButton('home41-tab','Відкрити','',id)}</article>`;
  }).join('')}</div>
  <h3>Активні ремонти</h3><div class="home-grid">${renovationProjects().filter(renovationActive).slice(0,4).map(renovationCard).join('')||'<p class="sub">Активних проєктів немає.</p>'}</div>
@@ -7564,6 +7565,7 @@ V.home=()=>{
  else if(tab==='clean')body=choreSpace();
  else if(tab==='appliances')body=deviceScreen();
  else if(tab==='repair')body=renovationScreen();
+ else if(tab==='utility')body=utilityScreen();
  else if(tab==='dashboard')body=homeDashboard(current);
  else if(['items','rooms','places'].includes(tab))body=homeCatalog(tab,current,filters);
  else if(tab==='archive')body=`<div class="home-grid">${rows.filter(row=>!homeModel.active(row)).map(homeTile).join('')||'<p>Архів порожній.</p>'}</div>`;
@@ -7571,7 +7573,7 @@ V.home=()=>{
  else body=`<div class="card home-panel"><h3>Витрати на дім</h3><p>${esc(homeMoney(homeModel.totals(rows,operations)))}</p>
  <h3>Орієнтовна вартість інвентарю</h3><p>${esc(homeMoney(homeStockValue(rows)))}</p>
  ${rows.filter(r=>r.homeType==='room').map(r=>`<p>${esc(r.title)} · ${esc(homeMoney(homeModel.totals(rows,operations,r.id)))}</p>`).join('')}</div>`;
- return `<div class="home41"><div class="actions">${[['dashboard','Огляд'],['rooms','Кімнати'],['clean','Прибирання'],['appliances','Техніка'],['repair','Ремонт'],['items','Інвентар'],['places','Зберігання'],['expenses','Витрати'],['archive','Архів'],['legacy','Попередні записи']].map(([id,title])=>homeButton('home41-tab',title,'',id)).join('')}</div>${Cloud.hh&&!CFG.homeSpace?'<p class="sub">Нові домашні записи зберігаються на цьому пристрої.</p>':''}${body}</div>`;
+ return `<div class="home41"><div class="actions">${[['dashboard','Огляд'],['rooms','Кімнати'],['clean','Прибирання'],['appliances','Техніка'],['repair','Ремонт'],['utility','Комунальні послуги'],['items','Інвентар'],['places','Зберігання'],['expenses','Витрати'],['archive','Архів'],['legacy','Попередні записи']].map(([id,title])=>homeButton('home41-tab',title,'',id)).join('')}</div>${Cloud.hh&&!CFG.homeSpace?'<p class="sub">Нові домашні записи зберігаються на цьому пристрої.</p>':''}${body}</div>`;
 };
 ACT['home41-tab']=button=>{U.home41={tab:button.dataset.v};render()};
 ACT['home41-layout']=()=>{const filters=homeFilterState();filters.list=!filters.list;render()};
@@ -7612,7 +7614,7 @@ ACT['home41-new']=button=>{
   parentId:parent.homeType==='place'?parent.id:'',placeId:parent.homeType==='place'?parent.id:''}:{});
 };
 ACT['home41-edit']=(_button,id)=>{const row=homeRow(id);if(row)homeEditor41(row.homeType,row)};
-ACT.homeedit=(button,id)=>renovationProject(id)?renovationDetail(renovationProject(id)):homeRow(id)?ACT['home41-detail'](button,id):previousHomeEdit(button,id);
+ACT.homeedit=(button,id)=>utilityService(id)?utilityDetail(utilityService(id)):renovationProject(id)?renovationDetail(renovationProject(id)):homeRow(id)?ACT['home41-detail'](button,id):previousHomeEdit(button,id);
 const homeFail=message=>{toast(message,'err');return 0};
 function homePersist(before){
  if(save())return true;
@@ -9042,6 +9044,496 @@ const renovationWidgetRows=()=>{
 };
 for(const [id,title] of Object.entries({renovationActive:'Активні ремонтні проєкти',renovationUpcoming:'Найближчі ремонтні справи',renovationCosts:'Бюджет ремонту',renovationShopping:'Потрібно купити для ремонту',renovationWaiting:'Роботи, що очікують виконавця'})){
  WDEF[id]=title;WLINK[id]='#home';WR[id]=()=>renovationWidgetRows()[id].slice(0,4).join('')||wempty('Записів немає');
+ DEF_DASH.push({id,size:'M',color:'#a9ead1',hidden:true});
+ if(!S.prefs.dash.some(widget=>widget.id===id))S.prefs.dash.push({...DEF_DASH.at(-1)});
+}
+
+const utilityModel=window.MPUtilities;
+const utilityTypes=['Електроенергія','Холодна вода','Гаряча вода','Газ','Опалення','Водовідведення','Вивезення сміття','Утримання будинку','ОСББ','Інтернет','Охорона','Інші послуги'];
+const utilityTabs={overview:'Огляд',meters:'Лічильники',reading:'Передати показники',bills:'Нарахування',payments:'Платежі',tariffs:'Тарифи',history:'Історія',analytics:'Аналітика'};
+const utilityMeterStates=['Активний','Очікує повірки','На повірці','Замінено','Неактивний','В архіві'];
+const utilityReadingStates=['Чернетка','Записано','Передано','Підтверджено','Виправлено'];
+const utilityServices=()=>S.homeItems.filter(row=>row.utility&&searchable('homeItems',row)&&homeModel.accessible(row,Cloud.user?.id));
+const utilityService=id=>find(utilityServices(),id);
+const utilityState=()=>U.utilities||={tab:'overview'};
+const utilityKey=(...parts)=>JSON.stringify(parts);
+const utilityOps=row=>S.finTx.filter(tx=>homeLinkVisible('finTx',tx,row));
+const utilityDay=()=>today().slice(0,7);
+const utilityMoney=(value,currency)=>value===null||value===undefined?'—':money(value,currency);
+const utilityArchive=row=>row.utility.status==='В архіві'||!homeModel.active(homeRow(row.spaceId)||{archived:true});
+const utilityForm=(name,fields,label='Зберегти')=>renovationForm(name,renovationHidden('profile',profileIdentity())+fields,label);
+const utilityPart=(row,kind,id)=>find(row?.utility[kind]||[],id);
+const utilityAdd=(data,kind,item)=>{data[kind]=appliances.upsert(data[kind]||[],item)};
+const utilityCurrentRange=()=>{
+ const from=utilityDay()+'-01';
+ return [from,addDays(Daily.monthStep(from,1),-1)];
+};
+const utilityAmount=(value,currency)=>{
+ const parsed=String(value||'').trim()?financeLedger.parse(value,currency):null;
+ return parsed===null||Number.isSafeInteger(parsed)?parsed:NaN;
+};
+function utilityEditor(row={},inbox=''){
+ const data=row.utility||{},types=[...new Set([...utilityTypes,data.type].filter(Boolean))];
+ openModal(row.id?'Редагувати послугу':'Нова комунальна послуга',utilityForm('utility-save',
+ renovationHidden('id',row.id)+renovationHidden('inbox',inbox)+
+ homeInput('Назва','title',row.title,'text','required maxlength="120"')+
+ homeSelect('Дім','space',homeOptions('space',null,row.spaceId),row.spaceId,'Оберіть дім')+
+ homeSelect('Тип послуги','type',types,data.type)+homeInput('Власний тип','custom')+
+ homeSelect('Валюта','currency',Object.keys(CURS),data.currency||'UAH')+
+ homeSelect('Період нарахування','period',[['monthly','Щомісяця'],['manual','За рахунком']],data.period)+
+ homeInput('День оплати','dueDay',data.dueDay,'number','min="1" max="31"')+
+ homeInput('Передавати з числа','windowStart',data.windowStart,'number','min="1" max="31"')+
+ homeInput('Передавати до числа','windowEnd',data.windowEnd,'number','min="1" max="31"')+
+ homeSelect('Стан','status',['Активна','На паузі','В архіві'],data.status)+
+ (!row.id?'<label class="cb"><input type="checkbox" name="private" checked> Особиста послуга</label>':'')+
+ '<h3 class="f-wide">Постачальник і договір</h3>'+
+ Object.entries({provider:'Назва постачальника',phone:'Телефон',website:'Сайт',contact:'Контактні дані',account:'Особовий рахунок',
+ contract:'Номер договору',payer:'Код платника',portal:'Особистий кабінет',comment:'Коментар'}).map(([key,title])=>
+ homeInput(title,key,data[key],['website','portal'].includes(key)?'url':key==='phone'?'tel':'text')).join('')));
+}
+ACT['utility-new']=()=>utilityEditor();
+ACT['utility-edit']=(_button,id)=>{const row=utilityService(id);if(row)utilityEditor(row)};
+const utilityGet=fd=>key=>String(fd.get(key)||'').trim();
+FORMS['utility-save']=fd=>{
+ const get=utilityGet(fd),id=get('id'),row=utilityService(id),space=homeRow(get('space')),priv=row?row.private:fd.has('private');
+ if(get('profile')!==profileIdentity()||!get('title')||id&&!row||space?.homeType!=='space'||!priv&&space.private)return homeFail('Оберіть доступний дім і введіть назву');
+ const before=structuredClone(S),item=row||{id:uid(),private:priv,created:Date.now(),utility:{}};
+ const data={...item.utility};
+ for(const field of ['type','currency','status','period','provider','phone','website','contact','account','contract','payer','portal','comment','dueDay','windowStart','windowEnd'])data[field]=get(field);
+ data.type=get('custom')||data.type;
+ if(!Object.hasOwn(CURS,data.currency)||['website','portal'].some(key=>data[key]&&!safeUrl(data[key]))||
+  data.windowStart&&data.windowEnd&&Number(data.windowStart)>Number(data.windowEnd))return homeFail('Перевірте валюту, дати та посилання');
+ if(row&&data.currency!==row.utility.currency&&(data.bills?.length||data.tariffs?.length))return homeFail('Валюту послуги з історією змінюють через нову послугу');
+ Object.assign(item,{title:get('title'),spaceId:space.id,utility:data,updated:Date.now()});
+ if(!row)S.homeItems.push(item);
+ if(homePersist(before)){render();utilityDetail(item)}
+};
+function utilityMeterEditor(row,meter={},replaces=''){
+ openModal(meter.id?'Редагувати лічильник':'Новий лічильник',utilityForm('utility-meter',
+ renovationHidden('key',utilityKey(row.id,meter.id||''))+renovationHidden('replaces',replaces)+
+ homeInput('Назва','title',meter.title,'text','required')+homeInput('Ресурс','resource',meter.resource||row.utility.type)+
+ homeSelect('Одиниця','unit',['кВт·год','м³','Гкал','л','інше'],meter.unit)+
+ homeInput('Серійний номер','serial',meter.serial)+homeInput('Модель','model',meter.model)+
+ homeInput('Місце встановлення','location',meter.location)+
+ homeSelect('Кімната','room',homeOptions('room',null,meter.room).filter(([id])=>homeRow(id)?.spaceId===row.spaceId),meter.room,'Без кімнати')+
+ homeSelect('Предмет інвентарю','item',homeOptions('item',null,meter.item).filter(([id])=>homeLinkVisible('homeItems',homeRow(id),row)),meter.item,'Без предмета')+
+ homeInput('Встановлено','installed',meter.installed||today(),'date')+homeInput('Наступна повірка','inspection',meter.inspection,'date')+
+ homeInput('Назви зон через кому','zones',(meter.zones||['Загальна']).join(', '),'text','required')+
+ '<p class="sub f-wide">Для двох зон введіть «День, Ніч». Початкові значення введіть у тому самому порядку через крапку з комою.</p>'+
+ homeInput('Початкові показання','initial',(meter.initial||[]).join('; '))+
+ homeInput('Коефіцієнт','coefficient',meter.coefficient||'1','text','inputmode="decimal" required')+
+ homeSelect('Стан','status',utilityMeterStates,meter.status)));
+}
+ACT['utility-meter']=(_button,value)=>{
+ const [id,key]=deviceRecordKey(value),row=utilityService(id),meter=utilityPart(row,'meters',key);
+ if(row&&(!key||meter))utilityMeterEditor(row,meter);
+};
+ACT['utility-replace']=(_button,value)=>{
+ const [id,key]=deviceRecordKey(value),row=utilityService(id),meter=utilityPart(row,'meters',key);
+ if(meter)utilityMeterEditor(row,{title:meter.title,resource:meter.resource,unit:meter.unit,zones:meter.zones,room:meter.room},key);
+};
+FORMS['utility-meter']=fd=>{
+ const get=utilityGet(fd),[id,key]=deviceRecordKey(get('key')),row=utilityService(id),old=utilityPart(row,'meters',key);
+ if(get('profile')!==profileIdentity()||!row||key&&!old||!get('title'))return;
+ const zones=[...new Set(get('zones').split(',').map(value=>value.trim()).filter(Boolean))],initial=get('initial')?get('initial').split(';').map(x=>x.trim()):[];
+ const room=homeRow(get('room')),item=homeRow(get('item')),coefficient=utilityModel.quantity(get('coefficient'));
+ if(!zones.length||zones.length>8||coefficient===null||coefficient===0n||initial.length&&
+  (initial.length!==zones.length||initial.some(value=>utilityModel.quantity(value)===null))||
+  get('room')&&(room?.spaceId!==row.spaceId||!homeLinkVisible('homeItems',room,row))||
+  get('item')&&!homeLinkVisible('homeItems',item,row))return homeFail('Перевірте зони, місце і початкові показання');
+ if(old?.readings?.length&&(get('unit')!==old.unit||get('coefficient')!==old.coefficient||zones.join()!==old.zones.join()))
+  return homeFail('Для нових зон, одиниць або коефіцієнта додайте заміну лічильника');
+ const before=structuredClone(S),meter={...old,id:old?.id||uid(),zones,initial};
+ for(const field of ['title','resource','unit','serial','model','location','room','item','installed','inspection','coefficient','status'])meter[field]=get(field);
+ if(!old)meter.readings=initial.map((value,index)=>({id:uid(),zone:zones[index],date:meter.installed||today(),value,status:'Записано',source:'Початкове показання'}));
+ const replaced=utilityPart(row,'meters',get('replaces'));
+ if(replaced){meter.replaces=replaced.id;replaced.status='Замінено';replaced.replacement=meter.id}
+ utilityAdd(row.utility,'meters',meter);
+ if(homePersist(before)){render();utilityDetail(row)}
+};
+function utilityReadingEditor(row,meter,prior={},inbox='',prefill={}){
+ openModal(prior.id?'Виправлення показання':'Перевірка показання',utilityForm('utility-reading',
+ renovationHidden('key',utilityKey(row.id,meter.id,prior.id||''))+renovationHidden('inbox',inbox)+
+ `<p class="sub f-wide">${esc(meter.title)} · ${esc(meter.unit)}. Запис у застосунку не надсилається постачальнику.</p>`+
+ homeSelect('Зона','zone',meter.zones,prior.zone||prefill.zone)+homeInput('Дата','date',prior.date||prefill.date||today(),'date','required')+
+ homeInput('Накопичувальне показання','value',prior.value||prefill.value,'text','inputmode="decimal" required autocomplete="off"')+
+ homeInput('Джерело','source',prior.source||prefill.source||'Вручну')+homeInput('Коментар','note',prior.note)+
+ homeSelect('Стан передачі','status',utilityReadingStates,prior.id?'Виправлено':'Записано')+
+ homeSelect('Причина зменшення','transition',[['','Звичайне показання'],['reset','Скидання'],['rollover','Переповнення']],prior.transition)+
+ homeInput('Межа переповнення','limit',prior.limit,'text','inputmode="decimal"')+
+ '<label class="cb f-wide"><input type="checkbox" name="confirmTransition"> Підтверджую скидання або переповнення</label>','Підтвердити показання'));
+}
+ACT['utility-reading']=(_button,value)=>{
+ const [id,meterId,readingId]=deviceRecordKey(value),row=utilityService(id),meter=utilityPart(row,'meters',meterId);
+ if(meter)utilityReadingEditor(row,meter,find(meter.readings||[],readingId));
+};
+FORMS['utility-reading']=fd=>{
+ const get=utilityGet(fd),[id,meterId,readingId]=deviceRecordKey(get('key')),row=utilityService(id),meter=utilityPart(row,'meters',meterId);
+ const inbox=get('inbox'),{rows,entry}=deviceInboxEntry(inbox);
+ if(get('profile')!==profileIdentity()||!row||!meter||inbox&&(!entry||!row.private))return;
+ const old=find(meter.readings||[],readingId),date=get('date'),zone=get('zone'),value=utilityModel.quantity(get('value'));
+ const all=utilityModel.history(meter,zone);
+ if(value===null||!Daily.dateValid(date)||!meter.zones.includes(zone)||readingId&&(!old||old.zone!==zone||old.date!==date||old.status!=='Чернетка'&&!all.includes(old)))
+  return homeFail('Перевірте дату, зону і значення. Виправлення зберігає початкову дату й зону');
+ const equal=all.find(item=>item.date===date&&utilityModel.quantity(item.value)===value&&item.status===get('status'));
+ if(equal&&!old){closeModal();utilityDetail(row);return}
+ if(all.some(item=>item.date===date&&item.id!==old?.id))return homeFail('Для цієї дати й зони виправте наявне показання');
+ const reading={id:inbox?'utility-reading-'+inbox:uid(),date,zone,value:get('value'),source:get('source'),note:get('note'),
+  status:get('status'),transition:get('transition'),limit:get('limit'),...(old?{corrects:old.id}: {})};
+ const previous=all.filter(item=>item.date<date).at(-1),next=all.find(item=>item.date>date);
+ if(previous&&value<utilityModel.quantity(previous.value)&&(!fd.has('confirmTransition')||!['reset','rollover'].includes(reading.transition)||
+  reading.transition==='rollover'&&utilityModel.consumption(previous,reading,meter.coefficient)===null))
+  return homeFail('Значення зменшилося. Підтвердьте скидання або вкажіть коректну межу переповнення');
+ if(next&&utilityModel.quantity(next.value)<value&&!next.transition)return homeFail('Значення перевищує наступне показання');
+ const before=structuredClone(S);meter.readings=appliances.upsert(meter.readings||[],reading);
+ if(homePersist(before)){utilityInboxFinish(row,rows,entry);render();utilityDetail(row)}
+};
+function utilityTariffEditor(row,tariff={}){
+ const currency=row.utility.currency;
+ openModal('Тариф',utilityForm('utility-tariff',
+ renovationHidden('key',utilityKey(row.id,tariff.id||''))+
+ homeSelect('Зона','zone',[...new Set((row.utility.meters||[]).flatMap(meter=>meter.zones))],tariff.zone,'Абонплата / без зони')+
+ homeInput('Діє з','start',tariff.start||today(),'date','required')+homeInput('Діє до','end',tariff.end,'date')+
+ homeInput('Ціна за одиницю','price',tariff.price||'0','text','inputmode="decimal"')+
+ homeInput('ПДВ, %','tax',tariff.tax||'0','text','inputmode="decimal"')+
+ homeInput('Фіксована сума · '+currency,'fixed',tariff.fixed==null?'':financeLedger.input(tariff.fixed,currency),'text','inputmode="decimal"')+
+ homeInput('Примітка','note',tariff.note)));
+}
+ACT['utility-tariff']=(_button,value)=>{const [id,key]=deviceRecordKey(value),row=utilityService(id);if(row)utilityTariffEditor(row,utilityPart(row,'tariffs',key))};
+FORMS['utility-tariff']=fd=>{
+ const get=utilityGet(fd),[id,key]=deviceRecordKey(get('key')),row=utilityService(id),old=utilityPart(row,'tariffs',key);
+ if(get('profile')!==profileIdentity()||!row||key&&!old)return;
+ const currency=row.utility.currency,fixed=utilityAmount(get('fixed'),currency),start=get('start'),end=get('end'),zone=get('zone');
+ if(!Daily.dateValid(start)||end&&(!Daily.dateValid(end)||end<start)||!Number.isSafeInteger(fixed??0)||fixed<0||
+  utilityModel.quantity(get('price'))===null||utilityModel.quantity(get('tax'))===null||
+  (row.utility.tariffs||[]).some(t=>t.id!==key&&t.zone===zone&&t.start===start))
+  return homeFail('Перевірте суми й дати. Для зони та дати можлива одна версія');
+ const before=structuredClone(S);
+ utilityAdd(row.utility,'tariffs',{id:old?.id||uid(),zone,start,end,currency,price:get('price'),tax:get('tax'),fixed:fixed||0,note:get('note')});
+ if(homePersist(before)){render();utilityDetail(row)}
+};
+function utilityBillEditor(row,bill={},inbox=''){
+ const [from,to]=utilityCurrentRange(),cur=row.utility.currency;
+ const estimate=utilityModel.cost(row.utility,bill.from||from,bill.to||to);
+ openModal('Нарахування',utilityForm('utility-bill',
+ renovationHidden('key',utilityKey(row.id,bill.id||''))+renovationHidden('inbox',inbox)+
+ homeInput('Період з','from',bill.from||from,'date','required')+homeInput('Період до','to',bill.to||to,'date','required')+
+ homeInput('Дата рахунку','issued',bill.issued,'date')+homeInput('Оплатити до','due',bill.due||utilityDue(row.utility.dueDay,from),'date')+
+ `<p class="sub f-wide">Попередній розрахунок ${esc(utilityMoney(estimate.total,cur))}. ${esc(estimate.warnings.join(' · '))}</p>`+
+ homeInput('Нараховано постачальником','official',bill.official==null?'':financeLedger.input(bill.official,cur),'text','inputmode="decimal"')+
+ homeInput('Ручне нарахування для розрахунку','manual',bill.manual==null?'':financeLedger.input(bill.manual,cur),'text','inputmode="decimal"')+
+ homeInput('Коригування','adjustment',bill.adjustment==null?'':financeLedger.input(bill.adjustment,cur),'text','inputmode="decimal"')+
+ homeInput('Пільга або субсидія','subsidy',bill.subsidy==null?'':financeLedger.input(bill.subsidy,cur),'text','inputmode="decimal"')+
+ homeInput('Залишок за даними постачальника','providerBalance',bill.providerBalance==null?'':financeLedger.input(bill.providerBalance,cur),'text','inputmode="decimal"')+
+ homeSelect('Стан','status',['Очікується','Оскаржується','Скасовано'],bill.status)+homeInput('Примітка','note',bill.note)));
+}
+const utilityDue=(day,date)=>day?Daily.monthStep(date,0,Number(day)):'';
+ACT['utility-bill']=(_button,value)=>{const [id,key]=deviceRecordKey(value),row=utilityService(id);if(row)utilityBillEditor(row,utilityPart(row,'bills',key))};
+FORMS['utility-bill']=fd=>{
+ const get=utilityGet(fd),[id,key]=deviceRecordKey(get('key')),row=utilityService(id),old=utilityPart(row,'bills',key),inbox=get('inbox'),{rows,entry}=deviceInboxEntry(inbox);
+ if(get('profile')!==profileIdentity()||!row||key&&!old||inbox&&(!entry||!row.private))return;
+ const currency=row.utility.currency,from=get('from'),to=get('to');
+ if(!Daily.dateValid(from)||!Daily.dateValid(to)||from>to||
+  (row.utility.bills||[]).some(bill=>bill.id!==key&&bill.from===from&&bill.to===to))return homeFail('Перевірте період. Для нього вже може існувати рахунок');
+ const amounts=Object.fromEntries(['official','manual','adjustment','subsidy','providerBalance'].map(field=>[field,utilityAmount(get(field),currency)]));
+ if(Object.values(amounts).some(Number.isNaN)||amounts.official<0||amounts.manual<0||amounts.subsidy<0)return homeFail('Перевірте введені суми');
+ const calc=utilityModel.cost(row.utility,from,to),estimated=BigInt(amounts.manual??calc.total)+BigInt(amounts.adjustment||0)-BigInt(amounts.subsidy||0);
+ if(estimated>BigInt(Number.MAX_SAFE_INTEGER)||estimated<BigInt(Number.MIN_SAFE_INTEGER))return homeFail('Сума завелика');
+ const before=structuredClone(S);
+ const bill={...old,...amounts,id:old?.id||(inbox?'utility-bill-'+inbox:uid()),from,to,currency,issued:get('issued'),due:get('due'),note:get('note'),status:get('status'),
+  estimate:amounts.manual!==null||calc.parts.length||calc.total!==0n?Number(estimated):null,warnings:amounts.manual===null?calc.warnings:[]};
+ utilityAdd(row.utility,'bills',bill);
+ if(homePersist(before)){utilityInboxFinish(row,rows,entry);render();utilityDetail(row)}
+};
+function utilityAllocated(id,excluded){
+ return utilityServices().reduce((sum,row)=>sum+(row.utility.bills||[]).reduce((subtotal,bill)=>subtotal+(bill===excluded?0:bill.allocations?.[id]||0),0),0);
+}
+function utilityLinkable(tx,row,bill){
+ return homeLinkVisible('finTx',tx,row)&&tx.cur===bill.currency&&['expense','refund'].includes(tx.type)&&tx.status!=='cancelled';
+}
+function utilitySetAllocation(tx,row,bill,value){
+ if(!utilityLinkable(tx,row,bill)||!Number.isSafeInteger(value)||value<0||utilityAllocated(tx.id,bill)+value>tx.amount)return false;
+ bill.allocations={...bill.allocations};
+ if(value===0)delete bill.allocations[tx.id];else bill.allocations[tx.id]=value;
+ return true;
+}
+ACT['utility-allocate']=(_button,value)=>{
+ const [id,key]=deviceRecordKey(value),row=utilityService(id),bill=utilityPart(row,'bills',key);
+ if(!bill)return;
+ const options=utilityOps(row).filter(tx=>utilityLinkable(tx,row,bill)).map(tx=>[tx.id,[tx.date,tx.payee||TXT[tx.type],
+  money(tx.amount,tx.cur),tx.status==='planned'?'заплановано':''].filter(Boolean).join(' · ')]);
+ openModal('Розподіл платежу',utilityForm('utility-allocate',renovationHidden('key',value)+
+ homeSelect('Фінансова операція','tx',options,'','Оберіть операцію')+
+ homeInput('Частина для цього рахунку','amount','','text','inputmode="decimal"')+
+ '<p class="sub f-wide">Порожня сума прив’язує доступний залишок. Нуль знімає прив’язку. Повторний запис замінює частку цієї операції.</p>'));
+};
+FORMS['utility-allocate']=fd=>{
+ const get=utilityGet(fd),[id,key]=deviceRecordKey(get('key')),row=utilityService(id),bill=utilityPart(row,'bills',key),tx=find(S.finTx,get('tx'));
+ if(get('profile')!==profileIdentity()||!bill||!utilityLinkable(tx,row,bill))return homeFail('Оберіть доступну операцію з валютою рахунку');
+ const before=structuredClone(S),amount=utilityAmount(get('amount'),bill.currency)??(tx.amount-utilityAllocated(tx.id,bill));
+ if(!utilitySetAllocation(tx,row,bill,amount))return homeFail('Частки перевищують суму операції');
+ if(homePersist(before)){render();utilityDetail(row)}
+};
+ACT['utility-pay']=(_button,value)=>{
+ const [id,key]=deviceRecordKey(value),row=utilityService(id),bill=utilityPart(row,'bills',key);
+ if(!bill)return;
+ const account=visAccs().find(a=>a.cur===bill.currency&&!!a.shared!==!!row.private);
+ if(!account)return homeFail('Додайте доступний рахунок у валюті нарахування');
+ const remaining=utilityModel.billState(bill,utilityOps(row),today()).outstanding;
+ openTx({type:'expense',scope:row.private?'personal':'family',accId:account.id,amount:Math.max(0,remaining||0),payee:row.title});
+ const form=$('#mb form[data-form="tx"]');if(form){form.dataset.utilityBill=value;form.dataset.utilityProfile=profileIdentity()}
+};
+const previousUtilityTx=FORMS.tx;
+FORMS.tx=async(fd,form)=>{
+ if(!form?.dataset.utilityBill)return previousUtilityTx(fd,form);
+ const [id,key]=deviceRecordKey(form.dataset.utilityBill),row=utilityService(id),bill=utilityPart(row,'bills',key);
+ const profile=profileIdentity(),account=accOf(fd.get('accId'));
+ if(!bill||profile!==form.dataset.utilityProfile||!account||account.cur!==bill.currency||!row.private&&(!account.shared||fd.get('scope')==='personal')){
+  return homeFail('Перевірте валюту та видимість рахунку');
+ }
+ const before=structuredClone(S),result=await previousUtilityTx(fd,form);
+ if(!result||profile!==profileIdentity())return result;
+ const tx=find(S.finTx,fd.get('draftId'));
+ if(!tx||!utilitySetAllocation(tx,row,bill,tx.amount)){S=before;return homeFail('Операцію не вдалося пов’язати')}
+ if(homePersist(before)){render();utilityDetail(row)}
+};
+function utilityMeterCard(row,meter,complete=false){
+ const key=utilityKey(row.id,meter.id);
+ return `<article class="card home-panel"><h3>${esc(meter.title)}</h3><p class="sub">${esc([meter.resource,meter.unit,meter.status,meter.inspection?'Повірка '+meter.inspection:''].filter(Boolean).join(' · '))}</p>
+ ${complete?`<p>${esc([meter.serial,meter.model,meter.location,homeRow(meter.room)?.title].filter(Boolean).join(' · '))}</p>`:''}
+ ${meter.zones.map(zone=>{
+  const values=utilityModel.history(meter,zone),last=values.at(-1),previous=values.at(-2);
+  const distance=last&&utilityModel.consumption(previous,last,meter.coefficient);
+  return `<p><b>${esc(zone)}</b> · ${last?esc(last.value+' '+meter.unit+' · '+last.date+' · '+last.status):'Показань немає'}
+  ${distance!=null?' · Спожито '+esc(utilityModel.display(distance))+' '+esc(meter.unit):''}</p>`;
+ }).join('')}
+ <div class="actions">${homeButton('utility-reading','+ Показання',key)}${homeButton('utility-meter','Редагувати',key)}
+ ${homeButton('utility-replace','Замінити',key)}${meter.inspection?homeButton('utility-reminder','Повірка в календарі',row.id,'inspection:'+meter.id):''}</div>
+ ${complete?`<details><summary>Історія та виправлення</summary>${(meter.readings||[]).slice().reverse().map(reading=>
+  `<p>${esc([reading.date,reading.zone,reading.value,reading.status,reading.note,reading.corrects?'Виправлення':''].filter(Boolean).join(' · '))}
+  ${homeButton('utility-reading','Виправити',utilityKey(row.id,meter.id,reading.id))}</p>`).join('')}</details>`:''}</article>`;
+}
+function utilityBillCard(row,bill){
+ const state=utilityModel.billState(bill,utilityOps(row),today()),key=utilityKey(row.id,bill.id),cur=bill.currency;
+ return `<article class="card home-panel"><h3>${esc(bill.from)} – ${esc(bill.to)}</h3><p class="sub">${esc(state.status)}${bill.due?' · до '+esc(bill.due):''}</p>
+ <dl class="renovation-values"><dt>Розрахунок</dt><dd>${esc(utilityMoney(bill.estimate,cur))}</dd>
+ <dt>Нараховано</dt><dd>${esc(utilityMoney(bill.official,cur))}</dd><dt>Сплачено</dt><dd>${esc(utilityMoney(state.paid,cur))}</dd>
+ <dt>Залишок</dt><dd data-utility-outstanding>${esc(utilityMoney(state.outstanding==null?null:Math.max(0,state.outstanding),cur))}</dd>
+ ${state.credit?`<dt>Переплата</dt><dd>${esc(utilityMoney(state.credit,cur))}</dd>`:''}
+ ${bill.providerBalance!=null?`<dt>Залишок у постачальника</dt><dd>${esc(utilityMoney(bill.providerBalance,cur))}</dd>`:''}
+ ${bill.official!=null&&bill.estimate!=null?`<dt>Різниця</dt><dd>${esc(utilityMoney(bill.official-bill.estimate,cur))}</dd>`:''}</dl>
+ ${bill.warnings?.length?`<p class="sub">Розрахунок неповний · ${esc(bill.warnings.join(' · '))}</p>`:''}
+ ${Object.entries(bill.allocations||{}).map(([id,amount])=>{
+  const tx=find(utilityOps(row),id);return tx?homeButton('txedit',utilityMoney(amount,cur)+' · '+tx.date,id):'';
+ }).join('')}
+ <div class="actions">${homeButton('utility-bill','Редагувати',key)}${homeButton('utility-allocate','Прив’язати платіж',key)}
+ ${homeButton('utility-pay','Записати витрату',key)}${bill.due?homeButton('utility-reminder','Нагадати про оплату',row.id,'bill:'+bill.id):''}</div></article>`;
+}
+function utilityTariffCard(row,tariff){
+ return `<p>${esc([tariff.zone||'Абонплата',tariff.start,tariff.end,tariff.zone?tariff.price+' '+tariff.currency:utilityMoney(tariff.fixed,tariff.currency)].filter(Boolean).join(' · '))}
+ ${homeButton('utility-tariff','Редагувати',utilityKey(row.id,tariff.id))}</p>`;
+}
+function utilityServiceCard(row){
+ const data=row.utility;
+ const bills=(data.bills||[]).map(bill=>utilityModel.billState(bill,utilityOps(row),today()));
+ const next=(data.bills||[]).filter(bill=>utilityModel.billState(bill,utilityOps(row),today()).outstanding>0).map(bill=>bill.due).filter(Boolean).sort()[0];
+ const last=(data.meters||[]).flatMap(meter=>meter.zones.flatMap(zone=>utilityModel.history(meter,zone).slice(-1))).sort((a,b)=>b.date.localeCompare(a.date))[0];
+ return `<article class="card home-tile" style="--room-color:#a9ead1"><h3>${esc(row.title)}</h3>
+ <p class="sub">${esc([homeRow(row.spaceId)?.title,data.provider,data.type,data.status].filter(Boolean).join(' · '))}</p>
+ <p>До сплати · ${esc(utilityMoney(bills.reduce((sum,bill)=>sum+Math.max(0,bill.outstanding||0),0),data.currency))}
+ ${next?' · '+esc(next):''}</p>${last?`<p class="sub">Останнє показання · ${esc(last.date)} · ${esc(last.value)}</p>`:''}
+ ${homeButton('utility-open','Відкрити',row.id)}</article>`;
+}
+function utilityDetail(row){
+ const u=row.utility;
+ openModal(row.title,`<div class="home41"><p class="sub">${esc([homeRow(row.spaceId)?.title,u.type,u.provider,u.period==='monthly'?'Щомісяця':'За рахунком'].filter(Boolean).join(' · '))}</p>
+ <div class="actions">${homeButton('utility-edit','Редагувати послугу',row.id)}
+ ${homeButton('utility-meter','+ Лічильник',utilityKey(row.id,''))}${homeButton('utility-bill','+ Рахунок',utilityKey(row.id,''))}
+ ${homeButton('utility-tariff','+ Тариф',utilityKey(row.id,''))}${homeButton('utility-reminder','+ Нагадування',row.id,'reading')}
+ ${homeButton('utility-link-series','Пов’язати регулярний платіж',row.id)}
+ ${homeButton('utility-create-series','Налаштувати зобов’язання',row.id)}</div>
+ ${(u.seriesIds||[]).map(id=>find(S.finPay,id)).filter(item=>homeLinkVisible('finPay',item,row)).map(item=>homeButton('rec-open',item.title||item.name,item.id)).join('')}
+ <details><summary>Постачальник і договір</summary>${[u.provider,u.phone,u.contact,u.account,u.contract,u.payer,u.comment].filter(Boolean).map(value=>'<p>'+esc(value)+'</p>').join('')}
+ ${u.website?deviceLink(u.website):''} ${u.portal?deviceLink(u.portal):''}</details>
+ <h3>Лічильники</h3>${(u.meters||[]).map(meter=>utilityMeterCard(row,meter,true)).join('')||'<p>Лічильників немає.</p>'}
+ <h3>Нарахування</h3>${(u.bills||[]).slice().sort((a,b)=>b.to.localeCompare(a.to)).map(bill=>utilityBillCard(row,bill)).join('')||'<p>Рахунків немає.</p>'}
+ <h3>Тарифи</h3>${(u.tariffs||[]).map(tariff=>utilityTariffCard(row,tariff)).join('')||'<p>Тарифів немає.</p>'}</div>`);
+}
+ACT['utility-create-series']=(_button,id)=>{
+ const row=utilityService(id);if(row)recurringModal({title:row.title,scope:row.private?'personal':'family'},'utilities');
+};
+ACT['utility-link-series']=(_button,id)=>{
+ const row=utilityService(id);if(!row)return;
+ openModal('Регулярні платежі',utilityForm('utility-link-series',renovationHidden('id',id)+
+ homeSelect('Зобов’язання','series',S.finPay.filter(item=>homeLinkVisible('finPay',item,row)).map(item=>[item.id,item.title||item.name]),'','Оберіть платіж')));
+};
+FORMS['utility-link-series']=fd=>{
+ const row=utilityService(fd.get('id')),item=find(S.finPay,fd.get('series'));
+ if(fd.get('profile')!==profileIdentity()||!row||!homeLinkVisible('finPay',item,row))return;
+ const before=structuredClone(S);row.utility.seriesIds=[...new Set([...(row.utility.seriesIds||[]),item.id])];
+ if(homePersist(before)){render();utilityDetail(row)}
+};
+ACT['utility-open']=(_button,id)=>{const row=utilityService(id);if(row)utilityDetail(row)};
+function utilityAnalytics(row,month){
+ const from=month+'-01',to=addDays(Daily.monthStep(from,1),-1),u=row.utility;
+ const current=utilityModel.cost(u,from,to),previous=utilityModel.cost(u,Daily.monthStep(from,-1),addDays(from,-1));
+ const physical=new Map();
+ for(const part of current.parts){
+  const type=(u.meters||[]).find(meter=>meter.id===part.meter)?.resource||u.type;
+  const key=type+' · '+part.unit;
+  physical.set(key,(physical.get(key)||0n)+utilityModel.quantity(part.amount));
+ }
+ const bills=(u.bills||[]).filter(bill=>bill.to.slice(0,7)===month);
+ const paid=bills.reduce((sum,bill)=>sum+utilityModel.billState(bill,utilityOps(row),today()).paid,0);
+ const debts=(u.bills||[]).filter(bill=>bill.due&&bill.due<today()).reduce((sum,bill)=>sum+Math.max(0,utilityModel.billState(bill,utilityOps(row),today()).outstanding||0),0);
+ return `<section class="card home-panel"><h3>${esc(row.title)} · ${esc(homeRow(row.spaceId)?.title||'')}</h3>
+ ${[...physical].map(([unit,amount])=>`<p>${esc(unit)} · ${esc(utilityModel.display(amount))}</p>`).join('')||'<p>Недостатньо показань.</p>'}
+ <p>Розрахунок ${esc(utilityMoney(current.total,u.currency))} · Попередній період ${esc(utilityMoney(previous.total,u.currency))} · Сплачено ${esc(utilityMoney(paid,u.currency))}</p>
+ <p>Прострочений залишок ${esc(utilityMoney(debts,u.currency))}</p>
+ ${current.parts.map(part=>`<p class="sub">${esc(part.zone+' · '+part.amount+' '+part.unit)} · ${esc(utilityMoney(part.minor,u.currency))}</p>`).join('')}
+ ${current.warnings.length?`<p class="sub">${esc(current.warnings.join(' · '))}</p>`:''}
+ ${previous.parts.length&&!previous.warnings.length?`<p class="sub">Оцінка за попереднім повним періодом · ${esc(utilityMoney(previous.total,u.currency))} за незмінного споживання й тарифу</p>`:''}</section>`;
+}
+function utilityScreen(){
+ const state=utilityState(),rows=utilityServices().filter(row=>!state.home||state.home===row.spaceId),month=state.month||utilityDay(),tab=state.tab;
+ let content='';
+ if(tab==='overview')content=`<div class="home-grid">${rows.map(utilityServiceCard).join('')}</div>`;
+ if(['meters','reading','history'].includes(tab))content=rows.map(row=>`<h3>${esc(row.title)}</h3><div class="home-grid">${(row.utility.meters||[]).map(meter=>utilityMeterCard(row,meter,tab==='history')).join('')}</div>`).join('');
+ if(['bills','payments','history'].includes(tab))content+=rows.map(row=>`<h3>${esc(row.title)}</h3><div class="home-grid">${(row.utility.bills||[]).map(bill=>utilityBillCard(row,bill)).join('')}</div>`).join('');
+ if(tab==='tariffs')content=rows.map(row=>`<section class="card home-panel"><h3>${esc(row.title)}</h3>${(row.utility.tariffs||[]).map(tariff=>utilityTariffCard(row,tariff)).join('')}
+ ${homeButton('utility-tariff','+ Тариф',utilityKey(row.id,''))}</section>`).join('');
+ if(tab==='analytics')content=rows.map(row=>utilityAnalytics(row,month)).join('');
+ return `<section class="card home-hero"><h2>Комунальні послуги</h2><p>Розрахунковий період · ${esc(month)} · ${rows.length} послуг</p>
+ ${homeButton('utility-new','+ Послуга')}${homeButton('utility-import','Імпорт показань')}${homeButton('utility-export','Експорт CSV','','csv')}${homeButton('utility-export','Експорт JSON','','json')}</section>
+ ${Cloud.hh&&!CFG.homeUtilities?'<p>Дані залишаються на цьому пристрої до ввімкнення сімейної синхронізації.</p>':''}
+ <nav class="actions">${Object.entries(utilityTabs).map(([id,title])=>homeButton('utility-tab',title,'',id)).join('')}</nav>
+ ${utilityForm('utility-filter',homeSelect('Дім','home',homeOptions('space'),state.home,'Усі домівки')+homeInput('Місяць','month',month,'month'),'Застосувати')}
+ ${content||'<p>У цьому перегляді поки немає даних.</p>'}`;
+}
+ACT['utility-tab']=button=>{utilityState().tab=button.dataset.v;render()};
+FORMS['utility-filter']=fd=>{Object.assign(utilityState(),{home:fd.get('home'),month:fd.get('month')});render()};
+function utilityRemindInfo(row,mode){
+ const [kind,key]=mode.split(':'),utility=row.utility,month=utilityCurrentRange()[0];
+ const meter=utilityPart(row,'meters',key),bill=utilityPart(row,'bills',key);
+ const names={reading:'Передати показання',bill:'Сплатити рахунок',inspection:'Повірка лічильника',charge:'Перевірити нарахування',contract:'Перевірити договір',debt:'Звірити борг'};
+ const date=kind==='inspection'?meter?.inspection:kind==='bill'?bill?.due:utilityDue(kind==='reading'?utility.windowEnd:utility.dueDay,month);
+ return {kind,key,title:(names[kind]||names.reading)+' · '+row.title,date:date||today()};
+}
+function utilityReminderEditor(row,mode,inbox=''){
+ const info=utilityRemindInfo(row,mode);
+ openModal('Нагадування',utilityForm('utility-reminder',renovationHidden('id',row.id)+renovationHidden('mode',mode)+renovationHidden('inbox',inbox)+
+ homeInput('Назва','title',info.title,'text','required')+homeInput('Дата','date',info.date,'date','required')+
+ homeSelect('Повторення','repeat',[['none','Одноразово'],['monthly','Щомісяця']],info.kind==='reading'?'monthly':'none')+
+ '<p class="sub f-wide">Нагадування з’явиться у «Справи» та календарі. Показання надсилаєте самостійно.</p>'));
+}
+ACT['utility-reminder']=(button,id)=>{
+ const row=utilityService(id);if(!row)return;
+ const mode=button.dataset.v;
+ if(mode==='reading'){
+  openModal('Нагадування',Object.entries({reading:'Передати показання',charge:'Перевірити нарахування',contract:'Перевірити договір',debt:'Звірити борг'})
+   .map(([key,label])=>homeButton('utility-reminder-open',label,id,key)).join(''));return;
+ }
+ utilityReminderEditor(row,mode);
+};
+ACT['utility-reminder-open']=(button,id)=>{const row=utilityService(id);if(row)utilityReminderEditor(row,button.dataset.v)};
+FORMS['utility-reminder']=fd=>{
+ const get=utilityGet(fd),row=utilityService(get('id')),mode=get('mode'),date=get('date'),{rows,entry}=deviceInboxEntry(get('inbox'));
+ if(get('profile')!==profileIdentity()||!row||!get('title')||!Daily.dateValid(date)||get('inbox')&&(!entry||!row.private))return;
+ const id='utility-task-'+row.id+'-'+mode;
+ const old=find(S.tasks,id);
+ if(old){closeModal();ACT.tedit(null,id);return}
+ const before=structuredClone(S),task={id,title:get('title'),due:date,cat:'home',prio:'mid',status:'todo',done:false,private:row.private,subs:[],created:Date.now()};
+ if(get('repeat')==='monthly'){task.rep='monthly';task.repDay=Number(date.slice(-2));}
+ S.tasks.push(task);row.utility.taskIds=[...new Set([...(row.utility.taskIds||[]),id])];
+ if(homePersist(before)){utilityInboxFinish(row,rows,entry);render();closeModal();ACT.tedit(null,id)}
+};
+ACT['utility-export']=async button=>{
+ const rows=utilityServices().filter(row=>!row.private&&(!utilityState().home||row.spaceId===utilityState().home));
+ const records=[];
+ for(const row of rows){
+  const home=homeRow(row.spaceId)?.title||'',service=row.title,cur=row.utility.currency;
+  for(const meter of row.utility.meters||[])for(const r of meter.readings||[])records.push({kind:'reading',home,service,meter:meter.title,unit:meter.unit,zone:r.zone,date:r.date,value:r.value,status:r.status});
+  for(const tariff of row.utility.tariffs||[])records.push({kind:'tariff',home,service,zone:tariff.zone,date:tariff.start,until:tariff.end,price:tariff.price,fixed:tariff.fixed,currency:cur});
+  for(const bill of row.utility.bills||[]){
+   const state=utilityModel.billState(bill,utilityOps(row),today());
+   records.push({kind:'bill',home,service,date:bill.from,until:bill.to,currency:cur,estimate:bill.estimate,official:bill.official,paid:state.paid,status:state.status});
+   for(const [id,amount] of Object.entries(bill.allocations||{})){
+    const tx=find(utilityOps(row),id);
+    if(tx&&!Cloud.isPriv('finTx',tx))records.push({kind:'payment',home,service,date:tx.date,period:bill.from,currency:cur,amount,status:tx.status||'posted'});
+   }
+  }
+ }
+ const json=button.dataset.v==='json',fields=[...new Set(records.flatMap(row=>Object.keys(row)))];
+ const contents=json?JSON.stringify({schema:1,records},null,2):
+  [['schema',...fields],...records.map(row=>[1,...fields.map(field=>row[field])])].map(line=>line.map(utilityModel.csv).join(',')).join('\r\n');
+ await saveFile('utilities-v1.'+(json?'json':'csv'),contents,json?'application/json':'text/csv;charset=utf-8');
+};
+ACT['utility-import']=()=>openModal('Імпорт показань',utilityForm('utility-import',
+ '<label class="f"><span>Файл JSON v1</span><input name="file" type="file" accept=".json,application/json" required></label>'+
+ '<p class="sub f-wide">Після попереднього перегляду для кожного рядка оберіть потрібний лічильник і перевірте одиницю, дату й значення.</p>','Переглянути'));
+FORMS['utility-import']=async(fd,form)=>{
+ const file=fd.get('file'),profile=profileIdentity();
+ if(!file?.size||file.size>262144)return homeFail('Файл має бути до 256 КіБ');
+ let data;try{data=JSON.parse(await file.text())}catch(_){return homeFail('Не вдалося прочитати JSON')}
+ if(!form.isConnected||profile!==profileIdentity())return;
+ if(data?.schema!==1||!Array.isArray(data.records))return homeFail('Потрібен формат JSON v1');
+ const rows=data.records.filter(row=>row?.kind==='reading'&&Daily.dateValid(row.date)&&utilityModel.quantity(row.value)!==null&&typeof row.unit==='string');
+ U.utilityImport={profile,rows:rows.slice(0,100)};
+ openModal('Перевірка імпорту',U.utilityImport.rows.map((row,index)=>`<p>${esc([row.meter,row.date,row.zone,row.value,row.unit].filter(Boolean).join(' · '))}
+ ${homeButton('utility-import-row','Вибрати лічильник','',String(index))}</p>`).join('')||'<p>Придатних показань немає.</p>');
+};
+ACT['utility-import-row']=button=>{
+ const index=Number(button.dataset.v),draft=U.utilityImport,row=draft?.rows[index];
+ if(!row||draft.profile!==profileIdentity())return;
+ openModal('Оберіть лічильник',utilityServices().flatMap(service=>(service.utility.meters||[]).filter(meter=>meter.unit===row.unit)
+  .map(meter=>homeButton('utility-import-target',service.title+' · '+meter.title,utilityKey(service.id,meter.id,index)))).join('')||'<p>Лічильників з цією одиницею немає.</p>');
+};
+ACT['utility-import-target']=(_button,value)=>{
+ const [id,key,index]=deviceRecordKey(value),row=utilityService(id),meter=utilityPart(row,'meters',key),draft=U.utilityImport,source=draft?.rows[index];
+ if(source&&meter&&source.unit===meter.unit&&draft.profile===profileIdentity())utilityReadingEditor(row,meter,{},'',{...source,source:'Імпорт JSON'});
+};
+function utilityInboxFinish(row,rows,entry){
+ if(!entry)return;
+ entry.status='processed';entry.target={kind:'utility',id:row.id,store:Cloud.profile||KEY,committed:true};
+ writeInbox(profileIdentity(),rows);
+}
+Object.assign(quickTitles,{utilityReading:'Показання лічильника',utilityBill:'Комунальний рахунок',utilityReminder:'Комунальне нагадування'});
+Object.assign(conversions,{utilityReading:'utilityReading',utilityBill:'utilityBill',utilityReminder:'utilityReminder'});
+const previousUtilityInbox=ACT.inboxtarget;
+ACT.inboxtarget=(button,id)=>{
+ const kind=button.dataset.v;
+ if(!['utilityReading','utilityBill','utilityReminder'].includes(kind))return previousUtilityInbox(button,id);
+ if(!deviceInboxEntry(id).entry)return;
+ openModal('Оберіть особисту послугу',utilityServices().filter(row=>row.private).flatMap(row=>kind==='utilityReading'?
+  (row.utility.meters||[]).map(meter=>homeButton('utility-inbox-target',row.title+' · '+meter.title,utilityKey(row.id,kind,id,meter.id))):
+  [homeButton('utility-inbox-target',row.title,utilityKey(row.id,kind,id))]).join('')||'<p>Створіть особисту послугу.</p>');
+};
+ACT['utility-inbox-target']=(_button,value)=>{
+ const [id,kind,inbox,key]=deviceRecordKey(value),row=utilityService(id);
+ if(!row?.private||!deviceInboxEntry(inbox).entry)return;
+ if(kind==='utilityBill')utilityBillEditor(row,{},inbox);
+ if(kind==='utilityReminder')utilityReminderEditor(row,'reading',inbox);
+ const meter=utilityPart(row,'meters',key);
+ if(kind==='utilityReading'&&meter)utilityReadingEditor(row,meter,{},inbox);
+};
+function utilityWidget(type){
+ const active=utilityServices().filter(row=>!utilityArchive(row)&&row.utility.status==='Активна');
+ const bills=active.flatMap(row=>(row.utility.bills||[]).map(bill=>({row,bill,state:utilityModel.billState(bill,utilityOps(row),today())})));
+ const day=Number(today().slice(-2));
+ const rows={
+  utilReading:()=>active.filter(row=>row.utility.windowStart&&day>=Number(row.utility.windowStart)&&day<=Number(row.utility.windowEnd||31))
+   .map(row=>homeButton('utility-open',row.title,row.id)),
+  utilBills:()=>bills.filter(({state})=>state.outstanding>0).map(({row,bill})=>homeButton('utility-open',row.title+' · '+(bill.due||''),row.id)),
+  utilLate:()=>bills.filter(({bill,state})=>state.outstanding>0&&bill.due&&bill.due<today()).map(({row})=>homeButton('utility-open',row.title,row.id)),
+  utilCost:()=>active.map(row=>homeButton('utility-open',row.title+' · '+utilityMoney(bills.filter(x=>x.row===row).reduce((sum,x)=>sum+x.state.paid,0),row.utility.currency),row.id)),
+  utilInspection:()=>active.flatMap(row=>(row.utility.meters||[]).filter(meter=>['Активний','Очікує повірки'].includes(meter.status)&&meter.inspection&&meter.inspection<=addDays(today(),14))
+   .map(meter=>homeButton('utility-open',meter.title+' · '+meter.inspection,row.id))),
+  utilUsage:()=>active.flatMap(row=>utilityModel.cost(row.utility,...utilityCurrentRange()).parts.map(part=>homeButton('utility-open',part.amount+' '+part.unit+' · '+row.title,row.id)))
+ };
+ return rows[type]().slice(0,5).join('')||wempty('Записів немає');
+}
+for(const [id,title] of Object.entries({utilReading:'Передати показники',utilBills:'Комунальні платежі',utilLate:'Прострочені рахунки',utilCost:'Витрати на комунальні послуги',utilInspection:'Найближча повірка',utilUsage:'Споживання цього місяця'})){
+ WDEF[id]=title;WLINK[id]='#home';WR[id]=()=>utilityWidget(id);
  DEF_DASH.push({id,size:'M',color:'#a9ead1',hidden:true});
  if(!S.prefs.dash.some(widget=>widget.id===id))S.prefs.dash.push({...DEF_DASH.at(-1)});
 }

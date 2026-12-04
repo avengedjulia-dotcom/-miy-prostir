@@ -32,7 +32,7 @@
   for(const meter of service.meters||[])for(const zone of meter.zones||[]){
    const values=history(meter,zone);
    const relevant=values.filter(row=>row.date>=from&&row.date<=to);
-   if(!relevant.length&&meter.status==='Активний')warnings.push('Бракує показань · '+meter.title+' · '+zone);
+   if((!relevant.length||values.length<2)&&meter.status==='Активний')warnings.push('Бракує показань · '+meter.title+' · '+zone);
    for(let i=1;i<values.length;i++){
     const before=values[i-1],after=values[i];
     if(after.date<=from||after.date>to)continue;
@@ -40,7 +40,7 @@
     const amount=consumption(before,after,meter.coefficient);
     if(amount===null){warnings.push('Перехід або помилка показання · '+zone);continue}
     const tariff=active(zone,before.date)||active(zone,after.date);
-    if(!tariff||tariff.currency!==service.currency||tariff.start>before.date||tariff.end&&tariff.end<after.date||
+    if(!tariff||tariff.currency!==service.currency||tariff.start>before.date||tariff.end&&window.MPProductivity.dayNumber(tariff.end)+1<window.MPProductivity.dayNumber(after.date)||
       tariffs.some(t=>t.zone===zone&&t.start>before.date&&t.start<after.date)){
      warnings.push('Потрібне показання на межі тарифу · '+zone);continue;
     }
