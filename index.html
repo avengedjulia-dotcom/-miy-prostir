@@ -640,7 +640,11 @@ const WCAT=['Враження','Техніка','Дім і декор','Догл
 const MEAL={breakfast:'Сніданок',lunch:'Обід',dinner:'Вечеря'};
 const MONTHS=['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
 const DEF_LISTS=[{id:'self',name:'Собі',color:'#F5ACD7'},{id:'husband',name:'Чоловіку',color:'#A47AF5'},{id:'parents',name:'Батькам',color:'#70D4AB'}];
-const DEF_DASH=[['fin','M','#FF9854'],['stats','S','ink'],['bdays','S','#F5ACD7'],['spend','S','#FF9854'],['menu','S',''],['today','L',''],['week','L',''],['prio','M','#FF657D'],['shop','M','#FFE36B'],['events','M','#7DD6F5'],['work','M','#A47AF5'],['home','M','#70D4AB'],['notes','M','#DED0FC'],['wish','L',''],['later','L',''],['stock','M','',1],['habits','M','#FF657D',1],['habitprogress','M','#F5ACD7',1],['dailygoals','M','#FF9854',1],['goalprogress','M','#FFE36B',1],['overdueWork','M','#A47AF5',1],['miniCal','M','#7DD6F5',1],['weekPlan','M','#A47AF5',1],['pinnedNotes','M','#DED0FC',1],['inboxWidget','M','#FFE36B',1],['focusWidget','M','#70D4AB',1]].map(([id,size,color,h])=>({id,size,color,hidden:!!h}));
+const FIN_WIDGETS={fwBalance:'Загальний баланс',fwPersonal:'Особисті кошти',fwFamily:'Сімейні кошти',fwFree:'Вільні кошти',
+ fwReserved:'Зарезервовано',fwReport:'Доходи та витрати',fwBudget:'Бюджет місяця',fwUpcoming:'Найближчі платежі',
+ fwOverdue:'Прострочені платежі',fwSubs:'Підписки',fwGoals:'Фінансові цілі',fwSalary:'Прогноз до зарплати',
+ fwGap:'Касовий розрив',fwRecent:'Останні операції',fwQuick:'Швидке додавання витрати'};
+const DEF_DASH=[['fin','M','#FF9854'],['stats','S','ink'],['bdays','S','#F5ACD7'],['spend','S','#FF9854'],['menu','S',''],['today','L',''],['week','L',''],['prio','M','#FF657D'],['shop','M','#FFE36B'],['events','M','#7DD6F5'],['work','M','#A47AF5'],['home','M','#70D4AB'],['notes','M','#DED0FC'],['wish','L',''],['later','L',''],['stock','M','',1],['habits','M','#FF657D',1],['habitprogress','M','#F5ACD7',1],['dailygoals','M','#FF9854',1],['goalprogress','M','#FFE36B',1],['overdueWork','M','#A47AF5',1],['miniCal','M','#7DD6F5',1],['weekPlan','M','#A47AF5',1],['pinnedNotes','M','#DED0FC',1],['inboxWidget','M','#FFE36B',1],['focusWidget','M','#70D4AB',1],...Object.keys(FIN_WIDGETS).map(id=>[id,'S','#FF9854',1])].map(([id,size,color,h])=>({id,size,color,hidden:!!h}));
 const SIZES=['S','M','L','W','F'];
 const DEF_PREFS=()=>({theme:'system',density:'cozy',sbc:false,pins:['today','tasks','shop','calendar'],dash:DEF_DASH.map(x=>({...x})),tview:'list',sview:'list',cview:'week',name:''});
 const DEF_PEOPLE=[{id:'me',name:'Я'},{id:'husband',name:'Чоловік'}];
@@ -1223,7 +1227,7 @@ WR.stock=()=>{const td=today(),a=S.stock.filter(k=>k.status!=='out'&&k.exp&&diff
 function widget(w){const col=w.color,cls=col==='ink'?' inkc':col?' acc':'',st=col&&col!=='ink'?` style="--wc:${col}"`:'',id=w.id;
  return`<section class="w w-${w.size}${cls}" data-w="${id}"${U.edit?` data-dg="w" data-id="${id}"${matchMedia('(hover: hover) and (pointer: fine)').matches?' draggable="true"':''}`:''}${st} aria-label="${WDEF[id]}">
 ${U.edit?`<div class="wedit"><button class="ib" data-act="wmove" data-id="${id}" data-d="-1" aria-label="Перемістити раніше">${I.up}</button><button class="ib" data-act="wmove" data-id="${id}" data-d="1" aria-label="Перемістити далі">${I.down}</button><button class="ib" data-act="wsize" data-id="${id}" aria-label="Розмір: ${SZN[w.size]}. Змінити" title="Розмір: ${SZN[w.size]}">${I.resize}</button><button class="ib" data-act="wcolor" data-id="${id}" aria-label="Колір віджета" aria-expanded="${U.swOpen===id}">${I.palette}</button><button class="ib" data-act="whide" data-id="${id}" aria-label="Сховати віджет">${I.eyeoff}</button></div>${U.swOpen===id?`<div class="swrow" role="group" aria-label="Колір">${WCOLS.map(c=>`<button data-act="wsetc" data-id="${id}" data-c="${c}" style="--c:${c==='ink'?'#202020':c||'#FFFFFF'}" aria-pressed="${(col||'')===c}" aria-label="${c===''?'Без кольору':c==='ink'?'Графіт':'Колір '+c}"></button>`).join('')}</div>`:''}`:''}
-<div class="wh"><h2>${WDEF[id]}</h2>${U.edit?'':`<a href="${WLINK[id]}" aria-label="Відкрити розділ: ${WDEF[id]}">${I.right}</a>`}</div><div class="wb">${WR[id]()}${widgetEmptyAction(id)}</div></section>`}
+<div class="wh"><h2>${WDEF[id]}</h2>${U.edit?'':FIN_WIDGETS[id]?`<button class="ib" data-act="finance-widget" data-id="${id}" aria-label="Відкрити ${WDEF[id]}">${I.right}</button>`:`<a href="${WLINK[id]}" aria-label="Відкрити розділ: ${WDEF[id]}">${I.right}</a>`}</div><div class="wb">${WR[id]()}${widgetEmptyAction(id)}</div></section>`}
 V.today=()=>{const td=today(),h=new Date().getHours(),gr=h<5?'Доброї ночі':h<12?'Доброго ранку':h<18?'Добрий день':'Добрий вечір',nm=S.prefs.name;
  const first=!S.tasks.length&&!S.shop.length&&!S.events.length&&!S.notes.length&&!S.log.length&&!S.wish.length;
  const vis=S.prefs.dash.filter(w=>!w.hidden&&WDEF[w.id]),hid=S.prefs.dash.filter(w=>w.hidden&&WDEF[w.id]);
@@ -6855,6 +6859,80 @@ FORMS['finance-exchange']=async(fd,form)=>{
 };
 ACT.fexport=()=>{U.ft='export';render()};
 
+const financeWidgetTargets={fwBalance:['all','accounts'],fwPersonal:['personal','accounts'],fwFamily:['family','accounts'],
+ fwFree:['family','forecast'],fwReserved:['family','envelopes'],fwReport:['family','fana'],fwBudget:['family','budget'],
+ fwUpcoming:['family','finance-agenda'],fwOverdue:['family','finance-agenda'],fwSubs:['family','subscriptions'],
+ fwGoals:['family','funds'],fwSalary:['family','forecast'],fwGap:['family','forecast'],fwRecent:['family','ops'],fwQuick:['all','ops']};
+function financeWidgetValue(id){
+ const scope=financeWidgetTargets[id][0],cur=base(),date=today();
+ U.financeWidgetMemo||={};
+ const cache=U.financeWidgetMemo,start=period(date);
+ const family=scope==='family',accept=a=>scope==='all'||a.shared===family;
+ const accounts=()=>S.finAccounts.filter(a=>!a.archived&&accept(a));
+ const amount=value=>`<p class="wnum money">${esc(money(value,cur))}</p>`;
+ const until=addDays(date,30),soon=addDays(date,7);
+ const planned=()=>cache.agenda??=financeEvents(addDays(date,-62),soon).filter(row=>!row.personal&&agendaOpen.has(row.status));
+ if(['fwBalance','fwPersonal','fwFamily'].includes(id))return amount(accountValue(accounts(),date,cur));
+ if(['fwFree','fwReserved'].includes(id)){
+  const metrics=cache.reserves??=reserveOverview(cur,accept);
+  return amount(metrics.incomplete?null:metrics[id==='fwFree'?'free':'reserved']);
+ }
+ if(id==='fwReport'){
+  const report=cache.analytics??=analytics.report(S.finTx,{...start,today:date,currency:cur,base:cur,rate:historicalRate,
+   allow:row=>permittedFinance('finTx',row,scope)});
+  return `<p>Доходи ${esc(analyticMoney(report.metrics.income,cur))}</p><p>Витрати ${esc(analyticMoney(report.metrics.consumer,cur))}</p>`;
+ }
+ if(id==='fwBudget'){
+  const budgets=S.finBudgets.filter(row=>row.plan&&row.status==='active'&&row.from<=date&&row.to>=date&&permittedFinance('finBudgets',row,scope));
+  return budgets.slice(0,3).map(row=>{const b=budgetStats(row);
+   return `<p>${esc(row.title)} · ${b.percent===null||S.prefs.finHide?'—':b.percent+'%'}</p>`;
+  }).join('')||wempty('Немає активних бюджетів');
+ }
+ if(id==='fwUpcoming'||id==='fwOverdue'){
+  const rows=planned().filter(row=>row.date<date===(id==='fwOverdue'));
+  return rows.slice(0,4).map(row=>`<p>${esc(row.title+' · '+row.date)} · ${esc(money(row.remaining,row.cur))}</p>`).join('')||wempty('Платежів немає');
+ }
+ if(id==='fwSubs'){
+  const rows=seriesRows().filter(row=>row.kind==='sub'&&activeRecurring(row)&&!recurringPrivate(row));
+  return `<p>${rows.length} активних · ${esc(money(monthlySubscriptions(rows,cur),cur))} на місяць</p>`;
+ }
+ if(id==='fwGoals'){
+  const rows=allBuckets().filter(({book,bucket})=>book.scope==='family'&&bucket.kind==='fund'&&bucket.status==='active');
+  return rows.slice(0,4).map(({book,bucket})=>`<p>${esc(bucket.title)} · ${esc(reserveMoney(reservePosition(book,bucket),book.cur))}</p>`).join('')||wempty('Немає сімейних фондів');
+ }
+ if(id==='fwSalary'||id==='fwGap'){
+  const next=financeEvents(date,until).find(event=>event.kind==='income'&&!event.personal&&agendaOpen.has(event.status)&&event.date>date);
+  const end=id==='fwSalary'&&next?addDays(next.date,-1):until;
+  const key='forecast'+end;
+  const projected=cache[key]??=forecastRun(forecastInputs(end,{publicOnly:true}),cur,false);
+  if(id==='fwGap')return projected.gap?`<p>${esc(projected.gap.date)} · ${esc(analyticMoney(projected.gap.balance,cur))}</p>`:
+   projected.daily.at(-1).balance.value===null?wempty('Не вистачає курсів'):wempty('Розриву в межах 30 днів не очікується');
+  if(!next)return wempty('Вкажіть очікуване надходження');
+  const free=projected.daily.at(-1).free.value,days=projected.daily.length;
+  return projected.reserveGap?wempty('До надходження прогнозується дефіцит'):
+   `<p>${esc(money(free===null?null:Math.floor(Math.max(0,free)/days),cur))} на день · ${days} днів</p>`;
+ }
+ if(id==='fwRecent')return S.finTx.filter(row=>financeLedger.posted(row)&&permittedFinance('finTx',row,scope)).slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3)
+ .map(row=>`<p>${esc(row.payee||TXT[row.type])} · ${esc(money(row.amount,row.cur))}</p>`).join('')||wempty('Операцій немає');
+ return '<button class="btn pri" data-act="txnew" data-v="expense">Записати витрату</button>';
+}
+for(const [id,title] of Object.entries(FIN_WIDGETS)){
+ WDEF[id]=title;WLINK[id]='#fin';WR[id]=()=>financeWidgetValue(id);
+}
+ACT['finance-widget']=(_button,id)=>{
+ const [scope,section]=financeWidgetTargets[id]||['all','overview'];
+ U.fscope=scope;U.ft=section;
+ if(id==='fwQuick'){openTx({type:'expense'});return}
+ if(section==='fana')U.analysis={...financeAnalysisPrefs(),view:'all',kind:'financial',...period(today())};
+ if(section==='finance-agenda')U.financeAgenda={from:id==='fwOverdue'?addDays(today(),-62):today(),to:id==='fwOverdue'?today():addDays(today(),7),
+  status:id==='fwOverdue'?'late':'unpaid',kind:'',visibility:'family'};
+ if(section==='forecast'&&id==='fwSalary'){
+  const next=financeEvents(today(),addDays(today(),365)).find(row=>row.kind==='income'&&!row.personal&&agendaOpen.has(row.status)&&row.date>today());
+  U.paycheckDate=next?.date||'';
+ }
+ go('fin');
+};
+
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
  if(!S.prefs.finance37Version)S.prefs.finance37Version=1;
@@ -7014,6 +7092,7 @@ function widgetEmptyAction(id){
 }
 const originalToday=V.today;
 V.today=()=>{
+ U.financeWidgetMemo={};
  if(U.dashboardEdit){U.edit=true;U.dashboardEdit=false}
  const date=today(), due=S.tasks.filter(row=>!row.done&&row.due===date).length;
  const overdue=S.tasks.filter(row=>!row.done&&row.due&&row.due<date).length;
