@@ -2147,7 +2147,7 @@ const recordFingerprint=(data,priv)=>{
 const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const authReturnUrl=()=>new URL('./',location.href).href;
-const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
+const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
 const SYNC_TXT={local:'Лише цей пристрій',out:'Не виконано вхід',nohh:'Без родини',ok:'Синхронізовано',sync:'Синхронізація…',offline:'Офлайн — зміни збережуться',err:'Помилка синхронізації',boot:'Підключення…'};
 const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:null,conflicts:[],profile:null,bootId:0,timer:null,running:null,chan:null,pendingJoin:'',lastErr:'',
  storeLocal(){localStorage.setItem(this.profile||KEY,JSON.stringify(this.profile?{state:S,snap:this.snap,ledger:this.ledger}:S))},
@@ -2219,7 +2219,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
  switchStore(key){
   key=key||(this.user?KEY+':account:'+CFG.url+':'+this.user.id:null);
   if(key===this.profile)return;
-  U.appliances=null;U.chores=null;U.home41=null;U.snapshot=null;U.stageResults=[];U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
+  U.renovation=null;U.appliances=null;U.chores=null;U.home41=null;U.snapshot=null;U.stageResults=[];U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
   $('#q').value='';$('#sres').hidden=true;$('#sres').replaceChildren();
   this.profile=key;
   const stored=key?lsGet(key,null):null;
@@ -2289,7 +2289,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   if(!row.deleted){
    const data={...row.data,id};
    if(index===-1)bucket.push(data);else bucket[index]=data;
-   this.snap[row.id]={revision:row.revision,fingerprint:recordFingerprint(data,row.private),private:row.private,owner:row.owner_id,homeSpace:!!data.homeType,homeChore:!!data.chore,appliance:!!(data.appliance||data.chore?.deviceId)};
+   this.snap[row.id]={revision:row.revision,fingerprint:recordFingerprint(data,row.private),private:row.private,owner:row.owner_id,homeSpace:!!data.homeType,homeChore:!!data.chore,appliance:!!(data.appliance||data.chore?.deviceId),renovation:!!data.renovation};
   }else{
    if(index!==-1)bucket.splice(index,1);
    this.snap[row.id]={revision:row.revision,deleted:true,private:row.private};
@@ -2343,6 +2343,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
  diff(){
   const local=this.localRows(),changes=[];
   for(const [id,row] of local){
+   if(!CFG.homeRenovation&&row.data.renovation)continue;
    if(!CFG.homeAppliances&&(row.data.appliance||row.data.chore?.deviceId))continue;
    if(!CFG.homeSpace&&row.kind==='homeItems'&&row.data.homeType||!CFG.homeChores&&row.kind==='tasks'&&row.data.chore)continue;
    if(this.changed(id,row)){
@@ -2351,7 +2352,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
    }
   }
   for(const [id,prev] of Object.entries(this.snap)){
-   if(!prev.deleted&&!local.has(id)&&!(!CFG.homeSpace&&id.startsWith('homeItems:')&&prev.homeSpace)&&!(!CFG.homeChores&&prev.homeChore)&&!(!CFG.homeAppliances&&prev.appliance)){
+   if(!prev.deleted&&!local.has(id)&&!(!CFG.homeSpace&&id.startsWith('homeItems:')&&prev.homeSpace)&&!(!CFG.homeChores&&prev.homeChore)&&!(!CFG.homeAppliances&&prev.appliance)&&!(!CFG.homeRenovation&&prev.renovation)){
     changes.push({id,kind:id.slice(0,id.indexOf(':')),data:{},private:prev.private,expected:prev.revision,deleted:true});
    }
   }
@@ -2417,7 +2418,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
     for(const row of data){
      const draft=byId.get(row.id);
      this.snap[row.id]={revision:row.revision,deleted:row.deleted,private:row.private,
-      owner:this.snap[row.id]?.owner||this.user.id,homeSpace:!!draft.data?.homeType,homeChore:!!draft.data?.chore,appliance:!!(draft.data?.appliance||draft.data?.chore?.deviceId),
+      owner:this.snap[row.id]?.owner||this.user.id,homeSpace:!!draft.data?.homeType,homeChore:!!draft.data?.chore,appliance:!!(draft.data?.appliance||draft.data?.chore?.deviceId),renovation:!!draft.data?.renovation,
       fingerprint:row.deleted?undefined:recordFingerprint(draft.data,row.private)};
     }
     this.storeLocal();
@@ -2586,7 +2587,7 @@ const homeGroups=[['Прибирання','#DED0FC'],['Рослини','#70D4AB'
 let homeFilter='';
 const homeLinked=x=>S.tasks.filter(t=>t.homeId===x.id&&!t.private);
 const homeBtn=(act,label,id='',v='')=>`<button class="btn sm" data-act="${act}" data-id="${esc(id)}" data-v="${esc(v)}">${label}</button>`;
-V.home=()=>{const ts=S.tasks.filter(t=>t.cat==='home'&&!t.private&&!t.done&&t.due&&t.due<=today());const rows=S.homeItems.filter(x=>!x.homeType&&(!homeFilter||x.cat===homeFilter));return `<h2>Наш дім</h2><div class="card" style="padding:18px;background:#D4F84C;color:#202020"><b>СЬОГОДНІ ВДОМА</b><h2>${ts.length} справ потребують уваги</h2>${ts.slice(0,5).map(t=>`<p>${esc(t.title)} · ${esc(t.due)}</p>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0">${homeGroups.map(([c,color])=>`<button class="card" style="padding:16px;text-align:left;background:${color};color:#202020;border:2px solid #202020;cursor:pointer" data-act="homefilter" data-v="${esc(c)}"><b>${esc(c)}</b><p>${S.homeItems.filter(x=>x.cat===c).length} записів</p></button>`).join('')}<button class="card" style="padding:16px" data-act="homeallstock">Запаси →</button></div><div class="actions">${homeBtn('homefilter','Усі записи')}${homeBtn('homeadd','+ Додати запис','',homeFilter)}</div><h3>${esc(homeFilter||'Усі записи')}</h3>${rows.map(x=>`<div class="card" style="padding:14px;margin:10px 0">${safeImg(x.photo)?`<img alt="" src="${safeImg(x.photo)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px">`:''}<h3>${esc(x.title)}</h3><p class="sub">${esc(x.cat)} · ${esc(x.zone||'')}</p><p>${esc(x.note||'')}</p>${x.detail?`<p>${esc(x.detail)}</p>`:''}${homeLinked(x).map(t=>`<div style="margin:8px 0"><b>${esc(t.title)}</b><p class="sub">${esc(t.due||'Без дати')} ${esc(t.time||'')} · ${esc(find(S.people,t.who)?.name||'Не призначено')}</p>${homeBtn('tdone',t.done?'Відновити':'Виконано',t.id)} ${homeBtn('tedit','Редагувати справу',t.id)}</div>`).join('')}<div class="actions">${homeBtn('homecare','+ Дія / догляд',x.id)}${homeBtn('homeedit','Редагувати',x.id)}${homeBtn('homedel','Видалити',x.id)}</div></div>`).join('')||'<p class="sub">Додайте перший запис.</p>'}`};
+V.home=()=>{const ts=S.tasks.filter(t=>t.cat==='home'&&!t.private&&!t.done&&t.due&&t.due<=today());const rows=S.homeItems.filter(x=>!x.homeType&&!x.renovation&&(!homeFilter||x.cat===homeFilter));return `<h2>Наш дім</h2><div class="card" style="padding:18px;background:#D4F84C;color:#202020"><b>СЬОГОДНІ ВДОМА</b><h2>${ts.length} справ потребують уваги</h2>${ts.slice(0,5).map(t=>`<p>${esc(t.title)} · ${esc(t.due)}</p>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0">${homeGroups.map(([c,color])=>`<button class="card" style="padding:16px;text-align:left;background:${color};color:#202020;border:2px solid #202020;cursor:pointer" data-act="homefilter" data-v="${esc(c)}"><b>${esc(c)}</b><p>${S.homeItems.filter(x=>x.cat===c).length} записів</p></button>`).join('')}<button class="card" style="padding:16px" data-act="homeallstock">Запаси →</button></div><div class="actions">${homeBtn('homefilter','Усі записи')}${homeBtn('homeadd','+ Додати запис','',homeFilter)}</div><h3>${esc(homeFilter||'Усі записи')}</h3>${rows.map(x=>`<div class="card" style="padding:14px;margin:10px 0">${safeImg(x.photo)?`<img alt="" src="${safeImg(x.photo)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px">`:''}<h3>${esc(x.title)}</h3><p class="sub">${esc(x.cat)} · ${esc(x.zone||'')}</p><p>${esc(x.note||'')}</p>${x.detail?`<p>${esc(x.detail)}</p>`:''}${homeLinked(x).map(t=>`<div style="margin:8px 0"><b>${esc(t.title)}</b><p class="sub">${esc(t.due||'Без дати')} ${esc(t.time||'')} · ${esc(find(S.people,t.who)?.name||'Не призначено')}</p>${homeBtn('tdone',t.done?'Відновити':'Виконано',t.id)} ${homeBtn('tedit','Редагувати справу',t.id)}</div>`).join('')}<div class="actions">${homeBtn('homecare','+ Дія / догляд',x.id)}${homeBtn('homeedit','Редагувати',x.id)}${homeBtn('homedel','Видалити',x.id)}</div></div>`).join('')||'<p class="sub">Додайте перший запис.</p>'}`};
 ACT.homefilter=b=>{homeFilter=b.dataset.v||'';render()};ACT.homeallstock=()=>go('shop');
 function homeEditor(x={},cat=''){openModal(x.id?'Редагувати запис':'Новий запис',`<form data-form="homev2" class="fgrid"><input type="hidden" name="id" value="${esc(x.id||'')}"><label class="f f-wide">Назва<input name="title" required value="${esc(x.title||'')}"></label><label class="f">Категорія<select name="cat">${homeGroups.map(([c])=>`<option${c===(x.cat||cat)?' selected':''}>${esc(c)}</option>`).join('')}</select></label><label class="f">Зона / кімната<input name="zone" value="${esc(x.zone||'')}"></label><label class="f f-wide">Фото<input type="file" name="photo" accept="image/*"></label><label class="f f-wide">Деталі (сорт, вага, модель, гарантія)<textarea name="detail">${esc(x.detail||'')}</textarea></label><label class="f f-wide">Нотатки<textarea name="note">${esc(x.note||'')}</textarea></label><button class="btn pri f-wide">Зберегти</button></form>`)}
 ACT.homeadd=b=>homeEditor({},b?.dataset.v);ACT.homeedit=(b,id)=>{const x=find(S.homeItems,id);if(x)homeEditor(x)};
@@ -2734,6 +2735,7 @@ V.inbox = () => {
  <p class="stage-text">${esc(entry.text)}</p>${safeUrl(entry.url)?`<a href="${esc(entry.url)}" target="_blank" rel="noopener noreferrer">${esc(entry.url)}</a>`:''}
  <p class="sub">${esc(entry.tags.join(' · '))}</p><div class="actions">
  <button class="btn sm" data-act="inboxedit" data-id="${esc(entry.id)}">Редагувати</button>
+ ${entry.target?.kind==='renovation'?homeButton('renovation-open','Відкрити проєкт',entry.target.id):''}
  ${entry.target?.kind==='appliances'?homeButton('device-open','Відкрити пристрій',entry.target.id):''}
  ${entry.target?.kind==='chores'?homeButton('chore-edit-root','Відкрити обов’язок',entry.target.id):''}
  ${entry.target?.kind==='homeItems'?homeButton('home41-detail','Відкрити річ',entry.target.id):''}
@@ -4042,6 +4044,8 @@ function publicBackupData(){
  for(const kind of KINDS)copy[kind]=copy[kind].filter(row=>!row.secret&&!Cloud.isPriv(kind,row)&&!Cloud.snap[kind+':'+row.id]?.private);
  delete copy.prefs.productivity;
  delete copy.prefs.choreSession;
+ delete copy.prefs.renovationContractors;
+ copy.homeItems=copy.homeItems.filter(row=>!row.renovation);
  delete copy.prefs.financeScenarios;
  delete copy.prefs.financeImportBatches;
  delete copy.prefs.financeImportTemplates;
@@ -4154,7 +4158,8 @@ function restoreDailyBackup(data){
   }
   if(data.prefs.financeLocalLinks&&typeof data.prefs.financeLocalLinks==='object'&&!Array.isArray(data.prefs.financeLocalLinks))
    S.prefs.financeLocalLinks={...data.prefs.financeLocalLinks,...S.prefs.financeLocalLinks};
-  if(Array.isArray(data.prefs.financeImportBatches))S.prefs.financeImportBatches=backupEntries(importJournal(),data.prefs.financeImportBatches);
+  if(Array.isArray(data.prefs.renovationContractors))S.prefs.renovationContractors=backupEntries(renovationContractors(),data.prefs.renovationContractors);
+ if(Array.isArray(data.prefs.financeImportBatches))S.prefs.financeImportBatches=backupEntries(importJournal(),data.prefs.financeImportBatches);
   if(Array.isArray(data.prefs.financeImportTemplates))S.prefs.financeImportTemplates=backupEntries(importTemplates(),data.prefs.financeImportTemplates).slice(0,20);
   if(Array.isArray(data.prefs.financeScenarios))S.prefs.financeScenarios=backupEntries(analysisScenarios(),data.prefs.financeScenarios).slice(0,30);
  if(['light','dark','system'].includes(data.prefs.theme))S.prefs.theme=data.prefs.theme;
@@ -4183,7 +4188,7 @@ const searchSources = {
  wish:[['wish','gedit'],['wishLists','wledit']],
  notes:[['notes','nopen']],
  fin:[['analysisScenario','analysis-scenario-search'],['finDebts','debt-open'],['finShared','shared-open'],['reserveSearch','reserve-search'],['budgetSearch','plan-edit'],['finTx','txedit',row=>catOf2(row.catId)?.name],['finAccounts','accedit'],['finGoals','goaledit'],['finPay','payedit'],['finCats','catedit']],
- home:[['homeItems','homeedit',row=>row.appliance?[homePath(row),row.appliance.maker,row.appliance.model,row.appliance.category,row.appliance.status,...(row.appliance.repairs||[]).map(entry=>entry.type||entry.description)].filter(Boolean).join(' · '):row.homeType?homePath(row):row.cat]],
+ home:[['homeItems','homeedit',row=>row.renovation?[renovationLocation(row),row.renovation.type,...renovation.stages(row).map(stage=>stage.title),...(row.renovation.materials||[]).map(item=>item.title),...(row.renovation.offers||[]).map(item=>item.title)].join(' · '):row.appliance?[homePath(row),row.appliance.maker,row.appliance.model,row.appliance.category,row.appliance.status,...(row.appliance.repairs||[]).map(entry=>entry.type||entry.description)].filter(Boolean).join(' · '):row.homeType?homePath(row):row.cat]],
  storage:[['archiveItems',null],['trashItems',null]],
  family:[['people',null]],
  habits:[['habits','habit-open']],
@@ -7520,9 +7525,10 @@ function homeDashboard(rows){
  const recent=rows.slice().sort((a,b)=>(b.updated||0)-(a.updated||0)).slice(0,4);
  return `<div class="card home-hero"><h2>Наш дім</h2><p>${spaces.length} просторів · ${rooms.length} кімнат · ${tasks.length} відкритих справ</p>${homeButton('home41-new','+ Додати простір','','space')}</div>
  <div class="home-grid">${homeDashboardTabs.map(([id,title])=>{
-  const planned=!['rooms','tasks','clean','items','expenses','appliances'].includes(id);
+  const planned=!['rooms','tasks','clean','items','expenses','appliances','repair'].includes(id);
   return `<article class="card home-tile"><h3>${title}</h3>${planned?'<p class="sub">Заплановано</p>':homeButton('home41-tab','Відкрити','',id)}</article>`;
  }).join('')}</div>
+ <h3>Активні ремонти</h3><div class="home-grid">${renovationProjects().filter(renovationActive).slice(0,4).map(renovationCard).join('')||'<p class="sub">Активних проєктів немає.</p>'}</div>
  <h3>Простори</h3><div class="home-grid">${spaces.map(homeTile).join('')||'<p class="sub">Створіть перший простір, щоб додати кімнати.</p>'}</div>
  <h3>Кімнати</h3><div class="home-grid">${rooms.slice().sort((a,b)=>(a.order||0)-(b.order||0)).map(homeTile).join('')||'<p class="sub">Кімнат поки немає.</p>'}</div>
  <div class="card home-panel"><h3>Найближчі справи</h3>${tasks.slice(0,5).map(task=>homeButton('tedit',task.title,task.id)).join('')||'<p class="sub">Відкритих справ немає.</p>'}</div>
@@ -7556,6 +7562,7 @@ V.home=()=>{
  if(tab==='legacy')body=legacyHome();
  else if(tab==='clean')body=choreSpace();
  else if(tab==='appliances')body=deviceScreen();
+ else if(tab==='repair')body=renovationScreen();
  else if(tab==='dashboard')body=homeDashboard(current);
  else if(['items','rooms','places'].includes(tab))body=homeCatalog(tab,current,filters);
  else if(tab==='archive')body=`<div class="home-grid">${rows.filter(row=>!homeModel.active(row)).map(homeTile).join('')||'<p>Архів порожній.</p>'}</div>`;
@@ -7563,7 +7570,7 @@ V.home=()=>{
  else body=`<div class="card home-panel"><h3>Витрати на дім</h3><p>${esc(homeMoney(homeModel.totals(rows,operations)))}</p>
  <h3>Орієнтовна вартість інвентарю</h3><p>${esc(homeMoney(homeStockValue(rows)))}</p>
  ${rows.filter(r=>r.homeType==='room').map(r=>`<p>${esc(r.title)} · ${esc(homeMoney(homeModel.totals(rows,operations,r.id)))}</p>`).join('')}</div>`;
- return `<div class="home41"><div class="actions">${[['dashboard','Огляд'],['rooms','Кімнати'],['clean','Прибирання'],['appliances','Техніка'],['items','Інвентар'],['places','Зберігання'],['expenses','Витрати'],['archive','Архів'],['legacy','Попередні записи']].map(([id,title])=>homeButton('home41-tab',title,'',id)).join('')}</div>${Cloud.hh&&!CFG.homeSpace?'<p class="sub">Нові домашні записи зберігаються на цьому пристрої.</p>':''}${body}</div>`;
+ return `<div class="home41"><div class="actions">${[['dashboard','Огляд'],['rooms','Кімнати'],['clean','Прибирання'],['appliances','Техніка'],['repair','Ремонт'],['items','Інвентар'],['places','Зберігання'],['expenses','Витрати'],['archive','Архів'],['legacy','Попередні записи']].map(([id,title])=>homeButton('home41-tab',title,'',id)).join('')}</div>${Cloud.hh&&!CFG.homeSpace?'<p class="sub">Нові домашні записи зберігаються на цьому пристрої.</p>':''}${body}</div>`;
 };
 ACT['home41-tab']=button=>{U.home41={tab:button.dataset.v};render()};
 ACT['home41-layout']=()=>{const filters=homeFilterState();filters.list=!filters.list;render()};
@@ -7604,7 +7611,7 @@ ACT['home41-new']=button=>{
   parentId:parent.homeType==='place'?parent.id:'',placeId:parent.homeType==='place'?parent.id:''}:{});
 };
 ACT['home41-edit']=(_button,id)=>{const row=homeRow(id);if(row)homeEditor41(row.homeType,row)};
-ACT.homeedit=(button,id)=>homeRow(id)?ACT['home41-detail'](button,id):previousHomeEdit(button,id);
+ACT.homeedit=(button,id)=>renovationProject(id)?renovationDetail(renovationProject(id)):homeRow(id)?ACT['home41-detail'](button,id):previousHomeEdit(button,id);
 const homeFail=message=>{toast(message,'err');return 0};
 function homePersist(before){
  if(save())return true;
@@ -7696,6 +7703,7 @@ function homeDetail(row){
  ${homeModel.active(row)?create.map(type=>homeButton('home41-new','+ '+homeModel.types[type],row.id,type)).join(''):''}</div>
  ${children.length?`<div class="home-grid">${children.map(homeTile).join('')}</div>`:''}
  ${row.homeType==='room'?choreRoomPanel(row):''}
+ ${row.homeType==='room'?renovationProjects().filter(project=>project.renovation.rooms?.includes(row.id)).map(project=>homeButton('renovation-open',project.title,project.id)).join(''):''}
  ${row.homeType==='item'?homeButton(row.appliance?'device-open':'device-edit',row.appliance?'Дані техніки':'Додати дані техніки',row.id):''}
  ${row.homeType!=='place'?`<div class="actions">${homeButton('home41-create-link','+ Справа',row.id,'tasks')}
  ${homeButton('home41-create-link','+ Нагадування',row.id,'reminder')}
@@ -7778,7 +7786,7 @@ ACT.sbuy=(button,id)=>{
  return result;
 };
 ACT['home41-expense']=(_button,id)=>{
- const row=homeRow(id);if(!row)return;
+ const row=homeRow(id)||renovationProject(id);if(!row)return;
  const account=visAccs().find(candidate=>row.private?!candidate.shared:candidate.shared);
  if(!account)return homeFail(row.private?'Додайте особистий рахунок':'Додайте спільний рахунок');
  openTx({type:'expense',accId:account.id,scope:row.private?'personal':'family'});
@@ -7788,7 +7796,7 @@ ACT['home41-expense']=(_button,id)=>{
 const homePreviousTx=FORMS.tx;
 FORMS.tx=async(fd,form)=>{
  const key=form?.dataset.home41;if(!key)return homePreviousTx(fd,form);
- const row=homeRow(key),profile=profileIdentity(),account=accOf(fd.get('accId'));
+ const row=homeRow(key)||renovationProject(key),profile=profileIdentity(),account=accOf(fd.get('accId'));
  if(!row||profile!==form.dataset.homeProfile||!account||(!row.private&&(!account.shared||fd.get('scope')==='personal')))
   return homeFail('Для сімейної речі оберіть сімейну витрату зі спільного рахунку');
  const before=structuredClone(S),result=await homePreviousTx(fd,form);
@@ -7801,7 +7809,7 @@ FORMS.tx=async(fd,form)=>{
   if(!entry){S=before;return homeFail('Запис ремонту недоступний')}
   entry.txIds=[...new Set([...(entry.txIds||[]),operation.id])];
  }
- if(homePersist(before)){render();form.dataset.deviceRecord?deviceDetail(row):homeDetail(row)}
+ if(homePersist(before)){render();if(row.renovation)renovationDetail(row);else if(form.dataset.deviceRecord)deviceDetail(row);else homeDetail(row)}
 };
 quickTitles.homeItem='Домашню річ';
 conversions.homeItems='homeItem';
@@ -8528,6 +8536,511 @@ const deviceWidgets={
 };
 for(const [id,[title,rows]] of Object.entries(deviceWidgets)){
  WDEF[id]=title;WLINK[id]='#home';WR[id]=()=>rows().slice(0,5).join('')||wempty('Записів немає');
+ DEF_DASH.push({id,size:'M',color:'#a9ead1',hidden:true});
+ if(!S.prefs.dash.some(widget=>widget.id===id))S.prefs.dash.push({...DEF_DASH.at(-1)});
+}
+
+const renovation=window.MPRenovation;
+const renovationStatuses=['Ідея','Планується','Готовий до старту','У роботі','На паузі','Очікує матеріали','Очікує виконавця','Завершено','Скасовано','В архіві'];
+const renovationTypes=['Косметичний ремонт','Капітальний ремонт','Перепланування','Фарбування','Освітлення','Електрика','Сантехніка','Меблі','Зберігання та організація','Декор','Утеплення','Вікна та двері','Побутові покращення','Дрібний ремонт','Інше'];
+const renovationViews={all:'Усі проєкти',active:'Активні',planned:'Заплановані',paused:'На паузі',done:'Завершені',rooms:'За кімнатами',budget:'Бюджети та витрати',history:'Історія'};
+const renovationProjects=()=>S.homeItems.filter(row=>row.renovation&&searchable('homeItems',row)&&homeModel.accessible(row,Cloud.user?.id));
+const renovationProject=id=>find(renovationProjects(),id);
+const renovationActive=row=>renovationStatuses.slice(3,7).includes(row.renovation.status)&&row.renovation.status!=='На паузі';
+const renovationState=()=>U.renovation||={tab:'all',layout:'grid'};
+const renovationTasks=row=>S.tasks.filter(task=>renovation.ids(row).has(task.id)&&homeLinkVisible('tasks',task,row));
+const renovationLocation=row=>[homeRow(row.spaceId)?.title,...(row.renovation.rooms||[]).map(id=>homeRow(id)?.title)].filter(Boolean).join(' · ');
+const renovationCurrency=row=>row.renovation.currency||'UAH';
+const renovationMoney=(row,value)=>money(value,renovationCurrency(row));
+const renovationConvert=(tx,cur)=>{try{return financeLedger.convert(tx.amount,tx.cur||base(),cur,historicalRate(tx,cur))}catch(_){return null}};
+const renovationBudget=row=>renovation.budget(row,deviceOps(),renovationProjects(),renovationConvert);
+const renovationFunds=row=>allBuckets().filter(({book,bucket})=>bucket.kind==='fund'&&permittedFinance('finReserves',book,row?.private?'all':'family'));
+function renovationEvent(row,type,target=''){
+ row.renovation.events=[...(row.renovation.events||[]),{id:uid(),type,target,actor:Cloud.user?.id||'',at:Date.now()}];
+ row.updated=Date.now();
+}
+const renovationForm=(name,body,label='Зберегти')=>`<form class="fgrid" data-form="${name}">${body}<button class="btn pri f-wide">${label}</button></form>`;
+const renovationHidden=(name,value)=>`<input type="hidden" name="${name}" value="${esc(value||'')}">`;
+const renovationChecks=(name,items,selected=[])=>items.map(([id,title])=>`<label class="cb"><input type="checkbox" name="${name}" value="${esc(id)}" ${selected.includes(id)?'checked':''}> ${esc(title)}</label>`).join('');
+function renovationBudgetPanel(row){
+ const data=renovationBudget(row),asset=renovationFunds(row).find(({book,bucket})=>book.id===row.renovation.fundBook&&bucket.id===row.renovation.fundId);
+ const stages=renovation.stages(row),materials=row.renovation.materials||[];
+ const future=stages.filter(stage=>stage.status!=='Завершено').reduce((sum,stage)=>sum+(stage.plan||0),0);
+ const forecast=data.actual+future;
+ return `<section class="card home-panel"><h3>Бюджет і витрати</h3><dl class="renovation-values">
+ <dt>План</dt><dd>${esc(renovationMoney(row,data.plan))}</dd><dt>Підтверджено</dt><dd data-renovation-actual>${esc(renovationMoney(row,data.actual))}</dd>
+ <dt>${data.available<0?'Перевищення':'Залишок за відомими витратами'}</dt><dd data-renovation-remaining>${esc(renovationMoney(row,Math.abs(data.available)))}</dd>
+ <dt>Прогноз за відкритими етапами</dt><dd>${esc(renovationMoney(row,forecast))}</dd></dl>
+ ${data.missing||data.ambiguous?`<p class="sub">Підсумок неповний · без курсу ${data.missing} · спільних операцій без розподілу ${data.ambiguous}</p>`:''}
+ <p>Оцінка матеріалів · ${esc(renovationMoney(row,materials.reduce((sum,item)=>sum+Math.round(item.need*(item.estimate||0)),0)))}</p>
+ ${Object.entries(data.categories).map(([id,sum])=>`<p>${esc(catOf2(id)?.name||id)} · ${esc(renovationMoney(row,sum))}</p>`).join('')}
+ ${asset?`<progress max="100" value="${fundMetrics(asset.book,asset.bucket).percent}" aria-label="Прогрес фонду"></progress><p>Фонд · ${esc(asset.bucket.title)} · Ціль ${esc(money(asset.bucket.target||0,asset.book.cur))} · Резерв ${esc(money(renovationReserve(asset),asset.book.cur))}</p>${homeButton('reserve-search','Відкрити фонд',asset.bucket.id)}`:''}
+ ${homeButton('renovation-link','Пов’язати витрату',row.id,'finTx')}${homeButton('renovation-expense','Записати витрату',row.id)}</section>`;
+}
+function renovationReserve(asset){return fundMetrics(asset.book,asset.bucket).amount}
+function renovationCard(row){
+ const p=row.renovation,progress=renovation.progress(row,renovationTasks(row));
+ const next=renovationTasks(row).filter(task=>!task.done).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'))[0];
+ return `<article class="card home-tile" style="--room-color:#a9ead1">
+ ${safeImg(row.photo)?`<img class="home-cover" src="${safeImg(row.photo)}" alt="">`:''}<h3>${esc(row.title)}</h3>
+ <p class="sub">${esc([renovationLocation(row),p.status,chorePerson(p.person),p.target].filter(Boolean).join(' · '))}</p>
+ ${progress===null?'':`<progress max="100" value="${progress}" aria-label="Прогрес проєкту"></progress>`}
+ <p>План · ${esc(renovationMoney(row,p.budget))}</p>${next?homeButton('tedit',next.title,next.id):''}
+ ${homeButton('renovation-open','Відкрити',row.id)}</article>`;
+}
+function renovationScreen(){
+ const state=renovationState(),projects=renovationProjects();
+ const view=state.tab,filtered=projects.filter(row=>{
+  const s=row.renovation.status;
+  return (view!=='active'||renovationActive(row))&&(view!=='planned'||renovationStatuses.slice(0,3).includes(s))&&
+   (view!=='paused'||s==='На паузі')&&(view!=='done'||['Завершено','В архіві'].includes(s));
+ });
+ const group=new Map();
+ for(const row of filtered){const key=view==='rooms'?renovationLocation(row)||'Без кімнати':'';
+  if(!group.has(key))group.set(key,[]);group.get(key).push(row)}
+ const list=[...group].map(([label,items])=>`${label?'<h3>'+esc(label)+'</h3>':''}<div class="${state.layout==='list'?'home-list':'home-grid'}">${items.map(renovationCard).join('')}</div>`).join('');
+ const body=view==='budget'?filtered.map(row=>`<h3>${esc(row.title)}</h3>${renovationBudgetPanel(row)}`).join(''):
+  view==='history'?filtered.map(row=>`<h3>${esc(row.title)}</h3>${renovationHistory(row)}`).join(''):list;
+ return `<section class="card home-hero"><h2>Ремонт та облаштування</h2><p>${projects.filter(renovationActive).length} активних проєктів</p>
+ ${homeButton('renovation-new','+ Проєкт')}${homeButton('renovation-presets','Шаблони')}${homeButton('renovation-contractors','Виконавці')}</section>
+ ${Cloud.hh&&!CFG.homeRenovation?'<p class="sub">Проєкти зберігаються на цьому пристрої до ввімкнення сімейної синхронізації.</p>':''}
+ <nav class="actions">${Object.entries(renovationViews).map(([id,title])=>homeButton('renovation-tab',title,'',id)).join('')}${homeButton('renovation-layout',state.layout==='list'?'Картки':'Список')}</nav>
+ ${filtered.length?body:'<p>У цьому перегляді ще немає проєктів.</p>'}`;
+}
+ACT['renovation-tab']=button=>{renovationState().tab=button.dataset.v;render()};
+ACT['renovation-layout']=()=>{const s=renovationState();s.layout=s.layout==='list'?'grid':'list';render()};
+function renovationEditor(row={},pre={}){
+ const p=row.renovation||{},roomOptions=homeOptions('room'),funds=renovationFunds(row.id?row:{private:true}),people=chorePeople().map(person=>[person.id,person.name]);
+ openModal(row.id?'Редагувати проєкт':'Новий ремонтний проєкт',renovationForm('renovation-save',
+ renovationHidden('id',row.id)+renovationHidden('profile',profileIdentity())+renovationHidden('inbox',pre.inbox)+renovationHidden('preset',pre.preset)+
+ homeInput('Назва','title',row.title,'text','required maxlength="120"')+homeInput('Опис','description',row.description)+
+ homeSelect('Тип','type',renovationTypes,p.type)+homeInput('Власний тип','custom',renovationTypes.includes(p.type)?'':p.type)+
+ homeSelect('Простір','spaceId',homeOptions('space',null,row.spaceId),row.spaceId,'Оберіть простір')+
+ `<fieldset class="f f-wide"><legend>Кімнати</legend>${renovationChecks('room',roomOptions,p.rooms)}</fieldset>`+
+ homeSelect('Стан','status',renovationStatuses,p.status)+homeSelect('Пріоритет','prio',Object.entries(PRIO),p.prio||'mid')+
+ homeSelect('Відповідальний','person',people,p.person,'Не призначено')+
+ `<fieldset class="f f-wide"><legend>Учасники</legend>${renovationChecks('participant',people,p.participants)}</fieldset>`+
+ homeInput('Початок','start',p.start,'date')+homeInput('Планове завершення','target',p.target,'date')+
+ homeInput('Фактичне завершення','end',p.end,'date')+
+ homeInput('Плановий бюджет','budget',p.budget==null?'':financeLedger.input(p.budget,p.currency),'number','min="0" step="any"')+
+ homeSelect('Валюта','currency',Object.keys(CURS),p.currency||'UAH')+
+ homeSelect('Фонд','fund',funds.map(({book,bucket})=>[JSON.stringify([book.id,bucket.id]),bucket.title]),p.fundId?JSON.stringify([p.fundBook,p.fundId]):'','Без фонду')+
+ homeInput('Теги','tags',(row.tags||[]).join(', '))+
+ '<label class="f"><span>Обкладинка</span><input name="photo" type="file" accept="image/*"></label>'+
+ (row.id?'':'<label class="cb"><input name="private" type="checkbox" checked> Особистий проєкт</label>')+
+ (pre.items?'<fieldset class="f f-wide"><legend>Попередній перегляд шаблону</legend>'+renovationChecks('presetItem',pre.items,pre.items.map(([id])=>id))+'</fieldset>':'')));
+}
+ACT['renovation-new']=()=>renovationEditor();
+ACT['renovation-edit']=(_button,id)=>{const row=renovationProject(id);if(row)renovationEditor(row)};
+FORMS['renovation-save']=async(fd,form)=>{
+ const get=name=>String(fd.get(name)||'').trim(),profile=profileIdentity();
+ if(form.dataset.busy||get('profile')!==profile||!get('title'))return;
+ const prev=renovationProject(get('id')),space=homeRow(get('spaceId')),rooms=fd.getAll('room'),priv=prev?prev.private:fd.has('private');
+ const {rows,entry}=deviceInboxEntry(get('inbox'));
+ if(get('id')&&!prev||get('inbox')&&(!entry||!priv))return homeFail('Запис недоступний');
+ if(space?.homeType!=='space'||!priv&&space.private||rooms.some(id=>{
+  const room=homeRow(id);return room?.homeType!=='room'||room.spaceId!==space.id||!priv&&room.private;
+ }))return homeFail('Оберіть доступний простір і кімнати в ньому');
+ const currency=get('currency'),budget=get('budget')?financeLedger.parse(get('budget'),currency):0;
+ const [fundBook='',fundId='']=deviceRecordKey(get('fund'));
+ if(!Object.hasOwn(CURS,currency)||!Number.isSafeInteger(budget)||budget<0||
+  fundId&&!renovationFunds({private:priv}).some(({book,bucket})=>book.id===fundBook&&bucket.id===fundId)||
+  get('start')&&(get('target')&&get('target')<get('start')||get('end')&&get('end')<get('start')))
+  return homeFail('Перевірте дати, фонд і бюджет');
+ form.dataset.busy='1';
+ try{
+  let photo=prev?.photo||'';
+  const file=fd.get('photo');
+  if(file?.size){if(file.size>8*1024*1024||!file.type.startsWith('image/'))return homeFail('Оберіть зображення до 8 МіБ');
+   try{photo=await resizeImg(file)}catch(_){return homeFail('Фото недоступне')}}
+  if(!form.isConnected||profile!==profileIdentity()||prev&&renovationProject(prev.id)!==prev)return;
+  const before=structuredClone(S),inbox=get('inbox');
+  const row=prev||{id:inbox?'renovation-inbox-'+inbox:uid(),created:Date.now(),private:priv,renovation:{}};
+  const old={...row.renovation},status=get('status');
+  if(!renovationStatuses.includes(status))return;
+  if(old.status!==status&&status==='Завершено')return homeFail('Скористайтеся дією «Завершити» для перевірки проєкту');
+  Object.assign(row,{title:get('title'),description:get('description'),spaceId:space.id,photo,tags:get('tags').split(',').map(tag=>tag.trim()).filter(Boolean)});
+  Object.assign(row.renovation,{type:get('custom')||get('type'),status,rooms,currency,budget,fundBook,fundId,person:get('person'),participants:fd.getAll('participant'),
+   prio:get('prio'),start:get('start'),target:get('target'),end:get('end')});
+  if(!prev){renovationEvent(row,'Створено');renovationApplyPreset(row,fd);if(!renovationProject(row.id))S.homeItems.push(row)}
+  if(old.status!==status)renovationEvent(row,'Стан · '+status);
+  if(old.person!==row.renovation.person)renovationEvent(row,'Змінено відповідального',row.renovation.person);
+  if(old.budget!==budget)renovationEvent(row,'Змінено бюджет');
+  if(homePersist(before)){renovationInboxFinish(row.id,rows,entry);render();renovationDetail(row)}
+ }finally{delete form.dataset.busy}
+};
+const renovationPartKey=(id,kind,key='')=>JSON.stringify([id,kind,key]);
+const renovationParts={
+ stages:{title:'Назва',description:'Опис',target:['Планова дата','date'],end:['Фактична дата','date'],weight:['Вага','number'],plan:['Планова вартість','number'],status:['Заплановано','У роботі','На паузі','Завершено']},
+ materials:{title:'Назва',category:'Категорія',need:['Потрібно','number'],bought:['Куплено','number'],used:['Використано','number'],pack:['Одиниць в упаковці','number'],unit:renovation.units,
+  estimate:['Орієнтовна ціна за одиницю','number'],price:['Фактична ціна за одиницю','number'],shop:'Магазин',url:['Товар','url'],status:['Потрібно придбати','Замовлено','Куплено','Використано']},
+ offers:{title:'Виконавець',amount:['Пропозиція','number'],currency:Object.keys(CURS),scope:'Роботи',target:['Строк','date'],start:['Отримано','date'],status:['Отримано','Розглядається','Обрано','Відхилено','Неактуально'],comment:'Коментар'}
+};
+const renovationPartLabels={stages:'Етапи',materials:'Матеріали',offers:'Пропозиції'};
+const renovationContractors=()=>S.prefs.renovationContractors||[];
+function renovationPartEditor(row,kind,key,pre={}){
+ const fields=renovationParts[kind],part=find(row.renovation[kind]||[],key)||pre;
+ let inputs='';
+ for(const [name,spec] of Object.entries(fields)){
+  const value=['estimate','plan','price','amount'].includes(name)&&Number.isSafeInteger(part[name])?financeLedger.input(part[name],part.currency||renovationCurrency(row)):part[name];
+  if(name==='unit'){inputs+=homeSelect('Одиниця',name,spec,part[name]);continue}
+  inputs+=deviceField(name,spec,value??(name==='currency'?renovationCurrency(row):''));
+ }
+ if(kind==='stages'){
+  inputs+=homeSelect('Відповідальний','person',chorePeople().map(person=>[person.id,person.name]),part.person,'Не призначено');
+  inputs+=`<fieldset class="f f-wide"><legend>Залежності етапу</legend>${renovationChecks('dependency',renovation.stages(row).filter(stage=>stage.id!==key).map(stage=>[stage.id,stage.title]),part.dependencies)}</fieldset>`;
+ }else{
+  inputs+=homeSelect('Етап','stageId',renovation.stages(row).map(stage=>[stage.id,stage.title]),part.stageId,'Без етапу');
+  if(kind==='materials')inputs+=homeSelect('Предмет інвентарю','itemId',homeOptions('item').filter(([id])=>homeLinkVisible('homeItems',homeRow(id),row)),part.itemId,'Без предмета');
+ }
+ if(kind==='offers')inputs+=homeSelect('Локальний виконавець','contractor',renovationContractors().map(person=>[person.id,person.name]),part.contractor,'Ввести ім’я');
+ openModal(renovationPartLabels[kind],renovationForm('renovation-part',
+ renovationHidden('key',renovationPartKey(row.id,kind,key))+renovationHidden('inbox',pre.inbox)+renovationHidden('profile',profileIdentity())+inputs));
+}
+ACT['renovation-part']=(_button,value)=>{
+ const [id,kind,key]=deviceRecordKey(value),row=renovationProject(id);
+ if(row&&Object.hasOwn(renovationParts,kind))renovationPartEditor(row,kind,key);
+};
+FORMS['renovation-part']=fd=>{
+ const get=name=>String(fd.get(name)||'').trim(),[id,kind,key]=deviceRecordKey(get('key')),row=renovationProject(id),fields=renovationParts[kind];
+ if(!row||!fields||get('profile')!==profileIdentity())return;
+ const list=row.renovation[kind]||[],prev=find(list,key),inbox=get('inbox'),{rows,entry}=deviceInboxEntry(inbox);
+ if(key&&!prev||inbox&&(!entry||!row.private))return homeFail('Запис недоступний');
+ const part={...prev,id:prev?.id||(inbox?'renovation-material-'+inbox:uid())};
+ for(const [name,spec] of Object.entries(fields)){
+  const value=get(name);
+  if(name==='url'&&value&&!safeUrl(value))return homeFail('Перевірте посилання');
+  part[name]=Array.isArray(spec)&&spec[1]==='number'?Number(value)||0:value;
+ }
+ const currency=kind==='offers'?part.currency:renovationCurrency(row);
+ for(const name of ['estimate','price','plan','amount'])if(Object.hasOwn(part,name)){
+  part[name]=get(name)?financeLedger.parse(get(name),currency):0;
+  if(!Number.isSafeInteger(part[name])||part[name]<0)return homeFail('Перевірте суму');
+ }
+ if(kind==='offers'&&get('contractor')){
+  const person=find(renovationContractors(),get('contractor'));
+  if(person){part.contractor=person.id;part.title=part.title||person.name}
+ }
+ if(!part.title)return homeFail('Вкажіть назву');
+ if(kind==='stages'){
+  part.person=get('person');part.dependencies=fd.getAll('dependency');
+  if(part.dependencies.some(id=>!find(list,id))||renovation.cycle(list,part.id,part.dependencies))return homeFail('Перевірте залежності. Циклічний план недоступний');
+  if(part.status==='Завершено'&&renovation.blocked(part,list))return homeFail('Спочатку завершіть попередні етапи');
+ }else{
+  part.stageId=get('stageId');
+  if(part.stageId&&!find(renovation.stages(row),part.stageId))return homeFail('Етап недоступний');
+ }
+ if(kind==='materials'){
+  part.itemId=get('itemId');
+  if(!renovation.units.includes(part.unit)||part.used>part.bought||[part.need,part.bought,part.used,part.pack].some(value=>!Number.isFinite(value)||value<0)||
+  part.itemId&&!homeLinkVisible('homeItems',homeRow(part.itemId),row))return homeFail('Перевірте кількість, одиниці та інвентар');
+ }
+ const before=structuredClone(S);
+ row.renovation[kind]=appliances.upsert(list,part);
+ renovationEvent(row,(prev?'Оновлено':'Додано')+' · '+renovationPartLabels[kind],part.id);
+ if(homePersist(before)){renovationInboxFinish(row.id,rows,entry);render();renovationDetail(row)}
+};
+ACT['renovation-stage-shift']=(button,value)=>{
+ const [id,,key]=deviceRecordKey(value),row=renovationProject(id);if(!row)return;
+ const entries=renovation.stages(row),index=entries.findIndex(stage=>stage.id===key),target=index+Number(button.dataset.v);
+ if(index<0||target<0||target>=entries.length)return;
+ const before=structuredClone(S);
+ [entries[index],entries[target]]=[entries[target],entries[index]];
+ renovationEvent(row,'Змінено порядок етапів',key);
+ if(homePersist(before))renovationDetail(row);
+};
+ACT['renovation-stage-remove']=async(_button,value)=>{
+ const [id,,key]=deviceRecordKey(value),row=renovationProject(id),profile=profileIdentity();if(!row)return;
+ if(!await ask('Вилучити етап? Справи та витрати залишаться в проєкті.','Вилучити')||profile!==profileIdentity()||renovationProject(id)!==row)return;
+ const stage=find(renovation.stages(row),key);if(!stage)return;
+ const before=structuredClone(S);
+ for(const field of ['taskIds','txIds'])row[field]=[...new Set([...(row[field]||[]),...(stage[field]||[])])];
+ row.renovation.stages=renovation.stages(row).filter(item=>item.id!==key);
+ for(const other of row.renovation.stages)other.dependencies=(other.dependencies||[]).filter(dep=>dep!==key);
+ for(const item of [...(row.renovation.materials||[]),...(row.renovation.offers||[])])if(item.stageId===key)item.stageId='';
+ renovationEvent(row,'Вилучено етап',key);
+ if(homePersist(before)){render();renovationDetail(row)}
+};
+const renovationBlockedTask=task=>(task.dependencies||[]).some(id=>!find(S.tasks,id)?.done);
+const previousRenovationTaskDone=ACT.tdone;
+ACT.tdone=(button,id)=>{
+ const task=find(S.tasks,id);
+ if(task&&!task.done&&renovationProjects().some(row=>renovation.ids(row).has(id))&&renovationBlockedTask(task))
+  return homeFail('Спочатку завершіть справи, від яких залежить ця робота');
+ return previousRenovationTaskDone(button,id);
+};
+function renovationTaskCard(row,task){
+ return `<p>${homeButton('tedit',task.title,task.id)} <span class="sub">${esc(task.due||'Без дати')}${task.done?' · Виконано':renovationBlockedTask(task)?' · Заблоковано':''}</span>
+ ${homeButton('renovation-unlink-task','Відв’язати',row.id,task.id)}</p>`;
+}
+function renovationStageCard(row,stage){
+ const key=renovationPartKey(row.id,'stages',stage.id),tasks=renovationTasks(row).filter(task=>stage.taskIds?.includes(task.id));
+ const late=stage.target&&stage.target<today()&&stage.status!=='Завершено',blocked=renovation.blocked(stage,renovation.stages(row));
+ const lateDependencies=(stage.dependencies||[]).some(id=>{const predecessor=find(renovation.stages(row),id);return predecessor?.target&&stage.target&&predecessor.target>stage.target});
+ const costs=renovation.budget({...row,txIds:stage.txIds,renovation:{...row.renovation,stages:[],materials:[]}},deviceOps(),renovationProjects(),renovationConvert);
+ return `<article class="card home-panel"><h3>${esc(stage.title)}</h3><p class="sub">${esc([stage.status,stage.target,chorePerson(stage.person),late?'Прострочено':'',blocked?'Заблоковано':'',lateDependencies?'Конфлікт строків':''].filter(Boolean).join(' · '))}</p>
+ <p>${esc(stage.description||'')}</p><p>План · ${esc(renovationMoney(row,stage.plan||0))} · Витрати · ${esc(renovationMoney(row,costs.actual))}</p>
+ ${tasks.map(task=>renovationTaskCard(row,task)).join('')}
+ <div class="actions">${homeButton('renovation-part','Редагувати',key)}${homeButton('renovation-stage-shift','Вище',key,'-1')}${homeButton('renovation-stage-shift','Нижче',key,'1')}
+ ${homeButton('renovation-task','+ Справа',row.id,stage.id)}${homeButton('renovation-link','Пов’язати записи',row.id,key)}
+ ${homeButton('renovation-stage-remove','Вилучити етап',key)}</div></article>`;
+}
+ACT['renovation-task']=(button,id)=>{
+ const row=renovationProject(id);if(!row)return;
+ renovationTaskEditor(row,button?.dataset.v||'');
+};
+function renovationTaskEditor(row,stageId,inbox=''){
+ openModal('Справа ремонту',renovationForm('renovation-task',renovationHidden('id',row.id)+renovationHidden('stage',stageId)+renovationHidden('inbox',inbox)+
+ taskFields({cat:'home',private:row.private})));
+}
+FORMS['renovation-task']=fd=>{
+ const row=renovationProject(fd.get('id')),stage=row&&find(renovation.stages(row),fd.get('stage')),inbox=fd.get('inbox'),{rows,entry}=deviceInboxEntry(inbox);
+ if(!row||fd.get('stage')&&!stage||inbox&&(!entry||!row.private))return;
+ fd.set('cat','home');fd.set('_pv','1');if(row.private)fd.set('private','on');else fd.delete('private');
+ const task=readTask(fd);if(!task)return;
+ if((task.dependencies||[]).some(id=>!homeLinkVisible('tasks',find(S.tasks,id),row)))return homeFail('Залежність має бути доступною');
+ if(inbox)task.id='renovation-task-'+inbox;
+ const before=structuredClone(S),target=stage||row;
+ if(!find(S.tasks,task.id))S.tasks.push(task);
+ target.taskIds=[...new Set([...(target.taskIds||[]),task.id])];
+ renovationEvent(row,'Додано справу',task.id);
+ if(homePersist(before)){renovationInboxFinish(row.id,rows,entry);render();renovationDetail(row)}
+};
+ACT['renovation-unlink-task']=async(button,id)=>{
+ const row=renovationProject(id),task=find(S.tasks,button.dataset.v),profile=profileIdentity();if(!row||!task)return;
+ const remove=await ask('Відв’язати справу від проєкту? Вона залишиться в «Справи».','Відв’язати');
+ if(!remove||profile!==profileIdentity()||renovationProject(id)!==row)return;
+ const before=structuredClone(S);
+ for(const part of [row,...renovation.stages(row)])part.taskIds=(part.taskIds||[]).filter(id=>id!==task.id);
+ renovationEvent(row,'Відв’язано справу',task.id);
+ if(homePersist(before)){render();renovationDetail(row)}
+};
+const renovationLinkKinds={tasks:['Справа','taskIds','tedit'],finTx:['Витрата','txIds','txedit'],shop:['Покупка','shopIds','home41-shop-open'],
+ notes:['Нотатка','noteIds','nopen'],homeItems:['Інвентар або техніка','itemIds','home41-detail']};
+function renovationTarget(row,value){
+ const [id,kind,key]=deviceRecordKey(value);
+ return id===row.id&&Object.hasOwn(renovationParts,kind)?find(row.renovation[kind]||[],key):row;
+}
+ACT['renovation-link']=(button,id)=>{
+ const row=renovationProject(id);if(!row)return;
+ const mode=button.dataset.v,target=renovationTarget(row,mode);if(!target)return;
+ const choices=mode in renovationLinkKinds?[[mode,renovationLinkKinds[mode]]]:Object.entries(renovationLinkKinds);
+ openModal('Пов’язати записи',renovationForm('renovation-link',renovationHidden('id',id)+renovationHidden('mode',mode)+
+ choices.map(([kind,[title]])=>homeSelect(title,kind,S[kind].filter(item=>(kind!=='homeItems'||item.homeType==='item')&&homeLinkVisible(kind,item,row)).map(item=>
+ [item.id,item.title||item.name||[item.date,item.payee,money(item.amount,item.cur)].filter(Boolean).join(' · ')]),'','Без змін')).join('')));
+};
+FORMS['renovation-link']=fd=>{
+ const row=renovationProject(fd.get('id')),target=row&&renovationTarget(row,fd.get('mode'));if(!target)return;
+ const before=structuredClone(S);
+ for(const [kind,[title,field]] of Object.entries(renovationLinkKinds)){
+  const ref=find(S[kind],fd.get(kind));
+  if(!homeLinkVisible(kind,ref,row)||(target[field]||[]).includes(ref.id))continue;
+  target[field]=[...(target[field]||[]),ref.id];
+  renovationEvent(row,'Пов’язано · '+title,ref.id);
+ }
+ if(homePersist(before)){render();renovationDetail(row)}
+};
+function renovationDeviceLinks(row){
+ const linked=row.renovation.deviceLinks||[];
+ return linked.map(link=>{
+  const item=device(link.id);
+  if(!homeLinkVisible('homeItems',item,row))return '';
+  const entry=find(item.appliance[link.kind]||[],link.key);
+  if(!entry)return '';
+  return homeButton('device-record-open',item.title+' · '+deviceTitle(link.kind,entry),JSON.stringify([link.id,link.kind,link.key]));
+ }).join('');
+}
+ACT['renovation-device-link']=(_button,id)=>{
+ const row=renovationProject(id);if(!row)return;
+ const choices=deviceRows().filter(item=>homeLinkVisible('homeItems',item,row)).flatMap(item=>
+  ['repairs','warranties'].flatMap(kind=>(item.appliance[kind]||[]).map(entry=>
+   [JSON.stringify([item.id,kind,entry.id]),item.title+' · '+deviceTitle(kind,entry)])));
+ openModal('Запис техніки',renovationForm('renovation-device-link',renovationHidden('id',id)+homeSelect('Ремонт або гарантія','target',choices,'','Оберіть запис')));
+};
+FORMS['renovation-device-link']=fd=>{
+ const row=renovationProject(fd.get('id')),[id,kind,key]=deviceRecordKey(fd.get('target')),item=device(id);
+ if(!row||!homeLinkVisible('homeItems',item,row)||!['repairs','warranties'].includes(kind)||!find(item.appliance[kind]||[],key))return;
+ const before=structuredClone(S),links=row.renovation.deviceLinks||=[];
+ if(!links.some(link=>link.id===id&&link.kind===kind&&link.key===key)){
+  row.renovation.deviceLinks=[...links,{id,kind,key}];renovationEvent(row,'Пов’язано запис техніки',id);
+ }
+ if(homePersist(before)){render();renovationDetail(row)}
+};
+ACT['renovation-expense']=(_button,id)=>ACT['home41-expense'](null,id);
+function renovationMaterialCard(row,part){
+ const key=renovationPartKey(row.id,'materials',part.id),item=homeRow(part.itemId);
+ const shops=(part.shopIds||[]).map(id=>find(S.shop,id)).filter(shop=>homeLinkVisible('shop',shop,row));
+ return `<article class="card home-panel"><h3>${esc(part.title)}</h3><p>${esc(part.need)} ${esc(part.unit)} потрібно · ${esc(part.bought||0)} куплено · ${esc(part.used||0)} використано</p>
+ <p data-renovation-remaining-material>Залишилося ${renovation.remaining(part)} ${esc(part.unit)}${part.pack>0?' · Упаковок: '+Math.ceil(renovation.remaining(part)/part.pack):''}</p>
+ ${item?homeButton('home41-detail',item.title+' · '+homePath(item),item.id):''}
+ ${shops.map(shop=>homeButton('home41-shop-open',shop.name,shop.id)).join('')}
+ <div class="actions">${homeButton('renovation-part','Редагувати',key)}${homeButton('renovation-material-buy','Додати до покупок',key)}${homeButton('renovation-link','Пов’язати записи',row.id,key)}</div></article>`;
+}
+ACT['renovation-material-buy']=(_button,value)=>{
+ const [id,kind,key]=deviceRecordKey(value),row=renovationProject(id),part=find(row?.renovation.materials||[],key);
+ if(!part||kind!=='materials')return;
+ openModal('Додати матеріал до покупок',renovationForm('renovation-buy',renovationHidden('key',value)+
+  homeInput('Назва','title',part.title,'text','required')+homeInput('Кількість','qty',renovation.remaining(part)+' '+part.unit),'Підтвердити'));
+};
+FORMS['renovation-buy']=fd=>{
+ const [id,,key]=deviceRecordKey(fd.get('key')),row=renovationProject(id),part=find(row?.renovation.materials||[],key);
+ if(!part)return;
+ const before=structuredClone(S);
+ const shop=addShopItem({name:fd.get('title'),qty:fd.get('qty'),cat:'home',private:row.private});
+ if(!shop)return;
+ part.shopIds=[...new Set([...(part.shopIds||[]),shop.id])];
+ renovationEvent(row,'Додано до покупок',shop.id);
+ if(homePersist(before)){render();renovationDetail(row)}
+};
+function renovationHistory(row){
+ const own=(row.renovation.events||[]),done=renovationTasks(row).filter(task=>task.done&&task.doneAt).map(task=>({id:'task:'+task.id,type:'Справу виконано · '+task.title,at:task.doneAt}));
+ const paid=[...renovation.txIds(row)].map(id=>find(deviceOps(),id)).filter(tx=>tx&&financeLedger.posted(tx)).map(tx=>({id:'tx:'+tx.id,type:'Підтверджена операція · '+money(tx.amount,tx.cur),at:Date.parse(tx.date)}));
+ const shopIds=new Set([...(row.shopIds||[]),...(row.renovation.materials||[]).flatMap(part=>part.shopIds||[])]);
+ const purchases=S.shop.filter(shop=>shopIds.has(shop.id)&&shop.boughtAt&&homeLinkVisible('shop',shop,row)).map(shop=>({type:'Придбано · '+shop.name,at:shop.boughtAt}));
+ return `<ol class="device-timeline">${[...own,...done,...paid,...purchases].sort((a,b)=>b.at-a.at).map(event=>`<li><time>${esc(new Date(event.at).toLocaleDateString('uk-UA'))}</time> · ${esc(event.type)}
+ ${event.actor?esc(Cloud.members.find(member=>member.user_id===event.actor)?.name||''):''}</li>`).join('')||'<li>Подій ще немає.</li>'}</ol>`;
+}
+function renovationDetail(row){
+ const p=row.renovation,tasks=renovationTasks(row);
+ const upcoming=tasks.filter(task=>!task.done&&task.due).sort((a,b)=>a.due.localeCompare(b.due));
+ openModal(row.title,`<div class="home41">
+ <p>${esc([renovationLocation(row),p.status,chorePerson(p.person),p.target].filter(Boolean).join(' · '))}</p>
+ <p>${esc(row.description||'')}</p>
+ ${p.summary?`<p>Підсумки · ${esc(p.summary)}</p>`:''}
+ <div class="actions">${homeButton('renovation-edit','Редагувати',row.id)}${homeButton('renovation-finish','Завершити',row.id)}
+ ${homeButton('renovation-archive','До архіву',row.id)}${homeButton('renovation-copy','Використати як шаблон',row.id)}${homeButton('renovation-export','Експорт підсумку',row.id)}</div>
+ ${renovationBudgetPanel(row)}
+ <section><h3>Етапи</h3><div class="home-grid">${renovation.stages(row).map(stage=>renovationStageCard(row,stage)).join('')}</div>
+ ${homeButton('renovation-part','+ Етап',renovationPartKey(row.id,'stages'))}</section>
+ <section><h3>Календарний план</h3>${upcoming.map(task=>`<p>${esc(task.due)} · ${homeButton('tedit',task.title,task.id)}</p>`).join('')||'<p>Датованих справ немає.</p>'}</section>
+ <section><h3>Справи</h3>${tasks.map(task=>renovationTaskCard(row,task)).join('')}${homeButton('renovation-task','+ Справа',row.id)}
+ ${homeButton('renovation-link','Пов’язати справу',row.id,'tasks')}</section>
+ <section><h3>Матеріали та інструменти</h3><div class="home-grid">${(p.materials||[]).map(part=>renovationMaterialCard(row,part)).join('')}</div>${homeButton('renovation-part','+ Матеріал або інструмент',renovationPartKey(row.id,'materials'))}</section>
+ <section><h3>Пропозиції</h3>${(p.offers||[]).map(part=>`<p>${esc(part.title)} · ${esc(money(part.amount,part.currency))} · ${esc(part.status)} · ${esc(part.scope)}
+ ${homeButton('renovation-part','Редагувати',renovationPartKey(row.id,'offers',part.id))}</p>`).join('')}
+ ${homeButton('renovation-part','+ Пропозиція',renovationPartKey(row.id,'offers'))}</section>
+ <section><h3>Пов’язані записи</h3>${Object.entries(renovationLinkKinds).filter(([kind])=>kind!=='tasks').flatMap(([kind,[label,field,act]])=>
+ (row[field]||[]).map(id=>find(S[kind],id)).filter(item=>homeLinkVisible(kind,item,row)).map(item=>homeButton(item.appliance?'device-open':act,item.title||item.name||item.payee||label,item.id))).join('')}
+ ${renovationDeviceLinks(row)}${homeButton('renovation-device-link','Ремонт або гарантія техніки',row.id)}
+ ${homeButton('renovation-link','Пов’язати',row.id)}</section>
+ <section><h3>Історія</h3>${renovationHistory(row)}</section></div>`);
+}
+ACT['renovation-open']=(_button,id)=>{const row=renovationProject(id);if(row)renovationDetail(row)};
+ACT['renovation-archive']=(_button,id)=>{
+ const row=renovationProject(id);if(!row)return;
+ const before=structuredClone(S);row.renovation.status='В архіві';renovationEvent(row,'Архівовано');
+ if(homePersist(before)){render();renovationDetail(row)}
+};
+ACT['renovation-finish']=(_button,id)=>{
+ const row=renovationProject(id);if(!row)return;
+ const tasks=renovationTasks(row).filter(task=>!task.done),stages=renovation.stages(row).filter(stage=>stage.status!=='Завершено');
+ openModal('Завершення проєкту',renovationForm('renovation-finish',renovationHidden('id',id)+
+ `<p class="f-wide">Незавершені справи · ${tasks.length}. Незавершені етапи · ${stages.length}.</p>`+renovationBudgetPanel(row)+
+ homeSelect('Придбана річ або техніка','item',homeOptions('item').filter(([id])=>homeLinkVisible('homeItems',homeRow(id),row)),'','Без прив’язки')+
+ homeInput('Підсумки','summary')+'<label class="cb"><input type="checkbox" name="confirm" required> Звірено строки та витрати</label>','Підтвердити завершення'));
+};
+FORMS['renovation-finish']=fd=>{
+ const row=renovationProject(fd.get('id')),item=homeRow(fd.get('item'));if(!row||!fd.has('confirm'))return;
+ const before=structuredClone(S),budget=renovationBudget(row);
+ Object.assign(row.renovation,{status:'Завершено',end:today(),final:{actual:budget.actual,missing:budget.missing,ambiguous:budget.ambiguous},
+  summary:String(fd.get('summary')||'').trim()});
+ if(homeLinkVisible('homeItems',item,row))row.itemIds=[...new Set([...(row.itemIds||[]),item.id])];
+ renovationEvent(row,'Завершено');
+ if(homePersist(before)){render();renovationDetail(row)}
+};
+ACT['renovation-export']=async(_button,id)=>{
+ const row=renovationProject(id);if(!row)return;
+ const p=row.renovation,{actual,missing,ambiguous}=renovationBudget(row);
+ await saveFile('renovation-summary.json',JSON.stringify({title:row.title,status:p.status,currency:p.currency,budget:p.budget,actual,missing,ambiguous,
+  stages:renovation.stages(row).map(({title,status})=>({title,status}))},null,2),'application/json');
+};
+const renovationPresetTitles=['Косметичне оновлення кімнати','Фарбування стін','Організація гардеробної','Облаштування робочого місця','Заміна освітлення','Оновлення ванної','Монтаж полиць','Збірка меблів'];
+const renovationPresetMaterials=['Оздоблювальний матеріал','Фарба','Контейнери','Кабельні тримачі','Світильник','Покриття','Кріплення','Фурнітура'];
+const renovationPresetItems=index=>[['s1','Планування'],['s2','Підготовка'],['s3','Основні роботи'],['s4','Перевірка'],['s5','Завершення'],
+ ['t1','Справа · Узгодити план'],['t2','Справа · Перевірити результат'],['m1','Матеріал · '+renovationPresetMaterials[index]]];
+ACT['renovation-presets']=()=>openModal('Шаблони',renovationPresetTitles.map((title,index)=>homeButton('renovation-preset',title,'',String(index))).join(''));
+ACT['renovation-preset']=button=>{
+ const index=Number(button.dataset.v);if(!renovationPresetTitles[index])return;
+ renovationEditor({title:renovationPresetTitles[index]},{preset:'p'+index,items:renovationPresetItems(index)});
+};
+ACT['renovation-copy']=(_button,id)=>{
+ const row=renovationProject(id);if(!row)return;
+ const items=renovation.stages(row).map(stage=>['x'+stage.id,stage.title]);
+ renovationEditor({title:row.title,spaceId:row.spaceId,renovation:{type:row.renovation.type,rooms:row.renovation.rooms,currency:row.renovation.currency}},
+  {preset:'copy:'+id,items});
+};
+function renovationApplyPreset(row,fd){
+ const preset=String(fd.get('preset')||''),selected=new Set(fd.getAll('presetItem'));
+ if(preset.startsWith('copy:')){
+  const source=renovationProject(preset.slice(5));if(!source)return;
+  row.renovation.stages=renovation.stages(source).filter(stage=>selected.has('x'+stage.id))
+   .map(stage=>({id:uid(),title:stage.title,description:stage.description,status:'Заплановано',weight:stage.weight}));
+  return;
+ }
+ const index=Number(preset.slice(1));
+ if(!preset||!renovationPresetTitles[index])return;
+ row.renovation.stages=renovationPresetItems(index).filter(([id])=>id.startsWith('s')&&selected.has(id))
+  .map(([,title])=>({id:uid(),title,status:'Заплановано',weight:1}));
+ row.taskIds=[];
+ for(const title of [['t1','Узгодити план'],['t2','Перевірити результат']].filter(([id])=>selected.has(id)).map(([,title])=>title)){
+  const task={id:uid(),title,cat:'home',private:row.private,status:'todo',done:false,subs:[],created:Date.now()};
+  S.tasks.push(task);row.taskIds.push(task.id);
+ }
+ if(selected.has('m1'))row.renovation.materials=[{id:uid(),title:renovationPresetMaterials[index],need:1,bought:0,used:0,unit:'шт',status:'Потрібно придбати'}];
+}
+ACT['renovation-contractors']=()=>openModal('Місцевий каталог виконавців',renovationContractors().map(person=>
+ `<p>${esc(person.name)} · ${esc(person.specialty)} ${homeButton('renovation-contractor','Редагувати',person.id)}</p>
+ ${renovationProjects().filter(row=>row.renovation.offers?.some(offer=>offer.contractor===person.id)).map(row=>homeButton('renovation-open',row.title,row.id)).join('')}`).join('')+
+ homeButton('renovation-contractor','+ Виконавець'));
+ACT['renovation-contractor']=(_button,id)=>{
+ const person=find(renovationContractors(),id)||{};
+ openModal('Виконавець',renovationForm('renovation-contractor',renovationHidden('id',id)+homeInput('Ім’я','name',person.name,'text','required')+
+ homeSelect('Спеціалізація','specialty',['Електрик','Сантехнік','Майстер з ремонту','Маляр','Мебляр','Монтажник','Дизайнер','Інше'],person.specialty)+
+ homeInput('Контакт','contact',person.contact)+homeInput('Телефон','phone',person.phone,'tel')+homeInput('Сайт','url',person.url,'url')+homeInput('Нотатки','note',person.note)));
+};
+FORMS['renovation-contractor']=fd=>{
+ const get=name=>String(fd.get(name)||'').trim();
+ if(!get('name')||get('url')&&!safeUrl(get('url')))return homeFail('Перевірте ім’я та сайт');
+ const before=structuredClone(S);
+ S.prefs.renovationContractors=appliances.upsert(renovationContractors(),{id:get('id')||uid(),name:get('name'),specialty:get('specialty'),
+  contact:get('contact'),phone:get('phone'),url:get('url'),note:get('note')});
+ if(homePersist(before))ACT['renovation-contractors']();
+};
+function renovationInboxFinish(id,rows,entry){
+ if(!entry)return;
+ entry.status='processed';entry.target={kind:'renovation',id,store:Cloud.profile||KEY,committed:true};
+ writeInbox(profileIdentity(),rows);
+}
+Object.assign(quickTitles,{renovation:'Ідея ремонту',renovationTask:'Справа ремонту',renovationMaterial:'Матеріал для ремонту'});
+Object.assign(conversions,{renovation:'renovation',renovationTask:'renovationTask',renovationMaterial:'renovationMaterial'});
+const renovationPreviousInbox=ACT.inboxtarget;
+ACT.inboxtarget=(button,id)=>{
+ const kind=button.dataset.v;if(!['renovation','renovationTask','renovationMaterial'].includes(kind))return renovationPreviousInbox(button,id);
+ const {entry}=deviceInboxEntry(id);if(!entry)return;
+ if(kind==='renovation'){renovationEditor({title:(entry.text||'').split('\n')[0].slice(0,120)},{inbox:id});return}
+ openModal('Оберіть особистий проєкт',renovationProjects().filter(row=>row.private).map(row=>
+  homeButton('renovation-inbox-target',row.title,JSON.stringify([row.id,kind,id]))).join('')||'<p>Спочатку додайте особистий проєкт.</p>');
+};
+ACT['renovation-inbox-target']=(_button,value)=>{
+ const [id,kind,inbox]=deviceRecordKey(value),row=renovationProject(id);
+ if(!row?.private||!deviceInboxEntry(inbox).entry)return;
+ if(kind==='renovationTask')renovationTaskEditor(row,'',inbox);
+ else renovationPartEditor(row,'materials','',{inbox});
+};
+const renovationWidgetRows=()=>{
+ const rows=renovationProjects().filter(renovationActive);
+ return {
+  renovationActive:rows.map(row=>homeButton('renovation-open',row.title,row.id)),
+  renovationUpcoming:rows.flatMap(renovationTasks).filter(task=>!task.done&&task.due).sort((a,b)=>a.due.localeCompare(b.due))
+   .map(task=>homeButton('tedit',task.title+' · '+task.due,task.id)),
+  renovationCosts:rows.map(row=>homeButton('renovation-open',row.title+' · '+renovationMoney(row,renovationBudget(row).available),row.id)),
+  renovationShopping:rows.flatMap(row=>(row.renovation.materials||[]).filter(part=>renovation.remaining(part)>0)
+   .map(part=>homeButton('renovation-open',part.title+' · '+renovation.remaining(part)+' '+part.unit,row.id))),
+  renovationWaiting:rows.filter(row=>row.renovation.status==='Очікує виконавця').map(row=>homeButton('renovation-open',row.title,row.id))
+ };
+};
+for(const [id,title] of Object.entries({renovationActive:'Активні ремонтні проєкти',renovationUpcoming:'Найближчі ремонтні справи',renovationCosts:'Бюджет ремонту',renovationShopping:'Потрібно купити для ремонту',renovationWaiting:'Роботи, що очікують виконавця'})){
+ WDEF[id]=title;WLINK[id]='#home';WR[id]=()=>renovationWidgetRows()[id].slice(0,4).join('')||wempty('Записів немає');
  DEF_DASH.push({id,size:'M',color:'#a9ead1',hidden:true});
  if(!S.prefs.dash.some(widget=>widget.id===id))S.prefs.dash.push({...DEF_DASH.at(-1)});
 }
