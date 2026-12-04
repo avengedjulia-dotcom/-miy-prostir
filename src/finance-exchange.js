@@ -140,3 +140,43 @@
  }
  global.MPExchange={decode,parse,suggest,civil,clock,currency,monetary,rowType,normalized,MAX_BYTES};
 })(typeof window==='undefined'?globalThis:window);
+
+;((global)=>{
+ const exchange=global.MPExchange;
+ const identity=(row,source)=>JSON.stringify(row.external?
+  ['bank-id',source,row.accountId,row.external]:['statement-row',source,row.accountId,row.raw,row.ordinal||0]);
+ const fingerprint=row=>JSON.stringify([row.accountId||row.accId,row.date,row.cur,row.amount,
+  exchange.normalized(row.payee),exchange.normalized(row.note)]);
+ function index(transactions){
+  const keys=new Map(),matches=new Map();
+  for(const row of transactions){
+   for(const entry of row.importEntries||[])keys.set(entry.key,{...entry,tx:row});
+   const key=fingerprint(row);
+   if(!matches.has(key))matches.set(key,[]);
+   matches.get(key).push(row);
+  }
+  return {keys,matches};
+ }
+ function classify(row,known){
+  if(row.invalid)return 'error';
+  const repeated=known.keys.get(row.key);
+  if(repeated)return repeated.signature===row.signature?'exact':'conflict';
+  const probable=known.matches.get(fingerprint(row))?.some(tx=>tx.type===row.type||row.type==='transfer');
+  if(probable&&!row.decision)return 'probable';
+  return row.type==='transfer'&&!row.pair?'transfer':'new';
+ }
+ function amountParts(row,included,positive=row.type==='income'){
+  const separate=row.type==='fee'?0:row.fee||0;
+  const original=row.amount;
+  const principal=included?(positive?original+separate:original-separate):original;
+  return {principal,fee:separate,net:positive?principal-separate:principal+separate};
+ }
+ function pair(out,incoming,feeIncluded){
+  if(out.accountId===incoming.accountId||out.signed>=0||incoming.signed<=0||
+   Math.abs(Date.parse(out.date)-Date.parse(incoming.date))>7*86400000)return null;
+  const debit=amountParts({...out,type:'transfer'},feeIncluded,false), credit=amountParts({...incoming,type:'transfer'},feeIncluded,true);
+  if(debit.principal<=0||credit.net<=0||credit.fee||out.cur===incoming.cur&&debit.principal!==credit.net)return null;
+  return {amount:debit.principal,fee:debit.fee,amountTo:credit.net,cur:out.cur,toCur:incoming.cur};
+ }
+ Object.assign(exchange,{identity,fingerprint,index,classify,amountParts,pair});
+})(typeof window==='undefined'?globalThis:window);

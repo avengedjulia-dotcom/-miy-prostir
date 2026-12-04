@@ -1945,7 +1945,7 @@ Object.assign(ACT,{
   const pre={...U.txPre,...Object.fromEntries(fd),type:v};pre.amount=financeLedger.parse(pre.amount,accOf(pre.accId)?.cur||base())||0;f.innerHTML=txFields(pre)+(pre.id?'':saveBtns('Записати'));U.txPre=pre},
  txtype2:b=>{const k=U.txKeep||{};const pre={...U.txPre,...k,type:b.dataset.v};pre.amount=financeLedger.parse(pre.amount,accOf(pre.accId)?.cur||base())||0;openTx(pre)},
  txedit:(b,id)=>{const linked=find(S.finTx,id);if(linked?.seriesId){ACT['rec-receipt'](b,id);return}if(linked?.debtId){const d=find(S.finDebts,linked.debtId);if(d)debtPaymentModal(d,linked.debtRole,linked);return}if(linked?.sharedId){ACT['shared-open'](b,linked.sharedId);return}const t=find(S.finTx,id);t&&openTx({...t})},
- txdup:(b,id)=>{const t=find(S.finTx,id);if(!t||t.debtId||t.sharedId||t.seriesId)return;const{id:_,payId,payDate,importKey,shopIds,wishId,draftId,reserveParts,...rest}=t;openTx({...rest,date:today()},'Копія для перевірки')},
+ txdup:(b,id)=>{const t=find(S.finTx,id);if(!t||t.debtId||t.sharedId||t.seriesId)return;const{id:_,payId,payDate,importKey,importEntries,importBatchId,shopIds,wishId,draftId,reserveParts,...rest}=t;openTx({...rest,date:today()},'Копія для перевірки')},
  txdel:(b,id)=>{const t=find(S.finTx,id);if(!t||t.debtId||t.sharedId||t.seriesId)return;if(postedRefunds(id).length){toast('Спочатку перегляньте пов’язані повернення','err');return}closeModal();removeUndo('finTx',t,'Операцію видалено')},
  fcat:b=>{U.fops={per:'all',cat:b.dataset.v};U.ft='ops';if(U.view!=='fin')go('fin');else render()},
  fmonth:b=>{const[f,t]=b.dataset.v.split('|');U.fops={per:'custom',from:f,to:t};U.ft='ops';render()},
@@ -1979,7 +1979,7 @@ Object.assign(ACT,{
  async nbu(){try{const r=await fetch('https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json');const j=await r.json();const s=fs();if(s.cur!=='UAH'){toast('Курс НБУ доступний для гривні як основної валюти','err');return}j.forEach(x=>{if(CURS[x.cc])s.rates[x.cc]=String(x.rate)});s.ratesDate=today();s.rateSource='НБУ';save();render();toast('Курси НБУ оновлено')}catch(e){toast('Не вдалося отримати курс НБУ — вкажіть вручну','err')}},
  fexport:async()=>{const rows=[['Дата','Тип','Сума','Валюта','Рахунок','На рахунок','Категорія','Підкатегорія','Отримувач','Хто','Коментар','Теги']].concat(S.finTx.filter(t=>scopeOk(t)&&!Cloud.isPriv('finTx',t)&&!Cloud.snap['finTx:'+t.id]?.private).sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,TXT[t.type],financeLedger.input((['expense','fee'].includes(t.type)?-1:1)*t.amount,t.cur||base()),t.cur,accOf(t.accId)?.name||'',accOf(t.accTo)?.name||'',catOf2(t.catId)?.name||'',t.sub||'',t.payee||'',pname(t.who)||'',t.note||'',(t.tags||[]).join(' ')]));
   const csv='﻿'+rows.map(r=>r.map(c=>{c=String(c);return/[";\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(';')).join('\n');if(!await saveFile(`operacii-${today()}.csv`,csv,'text/csv'))openModal('Експорт CSV',`<textarea id="csvT" rows="8" readonly style="font-size:13px">${esc(csv)}</textarea><div class="actions" style="margin-top:8px;justify-content:flex-start"><button class="btn pri" data-act="copy" data-t="#csvT">Копіювати</button></div>`,'nofocus')},
- fimport:()=>openModal('Імпорт операцій з CSV',`<form data-form="fimp" class="fgrid"><p class="sub f-wide">Виписка з банку у форматі CSV (Monobank, ПриватБанк — «Експорт виписки»). Дублікати пропускаються, категорії підбираються автоматично.</p>
+ legacyImport:()=>openModal('Імпорт операцій з CSV',`<form data-form="fimp" class="fgrid"><p class="sub f-wide">Виписка з банку у форматі CSV (Monobank, ПриватБанк — «Експорт виписки»). Дублікати пропускаються, категорії підбираються автоматично.</p>
 <label class="f f-wide"><span>Файл</span><input type="file" id="csvFile" accept=".csv,text/csv"></label><label class="f f-wide"><span>Або вставте вміст</span><textarea name="csv" id="csvText" rows="5"></textarea></label>
 <label class="f"><span>Рахунок</span><select name="acc">${accOpts('')}</select></label><label class="f"><span>Стовпець дати</span><input name="cd" type="number" min="0" value="0"></label><label class="f"><span>Стовпець опису</span><input name="cdesc" type="number" min="0" value="1"></label><label class="f"><span>Стовпець суми (мінус = витрата)</span><input name="ca" type="number" min="0" value="3"></label>
 <div id="csvPrev" class="f-wide"></div><p class="hint f-wide">Номери стовпців починаються з 0. Після вставки побачите попередній перегляд.</p>${saveBtns('Імпортувати')}</form>`)
@@ -2200,7 +2200,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
  switchStore(key){
   key=key||(this.user?KEY+':account:'+CFG.url+':'+this.user.id:null);
   if(key===this.profile)return;
-  U.snapshot=null;U.stageResults=[];U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
+  U.snapshot=null;U.stageResults=[];U.financeImport=null;U.financeImportSource='';U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
   $('#q').value='';$('#sres').hidden=true;$('#sres').replaceChildren();
   this.profile=key;
   const stored=key?lsGet(key,null):null;
@@ -3997,6 +3997,8 @@ function publicBackupData(){
  for(const kind of KINDS)copy[kind]=copy[kind].filter(row=>!row.secret&&!Cloud.isPriv(kind,row)&&!Cloud.snap[kind+':'+row.id]?.private);
  delete copy.prefs.productivity;
  delete copy.prefs.financeScenarios;
+ delete copy.prefs.financeImportBatches;
+ delete copy.prefs.financeImportTemplates;
  delete copy.prefs.financeEssential;
  delete copy.prefs.analysisReceivables;
  copy.finShared=[];
@@ -4093,6 +4095,8 @@ function restoreDailyBackup(data){
     work.sessions.push(row);sessions.add(row.finished+':'+row.task);
    }
   }
+  if(Array.isArray(data.prefs.financeImportBatches))S.prefs.financeImportBatches=backupEntries(importJournal(),data.prefs.financeImportBatches);
+  if(Array.isArray(data.prefs.financeImportTemplates))S.prefs.financeImportTemplates=backupEntries(importTemplates(),data.prefs.financeImportTemplates).slice(0,20);
   if(Array.isArray(data.prefs.financeScenarios))S.prefs.financeScenarios=backupEntries(analysisScenarios(),data.prefs.financeScenarios).slice(0,30);
  if(['light','dark','system'].includes(data.prefs.theme))S.prefs.theme=data.prefs.theme;
   if(Array.isArray(data.prefs.pins))S.prefs.pins=data.prefs.pins.filter(id=>lookupModule(id)).slice(0,6);
@@ -6380,7 +6384,7 @@ FORMS['statement-file']=async(fd,form)=>{
   const header=fd.has('header'),width=parsed.rows.reduce((max,row)=>Math.max(max,row.cells.length),0);
   const headers=Array.from({length:width},(_,i)=>header?parsed.rows[0].cells[i]||'Стовпець '+(i+1):'Стовпець '+(i+1));
   if(header&&parsed.rows[0].issue){toast('Перевірте лапки в заголовку CSV','err');return}
-  U.financeImport={table:header?parsed.rows.slice(1):parsed.rows,headers,mapping:exchange.suggest(headers),name:file?.name||'Вставлений CSV',delimiter:parsed.delimiter};
+  U.financeImport={source:U.financeImportSource||'',table:header?parsed.rows.slice(1):parsed.rows,headers,mapping:exchange.suggest(headers),name:file?.name||'Вставлений CSV',delimiter:parsed.delimiter};
   render();
  }catch(error){toast(statementError[error.message]||statementError.encoding,'err')}
  finally{delete form.dataset.busy}
@@ -6507,8 +6511,204 @@ FORMS['import-row']=async(fd,form)=>{
  if(form.isConnected&&U.financeImport===draft){closeModal();render()}
 };
 
+async function statementHash(text){
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+ return Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+async function prepareStatement(draft){
+ const repeat=new Map();
+ for(const row of draft.rows){
+  const key=row.raw;
+  row.repeated=null;
+  row.ordinal=repeat.get(key)||0;repeat.set(key,row.ordinal+1);
+ }
+ for(let offset=0;offset<draft.rows.length;offset+=200){
+  await Promise.all(draft.rows.slice(offset,offset+200).map(async row=>{
+   row.key=await statementHash(exchange.identity(row,exchange.normalized(draft.source)));
+   row.signature=await statementHash(JSON.stringify([exchange.fingerprint(row),row.type,row.fee,draft.feeIncluded]));
+  }));
+ }
+ statementReindex(draft);
+}
+function statementReindex(draft){
+ draft.index=exchange.index(S.finTx);
+ draft.seen=new Map();
+ for(const row of draft.rows){
+  if(!draft.seen.has(row.key))draft.seen.set(row.key,row.signature);
+  else row.repeated=draft.seen.get(row.key)===row.signature?'exact':'conflict';
+ }
+}
+function statementStatus(row,draft){
+ const account=accOf(row.accountId);
+ const invalid=row.fatal||!account||account.archived||account.cur!==row.cur||!validDebtDate(row.date)||
+  account.openedOn&&row.date<account.openedOn||row.date>today()||!Object.hasOwn(importTypes,row.type)||
+  exchange.amountParts(row,draft.feeIncluded,row.signed>0).principal<=0;
+ return invalid?'error':row.repeated||exchange.classify({...row,invalid},draft.index);
+}
+function statementCounts(draft){
+ const counts=Object.fromEntries(Object.keys(importStates).map(key=>[key,0]));
+ for(const row of draft.rows)counts[statementStatus(row,draft)]++;
+ return counts;
+}
+function statementAccepted(draft){
+ const accepted=draft.rows.filter(row=>row.selected&&statementStatus(row,draft)==='new');
+ const grouped=new Map(accepted.map(row=>[row.line,row]));
+ return accepted.filter(row=>!row.pair||grouped.has(row.pair)).map(row=>({...row}));
+}
+function statementTotals(draft){
+ const sums=new Map();
+ const add=(cur,amount)=>{const row=sums.get(cur)||{in:0n,out:0n};row[amount>=0?'in':'out']+=BigInt(Math.abs(amount));sums.set(cur,row)};
+ for(const row of statementAccepted(draft)){
+  const parts=exchange.amountParts(row,draft.feeIncluded,row.pair?row.signed>0:row.type==='income');
+  add(row.cur,(row.pair?row.signed>0:row.type==='income')?parts.net:-parts.net);
+ }
+ return [...sums];
+}
+ACT['import-remap']=()=>{const draft=U.financeImport;if(draft){delete draft.rows;render()}};
+ACT['import-page']=button=>{const draft=U.financeImport;if(draft){draft.page+=Number(button.dataset.v);render()}};
+ACT['import-resolve']=(_button,id)=>{
+ const draft=U.financeImport,row=draft?.rows?.find(row=>row.line===Number(id));
+ if(row){row.decision=true;row.selected=true;render()}
+};
+document.addEventListener('change',event=>{
+ const line=event.target.dataset.importSelect;
+ if(!line)return;
+ const draft=U.financeImport,row=draft?.rows?.find(row=>row.line===Number(line));
+ if(row){row.selected=event.target.checked;render()}
+});
+ACT['import-pair']=()=>{
+ const draft=U.financeImport;if(!draft?.rows)return;
+ const available=draft.rows.filter(row=>!row.pair&&['new','transfer','probable'].includes(statementStatus(row,draft)));
+ const opts=sign=>Object.fromEntries(available.filter(row=>Math.sign(row.signed)===sign).map(row=>[row.line,row.line+' · '+row.date+' · '+money(row.amount,row.cur)+' · '+(accOf(row.accountId)?.name||'')]));
+ openModal('Дві сторони одного переказу',`<form data-form="import-pair" class="fgrid">
+ <p class="sub f-wide">Підтвердьте за випискою, що списання й надходження належать одному переказу. Рахунки мають відрізнятися.</p>
+ ${filterField('Списання','out',{'':'Оберіть',...opts(-1)},'')}${filterField('Надходження','in',{'':'Оберіть',...opts(1)},'')}${saveBtns('Зв’язати')}</form>`);
+};
+FORMS['import-pair']=fd=>{
+ const draft=U.financeImport,out=draft?.rows?.find(row=>row.line===Number(fd.get('out'))),inbound=draft?.rows?.find(row=>row.line===Number(fd.get('in')));
+ if(!out||!inbound||out.pair||inbound.pair||!exchange.pair(out,inbound,draft.feeIncluded)||
+  [out,inbound].some(row=>['error','exact','conflict'].includes(statementStatus(row,draft)))){
+  toast('Перевірте дати, рахунки, знаки сум і комісію переказу','err');return;
+ }
+ for(const [row,other] of [[out,inbound],[inbound,out]])Object.assign(row,{pair:other.line,decision:true,selected:true});
+ closeModal();render();
+};
+ACT['import-unpair']=(_button,id)=>{
+ const draft=U.financeImport,one=draft?.rows?.find(row=>row.line===Number(id)),other=draft?.rows?.find(row=>row.line===one?.pair);
+ if(one)one.pair=null;if(other)other.pair=null;render();
+};
+function statementRecord(draft,row,id,batch){
+ const a=accOf(row.accountId);
+ const rate=row.cur===base()?'1':row.rate||null;
+ return {id,accId:a.id,date:row.date,time:row.time,cur:row.cur,rate,rateBase:base(),status:'posted',scope:a.shared?'family':'personal',
+  payee:row.payee,note:row.note,catId:row.catId,type:row.type,tags:[],splits:[],shopIds:[],importBatchId:batch,
+  importEntries:[{key:row.key,signature:row.signature}],created:Date.now()};
+}
+function importJournal(){
+ if(!Array.isArray(S.prefs.financeImportBatches))S.prefs.financeImportBatches=[];
+ return S.prefs.financeImportBatches;
+}
+function statementSame(entry,tx){
+ return entry.baseline===recordFingerprint(tx,Cloud.isPriv('finTx',tx));
+}
+function statementLinked(tx){
+ return tx.payId||tx.seriesId||tx.debtId||tx.sharedId||tx.wishId||tx.shopIds?.length||tx.reserveParts?.length||
+  (S.prefs.financeLocalLinks||{})[tx.id]||postedRefunds(tx.id).length;
+}
+function reportImport(batch){
+ return {format:'miy-prostir.import-report',version:1,id:batch.id,source:batch.source,file:batch.name,created:batch.created,
+  selected:batch.selected,counts:batch.counts,operations:batch.entries.length,rows:batch.outcomes,cancelledAt:batch.cancelledAt||null};
+}
+async function importResultDownload(batch){
+ await saveFile('zvit-importu-'+batch.id+'.json',JSON.stringify(reportImport(batch),null,2),'application/json;charset=utf-8');
+}
+ACT['import-commit']=async()=>{
+ const draft=U.financeImport,profile=profileIdentity();if(!draft?.rows||draft.busy)return;
+ statementReindex(draft);
+ const initial=statementAccepted(draft);
+ if(!initial.length){toast('Немає вибраних рядків, готових до імпорту','err');return}
+ draft.busy=true;
+ try{
+  if(!await ask('Записати вибрані рядки й змінити фактичні залишки?','Імпортувати')||profile!==profileIdentity()||U.financeImport!==draft)return;
+  statementReindex(draft);
+  const approved=statementAccepted(draft);
+  if(JSON.stringify(approved.map(r=>r.line))!==JSON.stringify(initial.map(r=>r.line))){toast('Дані змінилися. Перевірте перегляд повторно.','err');render();return}
+  const byLine=new Map(approved.map(row=>[row.line,row])),batchId=uid(),txs=[],used=new Set();
+  for(const row of approved){
+   if(used.has(row.line))continue;
+   const other=byLine.get(row.pair);
+   if(other){
+    const [out,inbound]=row.signed<0?[row,other]:[other,row],pair=exchange.pair(out,inbound,draft.feeIncluded);
+    if(!pair){toast('Пара переказу потребує повторної перевірки','err');return}
+    const id='bank-'+out.key.slice(0,40);
+    const record=statementRecord(draft,out,id,batchId);
+    const acc=accOf(inbound.accountId);
+    Object.assign(record,pair,{type:'transfer',accTo:acc.id,catId:'',scope:acc.shared?record.scope:'personal',
+     feeCur:out.cur,transferRate:financeLedger.transferRatio(pair.amount,pair.amountTo,pair.cur,pair.toCur)});
+    record.importEntries.push({key:inbound.key,signature:inbound.signature});
+    txs.push(record);used.add(out.line);used.add(inbound.line);
+   }else{
+    const id='bank-'+row.key.slice(0,40),parts=exchange.amountParts(row,draft.feeIncluded);
+    const record=statementRecord(draft,row,id,batchId);
+    record.amount=parts.principal;
+    txs.push(record);
+    if(parts.fee)txs.push({...record,id:id+'-fee',type:'fee',amount:parts.fee,catId:'e-fin',importEntries:[]});
+    used.add(row.line);
+   }
+  }
+  if(txs.some(tx=>find(S.finTx,tx.id))){
+   toast('Операції вже записані. Оновіть перегляд.','err');return;
+  }
+  const batch={id:batchId,name:draft.name,source:draft.source,created:new Date().toISOString(),selected:used.size,
+   counts:statementCounts(draft),outcomes:draft.rows.map(row=>({line:row.line,result:used.has(row.line)?'accepted':row.selected?statementStatus(row,draft):'excluded'})),
+   entries:txs.map(tx=>({id:tx.id,baseline:recordFingerprint(tx,Cloud.isPriv('finTx',tx))}))};
+  const start=S.finTx.length;S.finTx.push(...txs);importJournal().push(batch);
+  if(!save()){S.finTx.splice(start);importJournal().pop();return}
+  U.financeImport=null;render();openImportBatch(batch);
+ }finally{draft.busy=false}
+};
+function openImportBatch(batch){
+ openModal('Пакет імпорту',`<p>${esc(batch.name)} · ${esc(batch.created.slice(0,10))} · Джерело ${esc(batch.source)}</p>
+ <p>Прийнято рядків: ${batch.selected} · Створено операцій: ${batch.entries.length} · Відхилено чи виключено: ${batch.outcomes.length-batch.selected}</p>
+ ${batch.cancelledAt?`<p>Скасування: ${esc(batch.cancelledAt.slice(0,10))} · Збережено захищених операцій: ${batch.retained||0}</p>`:''}
+ <div class="daily-toolbar"><button class="btn" data-act="import-report" data-id="${esc(batch.id)}">Завантажити звіт</button>
+ <button class="btn" data-act="import-retry" data-id="${esc(batch.id)}">Перевірити виписку повторно</button>
+ ${batch.cancelledAt?'':`<button class="btn" data-act="import-undo" data-id="${esc(batch.id)}">Скасувати незмінені операції</button>`}</div>`);
+}
+ACT.fimport=()=>{U.ft='import';render()};
+ACT['import-history']=()=>openModal('Історія імпорту',`<ul class="list">${importJournal().slice().reverse().map(batch=>
+ `<li class="row"><button class="linkbtn" data-act="import-batch" data-id="${esc(batch.id)}">${esc(batch.name)}</button><span>${esc(batch.created.slice(0,10))}</span></li>`).join('')||'<li>Імпортів ще немає</li>'}</ul>`);
+ACT['import-batch']=(_button,id)=>{const batch=find(importJournal(),id);if(batch)openImportBatch(batch)};
+ACT['import-report']=(_button,id)=>{const batch=find(importJournal(),id);if(batch)return importResultDownload(batch)};
+ACT['import-retry']=(_button,id)=>{
+ const batch=find(importJournal(),id);if(!batch)return;
+ U.financeImport=null;U.financeImportSource=batch.source;closeModal();render();
+};
+ACT['import-undo']=async(_button,id)=>{
+ const batch=find(importJournal(),id),profile=profileIdentity();if(!batch||batch.cancelledAt)return;
+ const eligible=()=>{
+  const rows=batch.entries.map(entry=>({entry,tx:find(S.finTx,entry.id)}));
+  const locked=new Set();
+  for(const {entry,tx} of rows){
+   if(!tx||tx.importBatchId!==batch.id||!financeLedger.posted(tx)||!statementSame(entry,tx)||statementLinked(tx)||
+    Cloud.snap['finTx:'+entry.id]?.owner&&Cloud.snap['finTx:'+entry.id]?.owner!==Cloud.user?.id)locked.add(entry.id.replace(/-fee$/,''));
+  }
+  return rows.filter(({entry,tx})=>tx&&!locked.has(entry.id.replace(/-fee$/,''))).map(({tx})=>tx);
+ };
+ const count=eligible().length;
+ if(!await ask('Скасувати '+count+' незмінених операцій? Змінені, пов’язані або чужі операції залишаться.','Скасувати пакет')||
+   profile!==profileIdentity()||batch.cancelledAt)return;
+ const original=eligible();
+ if(original.length!==count){toast('Записи змінилися. Повторіть перевірку.','err');return}
+ for(const tx of original)tx.status='cancelled';
+ batch.cancelledAt=new Date().toISOString();batch.retained=batch.entries.length-count;
+ if(!save()){for(const tx of original)tx.status='posted';delete batch.cancelledAt;delete batch.retained;return}
+ render();openImportBatch(batch);
+};
+
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
+ if(!S.prefs.finance37Version)S.prefs.finance37Version=1;
  if(!S.prefs.finance36Version)S.prefs.finance36Version=1;
  if(!S.prefs.finance35Version)S.prefs.finance35Version=1;
  if(!S.prefs.finance34Version)S.prefs.finance34Version=1;
