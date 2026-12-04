@@ -34,8 +34,9 @@
   const date=change?.date||key;
   const amount=change?.amount??rule.amount;
   return {id:series.id+'@'+key,key,date,amount,cur:series.cur,skipped:!!change?.skipped,
-   cancelled:series.status==='cancelled'&&key>=(series.stopped||series.start),
-   paused:series.status==='paused'&&key>=(series.stopped||series.start)};
+   cancelled:['cancelled','archive'].includes(series.status)&&key>=(series.stopped||series.start),
+   paused:(series.holds||[]).some(hold=>key>=hold.from&&(!hold.to||key<hold.to))||
+    series.status==='paused'&&key>=(series.stopped||series.start)};
  }
  function occurrences(series,from,to){
   const listed=new Set();
