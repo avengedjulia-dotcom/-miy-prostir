@@ -4445,7 +4445,7 @@ function reserveModal(kind,book,bucket={}){
  <label class="cb"><input type="checkbox" name="restore" ${bucket.restore===false?'':'checked'}> Відновлювати резерв при поверненні</label>
  ${filterField('Статус','status',{active:'Активний',...(kind==='fund'?{done:'Завершений'}:{}),archive:'Архів'},bucket.status||'active')}
  ${bucket.id?`<details class="f-wide"><summary>Історія резерву</summary><ul>${history.map(event=>`<li>${esc(event.date)} · ${esc(money(event.legs.find(leg=>leg.id===bucket.id).delta,cur,{sign:true}))}</li>`).join('')}
- ${last&&!last.reverses&&history.includes(last)&&reserveAvailable()?`<li><button class="btn sm" type="button" data-act="reserve-undo" data-id="${esc(book.id)}" data-v="${esc(last.id)}">Скасувати останній рух</button></li>`:''}
+ ${last&&!last.reverses&&!last.seriesId&&history.includes(last)&&reserveAvailable()?`<li><button class="btn sm" type="button" data-act="reserve-undo" data-id="${esc(book.id)}" data-v="${esc(last.id)}">Скасувати останній рух</button></li>`:''}
  ${linked.map(row=>`<li>${esc(row.date)} · <button class="linkbtn" type="button" data-act="txedit" data-id="${esc(row.id)}">Пов’язана витрата</button></li>`).join('')}</ul></details>`:''}${saveBtns()}</form>`);
 }
 ACT['reserve-new']=button=>reserveModal(button.dataset.v==='fund'?'fund':'envelope');
@@ -4494,7 +4494,7 @@ ACT['reserve-move']=(button,id)=>{
 ACT['reserve-undo']=async(button,id)=>{
  if(!reserveAvailable()||!await ask('Скасувати останній рух резерву?','Скасувати рух'))return;
  const book=reserveBook(id),last=book?.events.at(-1);
- if(!last||last.id!==button.dataset.v||last.reverses||bankFund(book))return;
+ if(!last||last.id!==button.dataset.v||last.reverses||last.seriesId||bankFund(book))return;
  const date=today(),event={id:'undo-'+last.id,reverses:last.id,date,legs:last.legs.map(leg=>({id:leg.id,delta:-leg.delta}))};
  const next=reserves.movement(book,event,reserveSourceBalance(accOf(book.accId)),reserveRows(book),date);
  if(!next){toast('Скасування порушить покриття або залишок резерву','err');return}
@@ -5492,7 +5492,7 @@ FORMS['rec-pay']=fd=>{
  if(!account||!seriesAccounts(row).includes(account)||!Number.isSafeInteger(amount)||amount<=0||amount>999999999999999||
    !validDebtDate(date)||date>today()||account.openedOn&&date<account.openedOn||amount>occ.remaining&&!complete||
    source&&(source.type!==type||source.seriesId||source.payId||source.debtId||source.sharedId||source.wishId||
-    source.shopIds?.length||source.refundOf||postedRefunds(source.id).length||!financeLedger.posted(source)||source.cur!==row.cur)){
+    source.shopIds?.length||!!Cloud.isPriv('finTx',source)!==!!recurringPrivate(row)||source.refundOf||postedRefunds(source.id).length||!financeLedger.posted(source)||source.cur!==row.cur)){
   toast('Перевірте суму, дату й фінансові зв’язки операції','err');return;
  }
  const record={id:source?.id||fd.get('tx'),type,cur:row.cur,accId:account.id,amount,date,status:'posted',scope:row.scope,
@@ -5540,6 +5540,69 @@ ACT['rec-cancel-pay']=async(_button,id)=>{
   if(tx.seriesAdopted){for(const key of ['seriesId','seriesKey','seriesTarget','seriesAdopted','seriesComplete','payId','payDate'])delete tx[key]}
   else{tx.status='cancelled';tx.reserveParts=[]}
  });
+};
+
+function savingHistory(row){
+ return (reserveBook(row.reserveAccountId)?.events||[]).filter(event=>event.seriesId===row.id&&event.seriesKey&&!event.reverses).map(event=>{
+  const book=reserveBook(row.reserveAccountId),cancelled=book.events.some(part=>part.reverses===event.id);
+  return {...event,amount:event.legs[0].delta,status:cancelled?'cancelled':'posted'};
+ });
+}
+function savingReceipts(row,key){
+ return row.kind==='saving'?savingHistory(row).filter(event=>event.seriesKey===key):[];
+}
+function savingModal(row,occ){
+ const book=reserveBook(row.reserveAccountId),bucket=book?.buckets[row.reserveId],account=accOf(book?.id);
+ if(!account||!bucket||bucket.status!=='active'||!reserveAvailable()){
+  toast('Зв’язаний резерв недоступний','err');return;
+ }
+ const held=reserves.usage(book,reserveRows(book),today()).reserved;
+ const free=reserves.coverage(reserveSourceBalance(account),held).free;
+ const missing=free===null?null:BigInt(occ.remaining)>free?BigInt(occ.remaining)-free:0n;
+ openModal('Підтвердити накопичення',`<form class="fgrid" data-form="rec-saving">
+ <input type="hidden" name="id" value="${esc(occ.id)}"><input type="hidden" name="event" value="${esc(uid())}">
+ <p class="f-wide">${esc(bucket.title)} · ${esc(account.name)} · Вільно ${esc(reserveMoney(free,row.cur))}</p>
+ ${missing>0n?`<p class="alert w f-wide">Не вистачає ${esc(reserveMoney(missing,row.cur))}. Зменште суму або пропустіть нарахування.</p>`:''}
+ <label class="f"><span>Зарезервувати, ${esc(row.cur)}</span><input name="amount" inputmode="decimal" value="${esc(debtValue(occ.remaining,row.cur))}" required></label>
+ <label class="cb"><input type="checkbox" name="complete"> Завершити цією сумою</label>
+ <button class="btn" type="button" data-act="rec-exception" data-id="${esc(occ.id)}">Пропустити або перенести</button>
+ ${saveBtns('Підтвердити резерв')}</form>`);
+}
+FORMS['rec-saving']=fd=>{
+ const {row,key}=recSplitId(fd.get('id')),occ=row&&recurringItem(row,key);
+ if(!canPayOccurrence(occ)||row.kind!=='saving'||!reserveAvailable())return;
+ const book=reserveBook(row.reserveAccountId),bucket=book?.buckets[row.reserveId],account=accOf(book?.id);
+ const amount=debtAmount(fd.get('amount'),row.cur);
+ if(!book||!account||!bucket||bucket.status!=='active'||!Number.isSafeInteger(amount)||amount<=0||amount>occ.remaining)return;
+ const date=today(),event={id:fd.get('event'),date,seriesId:row.id,seriesKey:key,seriesTarget:occ.amount,seriesComplete:fd.has('complete'),legs:[{id:bucket.id,delta:amount}]};
+ const next=reserves.movement(book,event,reserveSourceBalance(account),reserveRows(book),date);
+ if(!next){toast('Не вистачає вільних коштів для резерву','err');return}
+ commitRecurring(()=>{row.fixed=freezeOccurrence(row,occ);replaceBook(next)});
+};
+function savingReceiptById(id){
+ for(const row of seriesRows().filter(item=>item.kind==='saving')){
+  const event=savingHistory(row).find(item=>item.id===id);
+  if(event)return {row,event};
+ }
+ return {};
+}
+function savingReceiptModal(id){
+ const {row,event}=savingReceiptById(id);if(!row)return;
+ openModal(row.title,`<p>${esc(event.date)} · ${esc(money(event.amount,row.cur))} · ${event.status==='cancelled'?'Скасовано':'Резерв підтверджено'}</p>
+ ${event.status!=='cancelled'&&canWriteRecurring()?`<button class="btn" data-act="rec-undo-save" data-id="${esc(id)}">Скасувати накопичення</button>`:''}
+ <button class="btn" data-act="rec-open" data-id="${esc(row.id)}">До серії</button>`);
+}
+ACT['rec-undo-save']=async(_button,id)=>{
+ if(!canWriteRecurring()||!reserveAvailable())return;
+ const profile=profileIdentity();
+ if(!await ask('Звільнити резерв цього накопичення?','Звільнити резерв')||profile!==profileIdentity())return;
+ const {row,event}=savingReceiptById(id);
+ if(!row||event.status==='cancelled')return;
+ const book=reserveBook(row.reserveAccountId),date=today();
+ const reversal={id:'undo-'+id,date,reverses:id,legs:event.legs.map(leg=>({id:leg.id,delta:-leg.delta}))};
+ const next=reserves.movement(book,reversal,reserveSourceBalance(accOf(book.id)),reserveRows(book),date);
+ if(!next){toast('Частину резерву вже використано. Спершу звірте рухи.','err');return}
+ commitRecurring(()=>replaceBook(next));
 };
 
 const previousFinanceScreen=V.fin;
