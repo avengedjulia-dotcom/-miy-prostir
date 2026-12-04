@@ -60,6 +60,13 @@ try {
  await load('supabase-stage35-recurring.sql');
  await load('supabase-stage37-exchange.sql');
  await load('supabase-stage37-exchange.sql');
+ await load('supabase-stage38-hardening.sql');
+ await load('supabase-stage38-hardening.sql');
+ for(const signature of ['is_member(uuid)','is_owner(uuid)','claim_family_task(uuid,text,text)']){
+  const {rows:[acl]}=await db.query(`select has_function_privilege('anon',$1,'execute') anon,
+   has_function_privilege('authenticated',$1,'execute') authenticated`,['public.'+signature]);
+  assert.deepEqual(acl,{anon:false,authenticated:true});
+ }
  await as(0);
  assert.equal((await read()).rows.find(row=>row.id===transfer.id).data.amountTo,25000);
  assert.deepEqual((await read()).movements,[]);
@@ -255,6 +262,22 @@ try {
  await assert.rejects(write({...bank,expected:1,data:{...bank.data,status:'cancelled'}}),{code:'42501'});
  await as(0);
  await write({...bank,expected:1,data:{...bank.data,status:'cancelled'}});
+ const commonBefore=total(await read());
+ assert.equal(commonBefore,44900);
+ const second=item('finAccounts','common-two',{shared:true,init:20000,cur:'UAH'});
+ const outward=item('finTx','private-outward',{type:'transfer',date,accId:'common',accTo:'cash-a',
+  cur:'UAH',amount:2000,amountTo:2000,note:'private outward comment'},{private:true});
+ const sharedMove=item('finTx','public-transfer',{type:'transfer',date,accId:'common',accTo:'common-two',
+  cur:'UAH',amount:3000,amountTo:3000});
+ await write(second,outward,sharedMove);
+ for(const actor of [0,1]){
+  await as(actor);
+  const snapshot=await read();
+  assert.equal(total(snapshot),commonBefore-5000);
+  const operations=snapshot.rows.filter(row=>row.kind==='finTx'&&!row.deleted).map(row=>row.data);
+  assert.equal(client.balance(second.data,operations,snapshot.movements),23000);
+  assert.equal(JSON.stringify(snapshot).includes('private outward comment'),actor===0);
+ }
  await as(2);
  assert.equal(await read(),null);
  console.log('PostgreSQL projection: migration/replay, A and B visibility, third-party denial, private-account reference rejection, edit, atomic conflict, cancellation, deletion, protected refunds, splits, fees, reserve funding, idempotency, concurrency revisions, classified obligations, private settlements, recurring payments and savings, exchange uniqueness, and RLS');
