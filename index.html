@@ -2141,7 +2141,7 @@ const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{f
 const SYNC_TXT={local:'Лише цей пристрій',out:'Не виконано вхід',nohh:'Без родини',ok:'Синхронізовано',sync:'Синхронізація…',offline:'Офлайн — зміни збережуться',err:'Помилка синхронізації',boot:'Підключення…'};
 const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:null,conflicts:[],profile:null,bootId:0,timer:null,running:null,chan:null,pendingJoin:'',lastErr:'',
  storeLocal(){localStorage.setItem(this.profile||KEY,JSON.stringify(this.profile?{state:S,snap:this.snap,ledger:this.ledger}:S))},
- set(st,err){this.state=st;if(err)this.lastErr=String(err.message||err);window.__mpHH=!!(this.hh&&this.user);window.__mpUid=this.user?this.user.id:'';
+ set(st,err){this.state=st;if(err)this.lastErr=authErr(err);window.__mpHH=!!(this.hh&&this.user);window.__mpUid=this.user?this.user.id:'';
   const b=$('#syncBtn');if(b){b.innerHTML=I[{local:'cloudoff',out:'cloudoff',nohh:'users',ok:'cloud',sync:'sync',offline:'cloudoff',err:'cloudalert',boot:'sync'}[st]||'cloud'];b.dataset.st=st;b.title=SYNC_TXT[st]||'';b.setAttribute('aria-label','Акаунт і родина: '+(SYNC_TXT[st]||''))}
   const ab=$('#acctState');if(ab)ab.textContent=SYNC_TXT[st]+(st==='err'&&this.lastErr?' — '+this.lastErr:'')},
  async init(){window.__mpSched=()=>this.schedule();window.__mpCloud=this;
@@ -2399,9 +2399,13 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
     if(!current())return false;
     if(error)throw error;
     const byId=new Map(sent.map(row=>[row.id,row]));
+    const acknowledged=new Set(Array.isArray(data)?data.map(row=>row?.id):[]);
+    if(acknowledged.size!==byId.size||data.length!==byId.size||
+     data.some(row=>!byId.has(row.id)||row.revision==null))throw new Error('incomplete sync response');
     for(const row of data){
      const draft=byId.get(row.id);
      this.snap[row.id]={revision:row.revision,deleted:row.deleted,private:row.private,
+      owner:this.snap[row.id]?.owner||this.user.id,
       fingerprint:row.deleted?undefined:recordFingerprint(draft.data,row.private)};
     }
     this.storeLocal();
@@ -2456,7 +2460,7 @@ ${this.conflicts.length?`<p class="sub">Конфліктних записів: $
 <h3>Приватність</h3><p class="sub">Справи, події та нотатки з позначкою «Особисте» бачите лише ви — це перевіряє сервер, а не лише застосунок. Колекції вішліста можна приховати від родини.</p>
 <div class="actions" style="margin-top:16px;justify-content:space-between"><span class="sub">${esc(this.user.email)}</span><span class="actions"><button class="btn ghost sm" data-act="leavehh">Вийти з родини</button><button class="btn sm" data-act="signout">${I.logout}Вийти з акаунта</button></span></div>`}
 };
-const authErr=e=>{const m=String(e&&e.message||e||'');return/Invalid login/i.test(m)?'Невірний email або пароль':/Email not confirmed/i.test(m)?'Підтвердіть email — лист уже в пошті':/already registered/i.test(m)?'Такий email уже зареєстровано — увійдіть':/expired invite/i.test(m)?'Запрошення недійсне або вже використане':/Password/i.test(m)?'Пароль має бути щонайменше 8 символів':m||'Щось пішло не так'};
+const authErr=e=>{const m=String(e&&e.message||e||'');return/Invalid login/i.test(m)?'Невірний email або пароль':/Email not confirmed/i.test(m)?'Підтвердіть email — лист уже в пошті':/already registered/i.test(m)?'Такий email уже зареєстровано — увійдіть':/expired invite/i.test(m)?'Запрошення недійсне або вже використане':/Password/i.test(m)?'Пароль має бути щонайменше 8 символів':/іншому пристрої|потрібна міграція|потребують узгодженого/.test(m)&&typeof e==='string'?m:'Не вдалося виконати дію. Спробуйте ще раз.'};
 Object.assign(FORMS,{
  cloudcfg(fd){const url=String(fd.get('url')||'').trim(),key=String(fd.get('key')||'').trim();if(!/^https:\/\/.+/.test(url)||key.length<20){toast('Перевірте URL і ключ','err');return}lsSet('mp-cloud-cfg',{url,key});toast('Збережено — перезавантажую');setTimeout(()=>location.reload(),600);return},
  async newpw(fd){

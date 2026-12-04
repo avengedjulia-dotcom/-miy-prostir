@@ -56,5 +56,19 @@
   }
   return issues;
  }
- global.MPFinanceIntegrity={audit,collections};
+ function validBackupState(state,template){
+  if(!state||typeof state!=='object'||Array.isArray(state))return false;
+  return Object.keys(template).filter(key=>Array.isArray(template[key])).every(key=>{
+   const rows=state[key];
+   if(rows===undefined)return true;
+   if(!Array.isArray(rows))return false;
+   const ids=new Set();
+   return rows.every(row=>{
+    if(!row||typeof row.id!=='string'||!row.id||ids.has(row.id))return false;
+    ids.add(row.id);
+    return true;
+   });
+  });
+ }
+ global.MPFinanceIntegrity={audit,collections,validBackupState};
 })(typeof window==='undefined'?globalThis:window);
