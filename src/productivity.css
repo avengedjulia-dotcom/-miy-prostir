@@ -39,3 +39,48 @@
 .note-rich li{margin-inline-start:1.3rem}
 .note-board-image{display:block;width:100%;max-height:230px;object-fit:contain}
 .note-swatch{padding:1rem;color:#202020;border:1px solid #202020;border-radius:.7rem;font-weight:700}
+.finance32-panel{border-top:5px solid #FF9854;padding:1rem;margin-bottom:1rem}
+.fin-split-row{justify-content:flex-start;margin:.5rem 0}
+.fin-split-row .f{flex:1}
+@media(max-width:760px){.finance32-panel .daily-toolbar>*{flex:1}.fin-split-row .f{min-width:100px}}
+
+/* Savings covers use selectable palettes and keep card text on the normal surface. */
+.fund-cover {height:4rem;border-radius:1rem;margin-bottom:1rem;background:linear-gradient(125deg,#FF9854,#FFE36B)}
+.fund-cover[data-cover="lilac"] {background:linear-gradient(125deg,#A47AF5,#DED0FC)}
+.fund-cover[data-cover="garden"] {background:linear-gradient(125deg,#70D4AB,#D4F84C)}
+.fund-cover[data-cover="sea"] {background:linear-gradient(125deg,#7DD6F5,#70D4AB)}
+.reserve-card h2 {display:flex;align-items:center;gap:.55rem}
+.reserve-icon {width:2.4rem;height:2.4rem;flex:none}
+
+.recurring-dashboard .sstats {grid-template-columns:repeat(auto-fit,minmax(min(11rem,100%),1fr))}
+.recurring-dashboard .sstat {min-width:0}
+
+.subscription-stats {grid-template-columns:repeat(auto-fit,minmax(min(10rem,100%),1fr))}
+.subscription-stats .sstat {min-width:0}
+.subscription-stats .sstat b {font-size:clamp(1.1rem,3vw,1.8rem);overflow-wrap:anywhere}
+
+.analytic-stats {grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr))}
+.analytic-stats .sstat, .analytic-stats .sstat b {min-width:0;overflow-wrap:anywhere}
+.analytic-category {padding:.75rem 0;border-bottom:1px solid var(--bd)}
+.analytic-category progress {width:100%;accent-color:#FF9854}
+.analysis-ring {width:min(100%,13rem);display:block;margin:1rem auto}
+.analysis-chart svg {width:100%;max-height:18rem;display:block}
+.analysis-legend {list-style:none;padding:0;gap:.6rem}
+.analysis-legend li {display:flex;align-items:center;gap:.4rem}
+.analysis-legend span {width:.65rem;height:.65rem;background:var(--series);border-radius:50%}
+.analysis-table {overflow:auto;max-height:26rem}
+.analysis-table th,.analysis-table td {padding:.45rem;text-align:left;border-bottom:1px solid var(--bd)}
+.analysis-controls {margin-bottom:1rem;padding:.8rem}
+
+#app .sstats.analytic-stats {grid-template-columns:repeat(auto-fit,minmax(min(11rem,100%),1fr))}
+#app .analytic-stats .sstat b {font-size:clamp(1.1rem,3vw,1.9rem)}
+@media (max-width:600px) {
+ #app .sstats.analytic-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+.statement-drop {border:1px dashed var(--bd);border-radius:1rem;padding:1.1rem;display:grid;gap:.65rem}
+.statement-drop input {max-width:100%}
+.statement-rows {display:grid;gap:.7rem;margin-block:1rem}
+.statement-row {padding:.8rem;border:1px solid var(--bd);border-radius:1rem;overflow-wrap:anywhere}
+.statement-row .cb {display:inline-flex;margin-inline-end:.5rem}
+.statement-row .tag {white-space:normal}
