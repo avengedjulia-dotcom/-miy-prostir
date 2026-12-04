@@ -616,6 +616,7 @@ details.more summary{cursor:pointer;font-weight:700;padding:8px 0;color:var(--in
 <script src="src/finance-recurring.js"></script>
 <script src="src/finance-analytics.js"></script>
 <script src="src/finance-exchange.js"></script>
+<script src="src/finance-integrity.js"></script>
 <script>
 {
 const KEY='miy-prostir-test-v1';
@@ -6857,8 +6858,18 @@ function exportScreen(){
  <label class="cb"><input name="forecast" type="checkbox" ${options.forecast?'checked':''}> Додати прогноз на 30 днів</label>
  <button class="btn pri">Експортувати</button></form>
  <hr><p>Для відновлення даних профілю використовуйте зашифровану копію з паролем.</p>
- <button class="btn" data-act="daily-backup">Зашифрована резервна копія</button></section>`;
+ <button class="btn" data-act="daily-backup">Зашифрована резервна копія</button> <button class="btn" data-act="finance-integrity">Перевірити фінансові дані</button></section>`;
 }
+const financeIntegrityLabels={collection:'Несумісний розділ',identity:'Немає ID',duplicate:'Повтор ID',
+ amount:'Суму потрібно звірити',currency:'Валюту потрібно звірити',account:'Пов’язаний рахунок недоступний',
+ transfer:'Неповні сторони переказу',split:'Частки не відповідають сумі',refund:'Не знайдено вихідну витрату',
+ debt:'Зобов’язання недоступне',bankDuplicate:'Повтор банківського ключа',receiptDuplicate:'Повтор чека',
+ reserve:'Несумісний журнал резерву',reserveMovement:'Некоректний рух резерву'};
+ACT['finance-integrity']=()=>{
+ const issues=window.MPFinanceIntegrity.audit(S);
+ openModal('Перевірка фінансових даних',`<p>Знайдено зауважень: ${issues.length}. Записи залишилися без змін.</p>
+ <ul class="list">${issues.slice(0,100).map(issue=>`<li>${esc(financeIntegrityLabels[issue.code])} · ${esc(issue.id||issue.kind)}</li>`).join('')||'<li>Розбіжностей за цими правилами не знайдено.</li>'}</ul>`);
+};
 FORMS['finance-exchange']=async(fd,form)=>{
  if(form.dataset.busy)return;
  const options={scope:fd.get('scope'),format:fd.get('format'),from:fd.get('from'),to:fd.get('to'),currency:fd.get('currency'),

@@ -78,8 +78,6 @@
     case 'expense':cash=-amount;consumer=row.splits?.length&&ledger().validSplit(amount,row.splits)?row.splits:[row];break;
     case 'refund':cash=amount;consumer=refundParts(row,known.get(row.refundOf));break;
     case 'fee':cash=-amount;financial=amount;break;
-    case 'settlementIn':cash=amount;add('settlements',row,cash);break;
-    case 'settlementOut':cash=-amount;add('settlements',row,cash);break;
     case 'transfer':add('internal',row,amount);cash=-fee;financial=fee;break;
     case 'save':case 'unsave':if(row.accId&&row.accTo)add('internal',row,amount);break;
     case 'debtIn':
