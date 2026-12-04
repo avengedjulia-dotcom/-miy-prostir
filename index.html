@@ -1942,9 +1942,9 @@ Object.assign(ACT,{
  txtype:b=>{const f=$('#txForm');if(!f)return;const fd=new FormData(f);let v=b.dataset.v;if(v==='more'){openModal('Тип операції',`<div class="fgrid" style="grid-template-columns:1fr 1fr">${['refund','fee','adjust','save','unsave'].map(k=>`<button class="btn" data-act="txtype2" data-v="${k}">${TXT[k]}</button>`).join('')}</div>`,'nofocus');U.txKeep=Object.fromEntries(fd);return}
   const pre={...U.txPre,...Object.fromEntries(fd),type:v};pre.amount=financeLedger.parse(pre.amount,accOf(pre.accId)?.cur||base())||0;f.innerHTML=txFields(pre)+(pre.id?'':saveBtns('Записати'));U.txPre=pre},
  txtype2:b=>{const k=U.txKeep||{};const pre={...U.txPre,...k,type:b.dataset.v};pre.amount=financeLedger.parse(pre.amount,accOf(pre.accId)?.cur||base())||0;openTx(pre)},
- txedit:(b,id)=>{const linked=find(S.finTx,id);if(linked?.debtId){const d=find(S.finDebts,linked.debtId);if(d)debtPaymentModal(d,linked.debtRole,linked);return}if(linked?.sharedId){ACT['shared-open'](b,linked.sharedId);return}const t=find(S.finTx,id);t&&openTx({...t})},
- txdup:(b,id)=>{const t=find(S.finTx,id);if(!t||t.debtId||t.sharedId)return;const{id:_,payId,payDate,importKey,shopIds,wishId,draftId,reserveParts,...rest}=t;openTx({...rest,date:today()},'Копія для перевірки')},
- txdel:(b,id)=>{const t=find(S.finTx,id);if(!t||t.debtId||t.sharedId)return;if(postedRefunds(id).length){toast('Спочатку перегляньте пов’язані повернення','err');return}closeModal();removeUndo('finTx',t,'Операцію видалено')},
+ txedit:(b,id)=>{const linked=find(S.finTx,id);if(linked?.seriesId){ACT['rec-receipt'](b,id);return}if(linked?.debtId){const d=find(S.finDebts,linked.debtId);if(d)debtPaymentModal(d,linked.debtRole,linked);return}if(linked?.sharedId){ACT['shared-open'](b,linked.sharedId);return}const t=find(S.finTx,id);t&&openTx({...t})},
+ txdup:(b,id)=>{const t=find(S.finTx,id);if(!t||t.debtId||t.sharedId||t.seriesId)return;const{id:_,payId,payDate,importKey,shopIds,wishId,draftId,reserveParts,...rest}=t;openTx({...rest,date:today()},'Копія для перевірки')},
+ txdel:(b,id)=>{const t=find(S.finTx,id);if(!t||t.debtId||t.sharedId||t.seriesId)return;if(postedRefunds(id).length){toast('Спочатку перегляньте пов’язані повернення','err');return}closeModal();removeUndo('finTx',t,'Операцію видалено')},
  fcat:b=>{U.fops={per:'all',cat:b.dataset.v};U.ft='ops';if(U.view!=='fin')go('fin');else render()},
  fmonth:b=>{const[f,t]=b.dataset.v.split('|');U.fops={per:'custom',from:f,to:t};U.ft='ops';render()},
  foreset:()=>{U.fops={};render()},
@@ -5435,6 +5435,111 @@ FORMS['rec-exception']=fd=>{
  const prev=row.exceptions;row.exceptions={...prev,[key]:{date,amount,skipped:fd.has('skipped')}};
  if(!save()){row.exceptions=prev;return}
  closeModal();render();
+};
+
+const activeReceipts=rows=>rows.filter(row=>row.status!=='cancelled');
+function seriesAccounts(row){
+ return visAccs().filter(a=>a.cur===row.cur&&(!recurringPrivate(row)?a.shared:true));
+}
+function seriesType(row){
+ return row.kind==='transfer'?'transfer':row.kind==='income'?'income':'expense';
+}
+function confirmRecurringModal(row,occ){
+ if(row.kind==='saving'){savingModal(row,occ);return}
+ const accounts=seriesAccounts(row),type=seriesType(row);
+ const existing=S.finTx.filter(tx=>tx.type===type&&tx.cur===row.cur&&!tx.seriesId&&!tx.payId&&!tx.debtId&&!tx.sharedId&&
+  !tx.wishId&&!tx.shopIds?.length&&!tx.refundOf&&financeLedger.posted(tx)&&accounts.some(a=>a.id===tx.accId));
+ openModal('Підтвердити фактичний платіж',`<form class="fgrid" data-form="rec-pay">
+ <input type="hidden" name="id" value="${esc(occ.id)}"><input type="hidden" name="tx" value="${esc(uid())}">
+ <p class="f-wide">${esc(row.title)} · До сплати ${esc(money(occ.remaining,row.cur))}</p>
+ ${filterField('Рахунок','accId',Object.fromEntries(accounts.map(a=>[a.id,a.name])),row.accId||accounts[0]?.id)}
+ ${row.kind==='transfer'?`<label class="f"><span>Сума зарахування, ${esc(accOf(row.toId)?.cur||row.cur)}</span><input name="target" inputmode="decimal"></label>`:''}
+ ${filterField('Наявна операція','existing',{'':'Створити нову',...Object.fromEntries(existing.map(tx=>[tx.id,tx.date+' · '+money(tx.amount,tx.cur)]))},'')}
+ <label class="f"><span>Фактична сума, ${esc(row.cur)}</span><input name="amount" inputmode="decimal" value="${esc(debtValue(occ.remaining,row.cur))}" required></label>
+ <label class="f"><span>Фактична дата</span><input type="date" name="date" value="${esc(today())}" required></label>
+ <label class="f f-wide"><span>Коментар</span><input name="note" maxlength="200"></label>
+ ${expenseKinds.includes(row.kind)&&row.reserveId?`<label class="f"><span>Із резерву (необов’язково)</span><input name="reserveAmount" inputmode="decimal"></label>`:''}
+ <label class="cb f-wide"><input type="checkbox" name="complete"> Позначити повністю сплаченим за фактичною сумою</label>
+ ${saveBtns('Підтвердити')}</form>`);
+}
+function recSplitId(id){
+ const [series,key]=id.split('@');return {row:recById(series),key};
+}
+function canPayOccurrence(occ){
+ return occ&&['late','waiting','planned','part'].includes(occ.status)&&canWriteRecurring();
+}
+function freezeOccurrence(row,occ){
+ const previous=row.fixed||{};
+ if(previous[occ.key])return previous;
+ return {...previous,[occ.key]:{date:occ.date,amount:occ.amount}};
+}
+ACT['rec-confirm']=(_button,id)=>{
+ const {row,key}=recSplitId(id),occ=row&&recurringItem(row,key);
+ if(canPayOccurrence(occ))confirmRecurringModal(row,occ);
+};
+function commitRecurring(change){
+ const before={finPay:structuredClone(S.finPay),finTx:structuredClone(S.finTx),finReserves:structuredClone(S.finReserves)};
+ change();
+ if(!save()){Object.assign(S,before);return false}
+ closeModal();render();return true;
+}
+FORMS['rec-pay']=fd=>{
+ const {row,key}=recSplitId(fd.get('id')),occ=row&&recurringItem(row,key);
+ if(!canPayOccurrence(occ)||row.kind==='saving'||find(S.finTx,fd.get('tx')))return;
+ const source=find(S.finTx,fd.get('existing')),account=accOf(source?.accId||fd.get('accId')),target=accOf(row.toId);
+ const amount=source?.amount??debtAmount(fd.get('amount'),row.cur),date=source?.date||fd.get('date');
+ const complete=fd.has('complete'),type=seriesType(row);
+ if(!account||!seriesAccounts(row).includes(account)||!Number.isSafeInteger(amount)||amount<=0||amount>999999999999999||
+   !validDebtDate(date)||date>today()||account.openedOn&&date<account.openedOn||amount>occ.remaining&&!complete||
+   source&&(source.type!==type||source.seriesId||source.payId||source.debtId||source.sharedId||source.wishId||
+    source.shopIds?.length||source.refundOf||postedRefunds(source.id).length||!financeLedger.posted(source)||source.cur!==row.cur)){
+  toast('Перевірте суму, дату й фінансові зв’язки операції','err');return;
+ }
+ const record={id:source?.id||fd.get('tx'),type,cur:row.cur,accId:account.id,amount,date,status:'posted',scope:row.scope,
+  payee:row.vendor||row.title,note:fd.get('note').trim(),catId:row.catId,who:row.people?.[0]||'',tags:[],splits:[],shopIds:[],
+  rate:date===today()?rateOf(row.cur):null,rateBase:base()};
+ if(type==='transfer'){
+  const raw=fd.get('target'),received=source?.amountTo||(raw?debtAmount(raw,target?.cur):target?.cur===row.cur?amount:NaN);
+  if(!target||target.id===account.id||target.openedOn&&date<target.openedOn||
+    source&&source.accTo!==target.id||!Number.isSafeInteger(received)||received<=0){
+   toast('Оберіть рахунок і фактичну суму зарахування','err');return;
+  }
+  Object.assign(record,{accTo:target.id,toCur:target.cur,amountTo:received,fee:0,transferRate:financeLedger.transferRatio(amount,received,row.cur,target.cur)});
+ }
+ if(fd.get('reserveAmount')){
+  const book=reserveBook(account.id),bucket=book?.buckets[row.reserveId],amount=debtAmount(fd.get('reserveAmount'),row.cur);
+  const parts=[{id:row.reserveId,amount}];
+  if(source||type!=='expense'||!book||!bucket||bucket.kind!=='envelope'||bucket.status!=='active'||!reserveAvailable()||
+    !reserves.allocation(book,record,parts,reserveRows(book),today())){
+   toast('Перевірте рахунок і суму доступного резерву','err');return;
+  }
+  record.reserveParts=parts;
+ }
+ const metadata={seriesId:row.id,seriesKey:key,seriesTarget:occ.amount,seriesComplete:complete,seriesAdopted:!!source,payId:row.id,payDate:key};
+ commitRecurring(()=>{
+  row.fixed=freezeOccurrence(row,occ);
+  if(source)Object.assign(source,metadata);else S.finTx.push({...record,...metadata});
+ });
+};
+ACT['rec-receipt']=(_button,id)=>{
+ const tx=find(S.finTx,id);
+ if(!tx){savingReceiptModal(id);return}
+ const row=recById(tx.seriesId);if(!row)return;
+ openModal(row.title,`<p>${esc(tx.date)} · ${esc(money(tx.amount,tx.cur))} · ${esc(accOf(tx.accId)?.name||'Рахунок')}</p>
+ <p>${esc(tx.note||'')}</p><p class="sub">${tx.seriesAdopted?'Прив’язано наявну операцію':tx.status==='cancelled'?'Скасовано':'Підтверджено'}</p>
+ ${tx.status!=='cancelled'&&canWriteRecurring()?`<button class="btn" data-act="rec-cancel-pay" data-id="${esc(id)}">Скасувати підтвердження</button>`:''}
+ <button class="btn" data-act="rec-open" data-id="${esc(row.id)}">До серії</button>`);
+};
+ACT['rec-cancel-pay']=async(_button,id)=>{
+ const tx=find(S.finTx,id),row=tx&&recById(tx.seriesId);
+ if(!row||!canWriteRecurring()||tx.status==='cancelled'||postedRefunds(id).length)return;
+ const profile=profileIdentity();
+ if(!await ask(tx.seriesAdopted?'Від’єднати підтвердження? Початкова операція залишиться.':'Скасувати проведення й відновити залишок?','Скасувати підтвердження'))return;
+ if(profile!==profileIdentity()||find(S.finTx,id)!==tx||tx.status==='cancelled')return;
+ commitRecurring(()=>{
+  if(tx.seriesAdopted){for(const key of ['seriesId','seriesKey','seriesTarget','seriesAdopted','seriesComplete','payId','payDate'])delete tx[key]}
+  else{tx.status='cancelled';tx.reserveParts=[]}
+ });
 };
 
 const previousFinanceScreen=V.fin;
