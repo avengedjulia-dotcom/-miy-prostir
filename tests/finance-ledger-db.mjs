@@ -321,6 +321,27 @@ try {
  assert.deepEqual(history,{0:mark});
  await as(2);
  assert.equal((await db.query('select id from public.items where id=$1',[duty.id])).rows.length,0);
+ await db.exec('reset role');
+ await load('supabase-stage43-appliances.sql');
+ await load('supabase-stage43-appliances.sql');
+ await as(0);
+ const washer=item('homeItems','washer',{homeType:'item',title:'Family washer',roomId:'test-room',private:false,
+  appliance:{serial:'family-test-serial',repairs:[{id:'repair',txIds:[sharedMove.id.split(':')[1]]}]}});
+ const personalDevice=item('homeItems','personal-device',{homeType:'item',title:'Personal device',roomId:'test-room',private:true,
+  appliance:{serial:'hidden-test-serial',manual:'https://example.test/private'}},{private:true});
+ await write(washer,personalDevice);
+ const badRepair={...washer,expected:1,data:{...washer.data,appliance:{repairs:[{id:'repair',txIds:['private-outward']}]}}};
+ await assert.rejects(write(badRepair),{code:'23514'});
+ const badService=item('tasks','leaking-service',{title:'Bad',cat:'home',private:false,chore:{segments:[rule],deviceId:'personal-device'}});
+ await assert.rejects(write(badService),{code:'23514'});
+ await as(1);
+ const access=(await db.query("select id,data from public.items where id in ($1,$2)",[washer.id,personalDevice.id])).rows;
+ assert.equal(access.length,1);
+ assert.equal(access[0].id,washer.id);
+ assert.ok(!JSON.stringify(access).includes('hidden-test-serial'));
+ await as(2);
+ assert.equal((await db.query("select id from public.items where id in ($1,$2)",[washer.id,personalDevice.id])).rows.length,0);
+ console.log('Appliances SQL: migration replay, family visibility, private links rejected and outsider isolation');
  console.log('Chores SQL: migration replay, shared result, duplicate retry, stale competing completion, immutable completion and outsider isolation');
  console.log('Home SQL: idempotent migration, shared edit, owner-only private record, rejected dependent links, outsider denied');
  console.log('PostgreSQL projection: migration/replay, A and B visibility, third-party denial, private-account reference rejection, edit, atomic conflict, cancellation, deletion, protected refunds, splits, fees, reserve funding, idempotency, concurrency revisions, classified obligations, private settlements, recurring payments and savings, exchange uniqueness, and RLS');
