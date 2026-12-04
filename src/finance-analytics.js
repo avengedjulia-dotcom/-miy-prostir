@@ -212,5 +212,40 @@
   const reserveGap=daily.find(row=>row.free.value!==null&&row.free.value<0);
   return {before,daily,minimum:minimum('balance'),minimumFree:minimum('free'),gap,reserveGap,flow,unassignedReserve:result(needs)};
  }
- global.MPAnalytics={estimate,dates,report,accounts,netWorth,forecast,plus,result};
+ function applyScenario(inputs,scenario){
+  const prefix='scenario:'+scenario.id+':';
+  const events=inputs.events.map(item=>({...item}));
+  const add=(kind,amount,date,index=0)=>events.push({id:prefix+index,kind,amount,date,cur:scenario.cur,reserveId:scenario.reserveId,
+   expected:kind==='income',title:scenario.title});
+  if(['purchase','trip','emergency','prepay'].includes(scenario.kind)){
+   if(scenario.count>1){
+    const installments=global.MPObligations.schedule({amount:scenario.amount,count:scenario.count,first:scenario.date,
+     rate:scenario.annualRate||'0',method:'annuity'});
+    installments.forEach((row,index)=>add('expense',global.MPObligations.paymentTotal(row),row.date,index));
+   }else add('expense',scenario.amount,scenario.date);
+   if(scenario.kind==='prepay'&&scenario.target){
+    let paid=scenario.amount;
+    for(const row of events.filter(row=>matches(row)&&row.date>=scenario.date).sort((a,b)=>a.date.localeCompare(b.date))){
+     const principal=Math.min(paid,row.principal||0);
+     row.amount-=principal;paid-=principal;
+    }
+   }
+  }else if(scenario.kind==='reserve')add('reserve',scenario.amount,scenario.date);
+  else if(scenario.kind==='move'){
+   const item=events.find(row=>row.id===scenario.target);
+   if(item)item.date=scenario.date;
+  }else{
+   for(const row of events.filter(row=>row.date>=scenario.date&&matches(row))){
+    if(scenario.kind==='lostIncome'&&row.kind==='income')row.amount=0;
+    if(scenario.kind==='salary'&&row.kind==='income')row.amount=scenario.amount;
+    if(scenario.kind==='increase'&&row.kind==='expense')row.amount+=scenario.amount;
+    if(scenario.kind==='decrease'&&row.kind==='expense')row.amount=Math.max(0,row.amount-scenario.amount);
+   }
+  }
+  function matches(row){
+   return row.cur===scenario.cur&&(!scenario.target||row.id===scenario.target||row.sourceId===scenario.target);
+  }
+  return {...inputs,events};
+ }
+ global.MPAnalytics={estimate,dates,report,accounts,netWorth,forecast,applyScenario,plus,result};
 })(typeof window==='undefined'?globalThis:window);

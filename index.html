@@ -1539,7 +1539,7 @@ const accOpts=(sel,flt=()=>true,empty)=>`${empty?`<option value="">${empty}</opt
 const sortedCategories=rows=>rows.slice().sort((a,b)=>(a.order??9999)-(b.order??9999));
 const catOpts=(type,sel)=>sortedCategories(S.finCats.filter(c=>c.type===type&&(!c.archived||c.id===sel))).map(c=>`<option value="${esc(c.id)}"${c.id===sel?' selected':''}>${esc(c.name)}</option>`).join('');
 const goalOpts=sel=>`<option value="">— без цілі —</option>`+S.finGoals.filter(g=>g.status!=='done').map(g=>`<option value="${esc(g.id)}"${g.id===sel?' selected':''}>${esc(g.title)}</option>`).join('');
-const FTABS=[['overview','Огляд','dash'],['ops','Операції','receipt'],['budget','Бюджети','scale'],['envelopes','Конверти','wallet'],['funds','Накопичення','piggy'],['debts','Борги','receipt'],['loans','Кредити','landmark'],['installments','Розстрочки','calendar'],['shared-expenses','Спільні витрати','userplus'],['accounts','Рахунки','card'],['subscriptions','Підписки','repeat'],['finance-agenda','Фінансовий календар','calendar'],['pay','Регулярні платежі','calclock'],['goals','Цілі','target'],['fana','Аналітика','stats'],['forecast','Прогноз','trendup'],['fset','Налаштування','sliders']];
+const FTABS=[['overview','Огляд','dash'],['ops','Операції','receipt'],['budget','Бюджети','scale'],['envelopes','Конверти','wallet'],['funds','Накопичення','piggy'],['debts','Борги','receipt'],['loans','Кредити','landmark'],['installments','Розстрочки','calendar'],['shared-expenses','Спільні витрати','userplus'],['accounts','Рахунки','card'],['subscriptions','Підписки','repeat'],['finance-agenda','Фінансовий календар','calendar'],['pay','Регулярні платежі','calclock'],['goals','Цілі','target'],['fana','Аналітика','stats'],['forecast','Прогноз','trendup'],['scenario','Сценарії','sliders'],['fset','Налаштування','sliders']];
 /* --- forms --- */
 function txSplitFields(t,cur){
  return `<details class="f-wide" ${t.splits?.length?'open':''}><summary>Розподіл витрати</summary><div id="fin-split-rows">${(t.splits||[]).map(row=>txSplitRow(row,cur)).join('')}</div><button type="button" class="btn sm" data-act="fin-split-add">Додати частину</button></details>`;
@@ -3995,6 +3995,9 @@ function publicBackupData(){
  const copy=structuredClone(S);
  for(const kind of KINDS)copy[kind]=copy[kind].filter(row=>!row.secret&&!Cloud.isPriv(kind,row)&&!Cloud.snap[kind+':'+row.id]?.private);
  delete copy.prefs.productivity;
+ delete copy.prefs.financeScenarios;
+ delete copy.prefs.financeEssential;
+ delete copy.prefs.analysisReceivables;
  copy.finShared=[];
  for(const tx of copy.finTx){delete tx.sharedId;delete tx.sharedRole;delete tx.settlementId}
  return copy;
@@ -4089,7 +4092,8 @@ function restoreDailyBackup(data){
     work.sessions.push(row);sessions.add(row.finished+':'+row.task);
    }
   }
-  if(['light','dark','system'].includes(data.prefs.theme))S.prefs.theme=data.prefs.theme;
+  if(Array.isArray(data.prefs.financeScenarios))S.prefs.financeScenarios=backupEntries(analysisScenarios(),data.prefs.financeScenarios).slice(0,30);
+ if(['light','dark','system'].includes(data.prefs.theme))S.prefs.theme=data.prefs.theme;
   if(Array.isArray(data.prefs.pins))S.prefs.pins=data.prefs.pins.filter(id=>lookupModule(id)).slice(0,6);
   if(Array.isArray(data.prefs.dash))S.prefs.dash=normalize({prefs:{dash:data.prefs.dash}}).prefs.dash;
   if(!writeInbox(profile,backupEntries(inbox,data.inbox)))throw new Error('Inbox write failed');
@@ -6014,7 +6018,7 @@ function forecastInputs(to,{publicOnly=false}={}){
   }
   const kind=item.kind==='saving'?'reserve':item.kind==='income'||debt?.direction==='receivable'?'income':'expense';
   events.push({id:item.id,date:item.date,amount:item.remaining,cur:item.cur,kind,expected:kind==='income',title:item.title,
-   reserveId:row?.reserveId||debt?.reserveId,source:item.origin});
+   reserveId:row?.reserveId||debt?.reserveId,source:item.origin,sourceId:debt?'debt:'+debt.id:row?.id,principal:item.term?.principal});
  }
  for(const tx of S.finTx){
   const posted=financeLedger.posted(tx),eligibleDate=tx.date>=from&&tx.date<=to&&(!posted||tx.date>from);
@@ -6071,7 +6075,7 @@ function financialForecastScreen(){
  return fhead('Прогноз')+forecastControls(prefs)+
   `<p class="sub">Валюта ${esc(prefs.currency)} · ${esc(fs().rateSource||'Збережені курси')} · ${esc(fs().ratesDate||'дату курсів не вказано')}. Майбутні суми є оцінками.</p>`+
   forecastResult(run,prefs.currency)+analyticsChart([{label:'Залишок',values:run.daily.map(d=>[d.date,d.balance.value])},{label:'Вільні кошти',values:run.daily.map(d=>[d.date,d.free.value])}],prefs.currency)+
-  `<section class="card stage-record"><h2>Найближчі рухи</h2><ul class="list">${run.flow.slice(0,30).map(row=>`<li class="row"><span>${esc(row.date+' · '+row.title)}</span><b>${esc(money(row.amount,row.cur))}</b></li>`).join('')||'<li>Немає підтверджених або очікуваних рухів.</li>'}</ul></section>`;
+  `<section class="card stage-record"><h2>Найближчі рухи</h2><ul class="list">${run.flow.slice(0,30).map(row=>`<li class="row"><span>${esc(row.date+' · '+row.title)}</span><b>${esc(money(row.amount,row.cur))}</b></li>`).join('')||'<li>Немає підтверджених або очікуваних рухів.</li>'}</ul></section>`+paycheckPanel(prefs);
 }
 
 function salaryForecast(inputs,currency){
@@ -6110,6 +6114,120 @@ FORMS['paycheck-forecast']=fd=>{
  U.paycheckDate=date;return 1;
 };
 
+const scenarioKinds={purchase:'Велика покупка',salary:'Зміна зарплати',lostIncome:'Втрата доходу',increase:'Зростання регулярних витрат',decrease:'Зменшення витрат',
+ reserve:'Поповнення накопичень',prepay:'Дострокове погашення',move:'Перенесення платежу',trip:'Подорож',emergency:'Непередбачені витрати'};
+function analysisScenarios(){
+ if(!Array.isArray(S.prefs.financeScenarios))S.prefs.financeScenarios=[];
+ return S.prefs.financeScenarios;
+}
+function scenarioSignature(inputs){
+ const text=JSON.stringify([U.fscope||'all',inputs.accounts,inputs.reserves.map(r=>[r.id,r.cur,String(r.amount)]),
+  inputs.events.map(e=>[e.id,e.date,e.amount,e.cur,e.kind,e.reserveId]),fs().ratesDate,fs().rates]);
+ let hash=2166136261;
+ for(let i=0;i<text.length;i++)hash=Math.imul(hash^text.charCodeAt(i),16777619);
+ return (hash>>>0).toString(16);
+}
+function scenarioModal(row={},calculator=false){
+ const prefs=forecastPrefs(),currency=row.cur||prefs.currency,date=today(),to=row.to||prefs.to;
+ const inputs=forecastInputs(to),reservesList=allBuckets().filter(({book})=>inputs.accounts.some(a=>a.id===book.id));
+ const sourceOpts=new Map(inputs.events.flatMap(item=>[[item.id,item.title+' · '+item.date],...(item.sourceId?[[item.sourceId,item.title+' · серія']]:[])]));
+ openModal(calculator?'Чи можу я собі це дозволити?':'Фінансовий сценарій',`<form class="fgrid" data-form="scenario-save">
+ <input type="hidden" name="id" value="${esc(row.id||'')}"><input type="hidden" name="calculator" value="${calculator?'1':''}">
+ <label class="f f-wide"><span>Назва</span><input name="title" maxlength="90" required value="${esc(row.title||(calculator?'Велика покупка':''))}"></label>
+ ${filterField('Сценарій','kind',calculator?{purchase:scenarioKinds.purchase}:scenarioKinds,row.kind||'purchase')}
+ ${filterField('Валюта операції','cur',debtCurrencies(),currency)}
+ <label class="f"><span>Сума</span><input name="amount" inputmode="decimal" value="${esc(debtValue(row.amount,currency))}"></label>
+ <label class="f"><span>Дата зміни або покупки</span><input name="date" type="date" required value="${esc(row.date||date)}"></label>
+ <label class="f"><span>Горизонт порівняння</span><input name="to" type="date" required value="${esc(to)}"></label>
+ ${filterField('Джерело коштів','account',{'':'Усі доступні рахунки',...Object.fromEntries(inputs.accounts.map(a=>[a.id,accOf(a.id)?.name+' · '+a.cur]))},row.account)}
+ ${filterField('Резерв','reserveId',{'':'Без резерву',...Object.fromEntries(reservesList.map(({book,bucket})=>[bucket.id,bucket.title+' · '+book.cur]))},row.reserveId)}
+ ${filterField('Змінити платіж або серію','target',{'':'Без прив’язки',...Object.fromEntries(sourceOpts)},row.target)}
+ <label class="f"><span>Кількість платежів (1 — разово)</span><input name="count" type="number" min="1" max="60" value="${esc(row.count||1)}"></label>
+ <label class="f"><span>Річні відсотки розстрочки</span><input name="annualRate" inputmode="decimal" value="${esc(row.annualRate||'0')}"></label>
+ <label class="f"><span>Курс у сценарії, 1 одиниця валюти до ${esc(base())}</span><input name="rate" inputmode="decimal" value="${esc(row.rate||'')}"></label>
+ <label class="cb"><input type="checkbox" name="expected" ${row.expected!==false?'checked':''}> Враховувати очікуваний дохід</label>
+ <p class="sub f-wide">Враховано платежі з фінансової повістки. Результат залежить від фактичних надходжень і розрахункових курсів.</p>
+ ${saveBtns(calculator?'Розрахувати':'Зберегти сценарій')}</form>`);
+}
+ACT['scenario-new']=()=>scenarioModal();
+ACT['scenario-buy']=()=>scenarioModal({},true);
+ACT['scenario-edit']=(_b,id)=>{const row=find(analysisScenarios(),id);if(row)scenarioModal(row)};
+ACT['scenario-copy']=(_b,id)=>{const row=find(analysisScenarios(),id);if(row)scenarioModal({...row,id:'',title:row.title+' (копія)'})};
+ACT['scenario-remove']=async(_b,id)=>{
+ const profile=profileIdentity();
+ if(await ask('Видалити цей сценарій?','Видалити')&&profile===profileIdentity()){
+  const previous=S.prefs.financeScenarios;
+  S.prefs.financeScenarios=analysisScenarios().filter(row=>row.id!==id);
+  if(!save())S.prefs.financeScenarios=previous;
+  render();
+ }
+};
+FORMS['scenario-save']=fd=>{
+ const title=fd.get('title').trim(),kind=fd.get('kind'),cur=fd.get('cur'),date=fd.get('date'),to=fd.get('to');
+ const amount=debtAmount(fd.get('amount'),cur),rate=fd.get('rate').trim().replace(',','.'),annualRate=normalizedDebtRate(fd.get('annualRate'));
+ const count=Number(fd.get('count')),account=fd.get('account'),reserveId=fd.get('reserveId'),target=fd.get('target');
+ if(!title||!Object.hasOwn(scenarioKinds,kind)||!Object.hasOwn(debtCurrencies(),cur)||!validDebtDate(date)||!validDebtDate(to)||
+    date<today()||date>to||diffDays(to,today())>730||(!['move','lostIncome'].includes(kind)&&(!Number.isSafeInteger(amount)||amount<=0))||
+    (rate&&!(financeLedger.decimal(rate)?.n>0n))||annualRate===null||!Number.isInteger(count)||count<1||count>60){
+  toast('Перевірте суму, дати та курси сценарію','err');return;
+ }
+ const inputs=forecastInputs(to),source=inputs.accounts.find(row=>row.id===account);
+ const selected=allBuckets().find(({bucket})=>bucket.id===reserveId);
+ if(account&&(!source||source.cur!==cur)||reserveId&&(!selected||selected.book.cur!==cur||account&&selected.book.id!==account)||
+    kind==='reserve'&&!inputs.reserves.some(r=>r.id===reserveId)||
+    ['move','prepay'].includes(kind)&&!inputs.events.some(e=>e.id===target||kind==='prepay'&&e.sourceId===target)){
+  toast('Оберіть доступне джерело, резерв або платіж','err');return;
+ }
+ const previous=find(analysisScenarios(),fd.get('id')),id=previous?.id||uid();
+ const row={id,title,kind,cur,date,to,amount,rate,annualRate,count,account,reserveId,target,expected:fd.has('expected'),baseline:scenarioSignature(inputs),scope:U.fscope||'all'};
+ if(fd.get('calculator')==='1'){calculatorResult(row,inputs);return}
+ if(analysisScenarios().length>=30&&!previous){toast('Збережіть до 30 сценаріїв','err');return}
+ const old=structuredClone(analysisScenarios());
+ if(previous)Object.assign(previous,row);else analysisScenarios().push(row);
+ if(!save()){S.prefs.financeScenarios=old;return}
+ closeModal();render();
+};
+function scenarioRun(row,inputs,currency){
+ return forecastRun(analytics.applyScenario(inputs,row),currency,row.expected,row.rate?{[row.cur]:row.rate}:{});
+}
+const scenarioLine=(label,run)=>({label,values:run.daily.map(row=>[row.date,row.free.value])});
+function calculatorResult(row,inputs){
+ const currency=forecastPrefs().currency,baseline=forecastRun(inputs,currency,row.expected);
+ const delayed={...row,date:addDays(row.date,30)<=row.to?addDays(row.date,30):row.to};
+ const costNow=scenarioRun(row,inputs,currency),costLater=scenarioRun(delayed,inputs,currency);
+ const original=inputs.accounts.find(a=>a.id===row.account);
+ const afterDate=costNow.daily.find(day=>day.date===row.date)||costNow.daily.at(-1);
+ const laterDay=costLater.daily.find(day=>day.date===delayed.date)||costLater.daily.at(-1);
+ const later=delayed.date!==row.date;
+ openModal('Оцінка великої покупки',`<p>Після покупки ${esc(row.date)}: залишок ${esc(analyticMoney(afterDate.balance,currency))} · вільно ${esc(analyticMoney(afterDate.free,currency))}</p>
+ ${later?`<p>Якщо перенести на ${esc(delayed.date)}: вільно на дату ${esc(analyticMoney(laterDay.free,currency))}</p>`:''}
+ ${original?`<p class="sub">Вибраний рахунок зараз: ${esc(money(original.amount,original.cur))}. Графік показує весь вибраний пул рахунків.</p>`:''}
+ ${row.rate?`<p class="sub">Допущення сценарію: 1 ${esc(row.cur)} = ${esc(row.rate)} ${esc(base())}</p>`:''}
+ <p class="sub">Це оцінка доступності за конкретних припущень. Симуляція не створює покупку або кредит.</p>
+ ${forecastResult(costNow,currency)}${analyticsChart([scenarioLine('Базовий прогноз',baseline),scenarioLine('Купити зараз',costNow),...(later?[scenarioLine('Купити пізніше',costLater)]:[])],currency)}`);
+}
+function scenarioScreen(){
+ const scope=U.fscope||'all',rows=analysisScenarios().filter(row=>row.scope===scope),prefs=forecastPrefs();
+ const picked=rows.filter(row=>(U.scenarioCompare||[]).includes(row.id)).slice(0,4),to=picked.reduce((max,row)=>row.to>max?row.to:max,prefs.to);
+ const inputs=forecastInputs(to),baseRun=forecastRun(inputs,prefs.currency,prefs.expected);
+ const samples=[scenarioLine('Базовий прогноз',baseRun),...picked.map(row=>scenarioLine(row.title,scenarioRun(row,forecastInputs(row.to<today()?today():row.to),prefs.currency)))];
+ return fhead('Сценарії')+`<div class="daily-toolbar"><button class="btn pri" data-act="scenario-new">+ Сценарій</button><button class="btn" data-act="scenario-buy">Чи можу я собі це дозволити?</button></div>
+ <p class="sub">Сценарії зберігаються в цьому профілі. Після зміни базових даних розрахунок виконується знову.</p>
+ <form data-form="scenario-compare" class="card stage-record"><h2>Порівняння з базовим прогнозом</h2>
+ ${rows.map(row=>{
+  const changed=row.baseline!==scenarioSignature(forecastInputs(row.to<today()?today():row.to)),selected=picked.includes(row);
+  const outcome=selected?scenarioRun(row,forecastInputs(row.to<today()?today():row.to),prefs.currency).daily.at(-1):null;
+  return `<div class="analytic-category"><label class="cb"><input type="checkbox" name="compare" value="${esc(row.id)}" ${selected?'checked':''}> ${esc(row.title)}</label>
+  <p class="sub">${esc(scenarioKinds[row.kind])} · ${esc(row.date)}${row.rate?' · Допущення курсу '+esc(row.rate):''}${changed?' · Базові дані змінилися':''}</p>
+  ${outcome?`<p>Вільно на кінець: ${esc(analyticMoney(outcome.free,prefs.currency))}</p>`:''}
+  <div class="actions"><button class="btn sm" type="button" data-act="scenario-edit" data-id="${esc(row.id)}">Редагувати</button>
+  <button class="btn sm" type="button" data-act="scenario-copy" data-id="${esc(row.id)}">Копіювати</button>
+  <button class="btn sm" type="button" data-act="scenario-remove" data-id="${esc(row.id)}">Видалити</button></div></div>`;
+ }).join('')||'<p>Збережених сценаріїв немає.</p>'}
+ <button class="btn">Порівняти до чотирьох</button></form>${analyticsChart(samples,prefs.currency)}`;
+}
+FORMS['scenario-compare']=fd=>{U.scenarioCompare=fd.getAll('compare').slice(0,4);return 1};
+
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
  if(!S.prefs.finance35Version)S.prefs.finance35Version=1;
@@ -6121,6 +6239,7 @@ V.fin=()=>{
  }
  const malformed=S.finTx.some(tx=>!Number.isSafeInteger(tx.amount));
  const incomplete=Cloud.hh&&!Cloud.ledger;
+ if(U.ft==='scenario'){finEnsure();return scenarioScreen()}
  if(U.ft==='forecast'){finEnsure();return financialForecastScreen()}
  if(U.ft==='fana'){finEnsure();return analysisScreen()}
  if(U.ft==='finance-agenda'){finEnsure();return financialAgenda()}
