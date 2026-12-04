@@ -1559,7 +1559,7 @@ ACT['fin-split-add']=()=>$('#fin-split-rows')?.insertAdjacentHTML('beforeend',tx
 ACT['fin-split-remove']=button=>button.closest('.fin-split-row')?.remove();
 function txFields(t={}){const type=t.type||'expense',a=accOf(t.accId)||visAccs().find(x=>x.isDefault)||visAccs()[0],cur=a?.cur||base();
  const cats=type==='income'?'income':'expense',showCat=['expense','income','refund'].includes(type),tr=['transfer','save','unsave'].includes(type);
- return`<input type="hidden" name="draftId" value="${esc(t.draftId||'')}"><input type="hidden" name="type" value="${type}">${t.id?`<input type="hidden" name="id" value="${esc(t.id)}">`:''}${t.payId?`<input type="hidden" name="payId" value="${esc(t.payId)}"><input type="hidden" name="payDate" value="${esc(t.payDate||'')}">`:''}${t.shopIds?`<input type="hidden" name="shopIds" value="${esc(t.shopIds.join(','))}">`:''}${t.wishId?`<input type="hidden" name="wishId" value="${esc(t.wishId)}">`:''}
+ return`<input type="hidden" name="draftId" value="${esc(t.draftId||'')}">${t.inboxId?`<input type="hidden" name="financeInbox" value="${esc(t.inboxId)}">`:''}<input type="hidden" name="type" value="${type}">${t.id?`<input type="hidden" name="id" value="${esc(t.id)}">`:''}${t.payId?`<input type="hidden" name="payId" value="${esc(t.payId)}"><input type="hidden" name="payDate" value="${esc(t.payDate||'')}">`:''}${t.shopIds?`<input type="hidden" name="shopIds" value="${esc(t.shopIds.join(','))}">`:''}${t.wishId?`<input type="hidden" name="wishId" value="${esc(t.wishId)}">`:''}
 <div class="seg f-wide" role="group" aria-label="Тип операції">${['expense','income','transfer'].map(k=>`<button type="button" data-act="txtype" data-v="${k}" aria-pressed="${type===k}">${TXT[k]}</button>`).join('')}<button type="button" data-act="txtype" data-v="more" aria-pressed="${!['expense','income','transfer'].includes(type)}">${['expense','income','transfer'].includes(type)?'Ще…':TXT[type]}</button></div>
 <label class="f f-wide amt"><span>Сума${type==='adjust'?' (мінус — зменшити баланс)':''}</span><input name="amount" required inputmode="decimal" autocomplete="off" value="${t.amount?esc(financeLedger.input(t.amount,cur).replace('.',',')):''}" placeholder="0" aria-label="Сума"><b class="amtcur" id="amtCur">${esc(CURS[cur]||cur)}</b></label>
 <label class="f${tr?'':' f-wide'}"><span>${tr?'З рахунку':'Рахунок'}${type==='save'||type==='unsave'?' (необов’язково)':''}</span><select name="accId"${type==='save'||type==='unsave'?'':' required'}>${accOpts(a?.id,()=>true,type==='save'?'— лише зарезервувати —':type==='unsave'?'— з резерву —':'')}</select></label>
@@ -1567,7 +1567,7 @@ ${tr?`<label class="f"><span>На рахунок${type!=='transfer'?' (необ�
 ${tr?`<label class="f"><span>Сума зарахування (якщо інша валюта)</span><input name="amountTo" inputmode="decimal" value="${t.amountTo?esc(financeLedger.input(t.amountTo,accOf(t.accTo)?.cur||t.toCur||cur).replace('.',',')):''}" placeholder="Як списано"></label><label class="f"><span>Комісія</span><input name="fee" inputmode="decimal" value="${t.fee?esc(financeLedger.input(t.fee,cur).replace('.',',')):''}" placeholder="0"></label>`:''}
 ${type==='save'||type==='unsave'?`<label class="f f-wide"><span>Ціль</span><select name="goalId" required>${goalOpts(t.goalId||S.finGoals.find(g=>g.status!=='done')?.id)}</select></label>`:''}
 ${showCat?`<label class="f"><span>Категорія</span><select name="catId">${catOpts(cats,t.catId||(cats==='income'?'i-salary':'e-food'))}</select></label><label class="f"><span>Підкатегорія</span><input name="sub" list="fsub" maxlength="40" value="${esc(t.sub||'')}"><datalist id="fsub">${(catOf2(t.catId||(cats==='income'?'i-salary':'e-food'))?.subs||[]).map(s=>`<option value="${esc(s)}">`).join('')}</datalist></label>`:''}
-${type==='expense'?txSplitFields(t,cur)+reserveInputs(t):''}
+${type==='expense'?txSplitFields(t,cur)+reserveInputs(t):''}${transactionLinks(t.id)}
 ${type==='refund'?`<label class="f f-wide"><span>Початкова витрата</span><select name="refundOf"><option value="">Без зв’язку</option>${S.finTx.filter(row=>row.type==='expense'&&financeLedger.posted(row)).map(row=>`<option value="${esc(row.id)}" ${t.refundOf===row.id?'selected':''}>${esc(row.date+' · '+(row.payee||catOf2(row.catId)?.name||'Витрата'))}</option>`).join('')}</select></label>`:''}
 <label class="f"><span>Статус</span><select name="status">${opts(finTxStatuses,t.status||'posted')}</select></label><label class="f"><span>Дата</span><input type="date" name="date" required value="${esc(t.date||today())}"></label>
 <label class="f"><span>${type==='income'?'Від кого':'Отримувач / магазин'}</span><input name="payee" maxlength="60" value="${esc(t.payee||'')}"></label>
@@ -2667,7 +2667,7 @@ function writeInbox(profile,entries) {
  catch (_) {toast('Не вдалося зберегти «Вхідні». Перевірте вільне місце','err');return false}
 }
 const inboxStatuses = {new:'Новий',processed:'Опрацьований',archived:'Архів'};
-const quickTitles = {task:'Справа',shop:'Покупка',event:'Подія',gift:'Бажання',income:'Дохід',expense:'Витрата',note:'Нотатка',habit:'Звичка',goal:'Ціль',inbox:'Запис у «Вхідні»',recipe:'Рецепт'};
+const quickTitles = {task:'Справа',shop:'Покупка',event:'Подія',gift:'Бажання',income:'Дохід',expense:'Витрата',plannedPay:'Планований платіж',note:'Нотатка',habit:'Звичка',goal:'Ціль',inbox:'Запис у «Вхідні»',recipe:'Рецепт'};
 const conversions = {tasks:'task',shop:'shop',notes:'note',wish:'gift',events:'event',habits:'habit',goals:'goal'};
 const visibilityAdvice = {tasks:'Справа залишиться особистою.',notes:'Нотатка залишиться особистою.',events:'Подія залишиться особистою.',shop:'Покупка буде доступна родині.',wish:'Для особистого бажання оберіть приховану колекцію.'};
 
@@ -2714,6 +2714,7 @@ V.inbox = () => {
  <p class="stage-text">${esc(entry.text)}</p>${safeUrl(entry.url)?`<a href="${esc(entry.url)}" target="_blank" rel="noopener noreferrer">${esc(entry.url)}</a>`:''}
  <p class="sub">${esc(entry.tags.join(' · '))}</p><div class="actions">
  <button class="btn sm" data-act="inboxedit" data-id="${esc(entry.id)}">Редагувати</button>
+ ${entry.target?.kind==='finance'?`<button class="btn sm" data-act="inbox-finance-open" data-id="${esc(entry.id)}">Відкрити операцію</button>`:''}
  ${entry.status==='new'?`<button class="btn pri sm" data-act="inboxconvert" data-id="${esc(entry.id)}">Перетворити</button>`:''}
  <button class="btn sm" data-act="inboxarchive" data-id="${esc(entry.id)}">${entry.status==='archived'?'Повернути':'Архівувати'}</button></div></article>`).join('')}</div>
  ${visible.length?'':empty('Тут поки порожньо',filter==='new'?'Збережіть першу думку, ідею чи посилання.':'Записи з’являться тут після зміни статусу.')}`;
@@ -2721,7 +2722,7 @@ V.inbox = () => {
 ACT.inboxconvert = (_button,id) => {
  const entry=readInbox()?.find(row=>row.id===id);
  if(!entry || entry.status!=='new')return;
- openModal('Перетворити запис', `<div class="stage-grid">${Object.entries(conversions).map(([kind,action])=>`<button class="btn" data-act="inboxtarget" data-id="${esc(id)}" data-v="${kind}">${quickTitles[action]}</button>`).join('')}</div>`);
+ openModal('Перетворити запис', `<div class="stage-grid">${Object.entries(conversions).map(([kind,action])=>`<button class="btn" data-act="inboxtarget" data-id="${esc(id)}" data-v="${kind}">${quickTitles[action]}</button>`).join('')}<button class="btn" data-act="inbox-finance" data-id="${esc(id)}">Фінансова операція</button></div>`);
 };
 ACT.inboxtarget = (button,id) => {
  const kind=button.dataset.v, action=conversions[kind], entry=readInbox()?.find(row=>row.id===id);
@@ -4004,6 +4005,7 @@ function publicBackupData(){
  delete copy.prefs.financeScenarios;
  delete copy.prefs.financeImportBatches;
  delete copy.prefs.financeImportTemplates;
+ delete copy.prefs.financeLocalLinks;
  delete copy.prefs.financeEssential;
  delete copy.prefs.analysisReceivables;
  copy.finShared=[];
@@ -4100,6 +4102,8 @@ function restoreDailyBackup(data){
     work.sessions.push(row);sessions.add(row.finished+':'+row.task);
    }
   }
+  if(data.prefs.financeLocalLinks&&typeof data.prefs.financeLocalLinks==='object'&&!Array.isArray(data.prefs.financeLocalLinks))
+   S.prefs.financeLocalLinks={...data.prefs.financeLocalLinks,...S.prefs.financeLocalLinks};
   if(Array.isArray(data.prefs.financeImportBatches))S.prefs.financeImportBatches=backupEntries(importJournal(),data.prefs.financeImportBatches);
   if(Array.isArray(data.prefs.financeImportTemplates))S.prefs.financeImportTemplates=backupEntries(importTemplates(),data.prefs.financeImportTemplates).slice(0,20);
   if(Array.isArray(data.prefs.financeScenarios))S.prefs.financeScenarios=backupEntries(analysisScenarios(),data.prefs.financeScenarios).slice(0,30);
@@ -5674,6 +5678,7 @@ function financeEvents(from,to){
   add({id:'share:'+share.id+'@'+share.date,title:share.title,kind:'shared',origin:'shared',shared:share,date:share.date,cur:share.cur,amount,
    remaining:left,status:left===0?'paid':left<amount?'part':share.date<today()?'late':'waiting',personal:share.scope!=='family',people:share.shares.map(row=>row.id)});
  }
+ for(const item of financePlannedPurchases(from,to))add(item);
  return [...entries.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
 }
 function financialFilter(item,filter){
@@ -5713,6 +5718,8 @@ ACT['rec-occ']=(_button,id)=>{
  }else if(item.origin==='debt'){
   if(agendaOpen.has(item.status)&&canWriteDebt())actions+=link('rec-debt-pay',id,'Підтвердити платіж');
   actions+=link('debt-open',item.debt.id,'До зобов’язання');
+ }else if(item.origin==='purchase'){
+  actions+=link('txedit',item.tx.id,'До запланованої покупки');
  }else if(item.origin==='shared')actions+=link('shared-open',item.shared.id,'До розрахунків');
  else actions+=link('payedit',item.series.id,'До попереднього графіка');
  openModal(item.title,`<p><b>${esc(money(item.amount,item.cur))}</b> · ${esc(item.date)} · ${esc(occurrenceStatuses[item.status])}</p>
@@ -5752,7 +5759,7 @@ function currentRecurringRate(row,target){
  return financeLedger.crossRate(row.cur||base(),target,base(),rates);
 }
 function budgetRecurringRows(budget){
- return financeEvents(budget.from,budget.to).filter(item=>agendaOpen.has(item.status)&&item.remaining&&
+ return financeEvents(budget.from,budget.to).filter(item=>item.origin!=='purchase'&&agendaOpen.has(item.status)&&item.remaining&&
   (item.kind==='expense'||item.kind==='sub'||item.origin==='debt'&&item.debt.direction==='owed')).map(item=>{
   let amount=item.remaining,catId=item.category||'e-other';
   if(item.origin==='debt'){
@@ -6029,7 +6036,7 @@ function forecastInputs(to,{publicOnly=false,scope=U.fscope||'all'}={}){
   paidPrincipal.set(key,(paidPrincipal.get(key)||0)+tx.principal);
  }
  for(const item of calendar){
-  if(item.origin==='shared')continue;
+  if(item.origin==='shared'||item.origin==='purchase')continue;
   const row=item.series,debt=item.debt;
   if(item.account&&!ids.has(item.account)&&!(debt&&accOf(item.account)?.type==='credit')&&item.kind!=='transfer')continue;
   if(item.kind==='transfer'){
@@ -7063,6 +7070,91 @@ function goalFinanceDetails(goal){
  <button class="btn sm" data-act="reserve-search" data-id="${esc(bucket.id)}">Відкрити фонд</button></div>`;
 }
 
+const financeLinkKinds={
+ note:{label:'Нотатка',source:()=>S.notes.filter(note=>!note.archived&&searchable('notes',note)),open:id=>ACT.nopen(null,id)},
+ project:{label:'Проєкт',source:()=>workPrefs().projects.filter(row=>!row.archived),open:id=>{
+  const project=find(workPrefs().projects,id);if(!project)return;
+  openModal(project.title,`<p>${esc(project.description||'')}</p><ul class="list">${S.tasks.filter(t=>t.projectId===id).map(t=>
+   `<li><button class="linkbtn" data-act="tedit" data-id="${esc(t.id)}">${esc(t.title)}</button></li>`).join('')}</ul>`);
+ }},
+ inbox:{label:'Вхідні',source:()=>readInbox()||[],open:id=>ACT.inboxedit(null,id)}
+};
+function localFinanceLinks(id){
+ const list=(S.prefs.financeLocalLinks||{})[id];
+ return Array.isArray(list)?list:[];
+}
+function transactionLinks(id){
+ const rows=localFinanceLinks(id);
+ if(!id)return '';
+ return `<div class="f-wide actions"><button type="button" class="btn sm" data-act="finance-links" data-id="${esc(id)}">Приватні зв’язки${rows.length?' ('+rows.length+')':''}</button></div>`;
+}
+function transactionLinksModal(id){
+ const tx=find(S.finTx,id);if(!tx||!searchable('finTx',tx))return;
+ const rows=localFinanceLinks(id);
+ openModal('Зв’язки операції',`<form class="fgrid" data-form="finance-links">
+ <input type="hidden" name="id" value="${esc(id)}">
+ <p class="f-wide sub">Зв’язки з нотатками, проєктами й «Вхідними» зберігаються лише в цьому профілі.</p>
+ ${Object.entries(financeLinkKinds).filter(([kind])=>kind!=='inbox').map(([kind,adapter])=>
+  filterField(adapter.label,kind,{'':'Без зв’язку',...Object.fromEntries(adapter.source().map(row=>[row.id,row.title]))},rows.find(link=>link.kind===kind)?.id)).join('')}
+ ${rows.map(link=>{
+  const adapter=financeLinkKinds[link.kind],target=adapter&&find(adapter.source(),link.id);
+  return target?`<button class="btn" type="button" data-act="finance-open-link" data-id="${esc(JSON.stringify([link.kind,link.id]))}">Відкрити: ${esc(adapter.label)}</button>`:'';
+ }).join('')}${saveBtns()}</form>`);
+}
+ACT['finance-links']=(_button,id)=>transactionLinksModal(id);
+ACT['finance-open-link']=(_button,id)=>{
+ const [kind,target]=JSON.parse(id),adapter=financeLinkKinds[kind];
+ if(adapter&&find(adapter.source(),target))adapter.open(target);
+};
+FORMS['finance-links']=fd=>{
+ const id=fd.get('id'),tx=find(S.finTx,id);if(!tx||!searchable('finTx',tx))return;
+ const next=localFinanceLinks(id).filter(link=>link.kind==='inbox');
+ for(const kind of ['note','project']){
+  const target=fd.get(kind);
+  if(target&&find(financeLinkKinds[kind].source(),target))next.push({kind,id:target});
+ }
+ const links=S.prefs.financeLocalLinks||{};
+ if(next.length)S.prefs.financeLocalLinks={...links,[id]:next};
+ else{delete links[id];S.prefs.financeLocalLinks=links}
+ return 1;
+};
+ACT['inbox-finance']=(_button,id)=>{
+ const row=find(readInbox()||[],id);if(!row||!isFin()){if(!isFin())finOnboard();return}
+ const previous=Object.entries(S.prefs.financeLocalLinks||{}).find(([tx,links])=>links.some(link=>link.kind==='inbox'&&link.id===id)&&find(S.finTx,tx));
+ if(previous){ACT.txedit(null,previous[0]);return}
+ if(row.status!=='new')return;
+ const a=visAccs().find(account=>!account.shared)||visAccs()[0];
+ // Copy no Inbox text into a financial record. The user confirms even the direction and amount.
+ if(a)openTx({type:'expense',status:'planned',accId:a.id,scope:'personal',inboxId:id,draftId:'inbox-fin-'+id},'Операція з «Вхідних»');
+};
+const stage37Tx=FORMS.tx;
+FORMS.tx=async(fd,form)=>{
+ const inboxId=fd.get('financeInbox');
+ if(!inboxId)return stage37Tx(fd,form);
+ const profile=profileIdentity(),rows=readInbox(),entry=find(rows||[],inboxId),id=fd.get('draftId');
+ if(!entry||entry.status!=='new'||id!=='inbox-fin-'+inboxId)return;
+ const result=await stage37Tx(fd,form);
+ const tx=find(S.finTx,id);
+ if(!result||!tx||profile!==profileIdentity())return result;
+ const links=S.prefs.financeLocalLinks||{};
+ S.prefs.financeLocalLinks={...links,[id]:[{kind:'inbox',id:inboxId}]};
+ if(!save())return result;
+ entry.status='processed';
+ entry.target={kind:'finance',id,store:Cloud.profile||KEY,committed:true};
+ writeInbox(profile,rows);
+ return result;
+};
+ACT['inbox-finance-open']=(_button,id)=>{
+ const row=find(readInbox()||[],id);
+ if(row?.target?.kind==='finance'&&find(S.finTx,row.target.id))ACT.txedit(null,row.target.id);
+};
+function financePlannedPurchases(from,to){
+ return S.finTx.filter(tx=>tx.type==='expense'&&tx.status==='planned'&&!tx.payId&&!tx.seriesId&&!tx.debtId&&tx.date>=from&&tx.date<=to)
+ .map(tx=>({id:'purchase:'+tx.id+'@'+tx.date,title:tx.payee||'Запланована покупка',kind:'expense',origin:'purchase',tx,
+  date:tx.date,cur:tx.cur||base(),amount:tx.amount,remaining:tx.amount,status:tx.date<today()?'late':tx.date===today()?'waiting':'planned',
+  personal:!!Cloud.isPriv('finTx',tx),account:tx.accId,category:tx.catId,people:tx.who?[tx.who]:[]}));
+}
+
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
  if(!S.prefs.finance37Version)S.prefs.finance37Version=1;
@@ -7179,6 +7271,7 @@ ACT.more = () => go('all');
 
 const activeAction = action => action!=='gift'||S.wishLists.length>0;
 function openQuick(action,source) {
+ if(action==='plannedPay'){if(canWriteRecurring())recurringModal({},'pay');return}
  if(action==='inbox'){inboxEditor();return}
  if(action==='habit'){ACT['habit-new']();return}
  if(action==='goal'){ACT['goal-daily-new']();return}
@@ -7190,7 +7283,7 @@ function openQuick(action,source) {
 ACT.qa = source => {
  const requested=source?.dataset?.v;
  if(requested && (quickTitles[requested]||requested==='smart') && activeAction(requested)) {openQuick(requested,source);return}
- const menu = ['task','shop','event','gift','income','expense','note','habit','goal','inbox','recipe'];
+ const menu = ['task','shop','event','gift','income','expense','plannedPay','note','habit','goal','inbox','recipe'];
  openModal('Швидко додати', `<div class="stage-grid">${menu.filter(activeAction).map(action=>`<button class="btn stage-quick" data-act="stage-add" data-v="${action}">${I.plus}${quickTitles[action]}</button>`).join('')}</div>`);
 };
 ACT['stage-add'] = button => openQuick(button.dataset.v);
