@@ -613,6 +613,7 @@ details.more summary{cursor:pointer;font-weight:700;padding:8px 0;color:var(--in
 <script src="src/finance-planning.js"></script>
 <script src="src/finance-reserves.js"></script>
 <script src="src/finance-obligations.js"></script>
+<script src="src/finance-recurring.js"></script>
 <script>
 {
 const KEY='miy-prostir-test-v1';
@@ -1522,7 +1523,8 @@ window.__finPriv=(k,x,privateRef)=>{
  if(k==='finTx')return (x.refundOf&&(!find(S.finTx,x.refundOf)||find(S.finTx,x.refundOf).type!=='expense'||privateRef('finTx',x.refundOf)))||x.scope==='personal'||privateRef('finAccounts',x.accId)||
   privateRef('finAccounts',x.accTo)||privateRef('finDebts',x.debtId)||privateRef('finGoals',x.goalId)||
   privateRef('finPay',x.payId)||privateRef('wish',x.wishId);
- if(k==='finPay')return privateRef('finAccounts',x.accId);
+ if(k==='finPay')return x.scope==='personal'||privateRef('finAccounts',x.accId)||
+  privateRef('finAccounts',x.toId)||privateRef('finAccounts',x.reserveAccountId)||privateRef('finBudgets',x.budgetId);
  if(k==='finGoals')return x.family===false||privateRef('finAccounts',x.accId)||privateRef('wish',x.wishId);
  if(k==='finDebts')return x.scope!=='family'||privateRef('finAccounts',x.accId)||privateRef('notes',x.noteId)||privateRef('wish',x.wishId)||privateRef('shop',x.shopId);
  if(k==='finShared')return x.scope!=='family';
@@ -5217,6 +5219,7 @@ function obligationDashboard(currency,publicOnly=false){
 
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
+ if(!S.prefs.finance35Version)S.prefs.finance35Version=1;
  if(!S.prefs.finance34Version)S.prefs.finance34Version=1;
  if(!S.prefs.finance33Version)S.prefs.finance33Version=1;
  if(!S.prefs.finance32Version){
