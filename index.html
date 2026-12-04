@@ -7848,7 +7848,7 @@ function choreMark(row,change){
  const root=find(choreRoots(),row.rootId);if(!root||chorePaused(row))return false;
  const old=root.choreMarks?.[row.index];
  if(chores.terminal.has(old?.status))return false;
- const mark=chores.update(old,{...change,scheduled:row.scheduled,time:change.time??row.time,
+ const mark=chores.update(old,{status:old?.status||'todo',...change,scheduled:row.scheduled,time:change.time??row.time,
   title:change.title||row.title,who:change.who??row.who,category:row.rule.category,
   changedAt:new Date().toISOString(),changedBy:Cloud.user?.id||'',
   roomIds:row.rule.roomIds,spaceId:row.rule.spaceId});
