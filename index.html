@@ -6074,6 +6074,42 @@ function financialForecastScreen(){
   `<section class="card stage-record"><h2>Найближчі рухи</h2><ul class="list">${run.flow.slice(0,30).map(row=>`<li class="row"><span>${esc(row.date+' · '+row.title)}</span><b>${esc(money(row.amount,row.cur))}</b></li>`).join('')||'<li>Немає підтверджених або очікуваних рухів.</li>'}</ul></section>`;
 }
 
+function salaryForecast(inputs,currency){
+ const optimistic=forecastRun(inputs,currency,true),conservative=forecastRun(inputs,currency,false);
+ const periodDays=recurring.span(inputs.from,inputs.to)+1;
+ const rates=analyticsRates();
+ const subtotal=kind=>analytics.estimate(optimistic.flow.filter(event=>event.kind===kind).map(row=>({amount:row.amount,cur:row.cur})),currency,rates);
+ return {optimistic,conservative,periodDays,expenses:subtotal('expense'),income:subtotal('income')};
+}
+function salaryResult(run,currency,days){
+ const end=run.daily.at(-1),minimum=run.minimumFree?.free.value;
+ const amount=end.free.value===null||minimum===undefined?null:
+  minimum<0?null:Math.floor(Math.max(0,end.free.value)/days);
+ return `<p>Очікуваний залишок ${esc(analyticMoney(end.balance,currency))} · Вільно ${esc(analyticMoney(end.free,currency))}</p>
+ ${minimum<0?`<p class="alert w">Дефіцит ${esc(money(-minimum,currency))} · ${esc(run.reserveGap.date)}</p>`:
+ `<p>Орієнтир на день <b>${esc(amount===null?'Недостатньо даних':money(amount,currency))}</b></p>`}`;
+}
+function paycheckPanel(prefs){
+ const selected=U.paycheckDate||forecastEnd('salary');
+ const date=selected&&selected>today()?selected:addDays(today(),10);
+ const input=forecastInputs(addDays(date,-1));
+ const {optimistic,conservative,periodDays,expenses,income}=salaryForecast(input,prefs.currency);
+ const cur=prefs.currency;
+ return `<section class="card stage-record"><h2>Скільки можна витрачати до зарплати?</h2>
+ <form class="daily-controls" data-form="paycheck-forecast"><label class="f"><span>Дата наступного надходження</span>
+ <input name="date" type="date" required value="${esc(date)}"></label><button class="btn">Розрахувати</button></form>
+ <p>Днів до дати: <b>${periodDays}</b> · Зараз на рахунках ${esc(analyticMoney(optimistic.before.balance,cur))} · Резерви ${esc(analyticMoney(optimistic.before.reserved,cur))}</p>
+ <p>Вільно зараз ${esc(analyticMoney(optimistic.before.free,cur))} · Обов’язкові платежі ${esc(analyticMoney(expenses,cur))} · Очікувані надходження ${esc(analyticMoney(income,cur))}</p>
+ <div class="g2"><div><h3>Без непідтверджених доходів</h3>${salaryResult(conservative,cur,periodDays)}</div>
+ <div><h3>З очікуваними надходженнями</h3>${salaryResult(optimistic,cur,periodDays)}</div></div>
+ <p class="sub">Розрахунок включає дні до дати надходження. Очікувані доходи можуть не надійти.</p></section>`;
+}
+FORMS['paycheck-forecast']=fd=>{
+ const date=fd.get('date');
+ if(!validDebtDate(date)||date<=today()||diffDays(date,today())>730){toast('Оберіть майбутню дату в межах 730 днів','err');return}
+ U.paycheckDate=date;return 1;
+};
+
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
  if(!S.prefs.finance35Version)S.prefs.finance35Version=1;
