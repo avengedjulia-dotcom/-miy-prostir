@@ -4118,7 +4118,7 @@ const searchSources = {
  recipes:[['recipes','redit'],['menu',null,row=>MEAL[row.meal]]],
  wish:[['wish','gedit'],['wishLists','wledit']],
  notes:[['notes','nopen']],
- fin:[['finDebts','debt-open'],['finShared','shared-open'],['reserveSearch','reserve-search'],['budgetSearch','plan-edit'],['finTx','txedit',row=>catOf2(row.catId)?.name],['finAccounts','accedit'],['finGoals','goaledit'],['finPay','payedit'],['finCats','catedit']],
+ fin:[['analysisScenario','analysis-scenario-search'],['finDebts','debt-open'],['finShared','shared-open'],['reserveSearch','reserve-search'],['budgetSearch','plan-edit'],['finTx','txedit',row=>catOf2(row.catId)?.name],['finAccounts','accedit'],['finGoals','goaledit'],['finPay','payedit'],['finCats','catedit']],
  home:[['homeItems','homeedit']],
  storage:[['archiveItems',null],['trashItems',null]],
  family:[['people',null]],
@@ -4133,7 +4133,7 @@ const searchable = (kind,row) => {
 };
 function recordsFor(module) {
  return (searchSources[module]||[]).flatMap(([kind,action,category])=>{
-  const rows=(kind==='budgetSearch'?S.finBudgets.filter(b=>b.plan&&b.status==='active').map(b=>({id:b.id,title:b.title})):kind==='reserveSearch'?allBuckets().filter(({bucket})=>bucket.status!=='archive').map(({book,bucket})=>({id:bucket.id,title:bucket.title,private:book.scope==='personal'})):kind==='inbox'?readInbox():kind==='habits'?activeHabits():kind==='goals'?goals().filter(goal=>goal.status!=='archive'):S[kind])||[];
+  const rows=(kind==='analysisScenario'?analysisScenarios().filter(row=>row.scope===(U.fscope||'all')).map(row=>({id:row.id,title:row.title,private:true})):kind==='budgetSearch'?S.finBudgets.filter(b=>b.plan&&b.status==='active').map(b=>({id:b.id,title:b.title})):kind==='reserveSearch'?allBuckets().filter(({bucket})=>bucket.status!=='archive').map(({book,bucket})=>({id:bucket.id,title:bucket.title,private:book.scope==='personal'})):kind==='inbox'?readInbox():kind==='habits'?activeHabits():kind==='goals'?goals().filter(goal=>goal.status!=='archive'):S[kind])||[];
   return rows.filter(row=>searchable(kind,row)).map(row=>{
    const embedded=row.item||row;
    const title=embedded.title||embedded.name||embedded.payee||(kind==='menu'?find(S.recipes,row.recipeId)?.title:'')||row.text||row.note||row.url||TXT[row.type]||'Запис';
@@ -4203,7 +4203,7 @@ function financeOverview32(){
  </section><div class="sstats">${tile('Залишок рахунків',balance)}${tile('Доходи за період',report.missing?null:report.income)}${tile('Витрати за період',report.missing?null:report.expense)}${tile('Результат за період',report.missing?null:report.result)}${tile('Зміна залишку',change)}</div>
  <div class="g2"><section class="card stage-record"><h2>Рахунки</h2><ul class="list">${all.map(account=>`<li class="row"><button class="linkbtn" data-act="accopen" data-id="${esc(account.id)}">${esc(account.name)}${account.archived?' · архів':''}</button><b>${esc(money(accBal(account),account.cur))}</b></li>`).join('')||'<li>У цьому просторі немає рахунків</li>'}</ul></section>
  <section class="card stage-record"><h2>Категорії витрат</h2>${report.missing?'<p>Зведення недоступне без історичних курсів.</p>':`<ul class="list">${report.groups.map(([id,total])=>`<li class="row"><button class="linkbtn" data-act="fcat" data-v="${esc(id)}">${esc(catOf2(id)?.name||'Інше')}</button><b>${esc(money(total,currency))}</b></li>`).join('')||'<li>За цей період немає витрат</li>'}</ul>`}</section></div>
- ${financePlanningPanel(currency)}${obligationDashboard(currency)}${recurringDashboard(currency)}
+ ${financePlanningPanel(currency)}${obligationDashboard(currency)}${recurringDashboard(currency)}${analyticsDashboard()}
  <section class="card stage-record"><h2>Останні операції за період</h2><ul class="list">${rows.slice().sort((a,b)=>(b.date+(b.time||'')).localeCompare(a.date+(a.time||''))).slice(0,6).map(txRow).join('')||'<li>За цей період немає операцій</li>'}</ul></section>`;
 }
 FORMS['finance32-view']=fd=>{
@@ -6075,7 +6075,7 @@ function financialForecastScreen(){
  return fhead('Прогноз')+forecastControls(prefs)+
   `<p class="sub">Валюта ${esc(prefs.currency)} · ${esc(fs().rateSource||'Збережені курси')} · ${esc(fs().ratesDate||'дату курсів не вказано')}. Майбутні суми є оцінками.</p>`+
   forecastResult(run,prefs.currency)+analyticsChart([{label:'Залишок',values:run.daily.map(d=>[d.date,d.balance.value])},{label:'Вільні кошти',values:run.daily.map(d=>[d.date,d.free.value])}],prefs.currency)+
-  `<section class="card stage-record"><h2>Найближчі рухи</h2><ul class="list">${run.flow.slice(0,30).map(row=>`<li class="row"><span>${esc(row.date+' · '+row.title)}</span><b>${esc(money(row.amount,row.cur))}</b></li>`).join('')||'<li>Немає підтверджених або очікуваних рухів.</li>'}</ul></section>`+paycheckPanel(prefs);
+  `<section class="card stage-record"><h2>Найближчі рухи</h2><button class="btn sm" data-act="analysis-calendar-preset">Неоплачені у календарі</button><ul class="list">${run.flow.slice(0,30).map(row=>`<li class="row"><span>${esc(row.date+' · '+row.title)}</span><b>${esc(money(row.amount,row.cur))}</b></li>`).join('')||'<li>Немає підтверджених або очікуваних рухів.</li>'}</ul></section>`+paycheckPanel(prefs);
 }
 
 function salaryForecast(inputs,currency){
@@ -6228,8 +6228,72 @@ function scenarioScreen(){
 }
 FORMS['scenario-compare']=fd=>{U.scenarioCompare=fd.getAll('compare').slice(0,4);return 1};
 
+const chartColors=['#FF9854','#A47AF5','#208764','#4373CC','#C74465'];
+function analyticsChart(lines,currency){
+ const all=[...new Set(lines.flatMap(line=>line.values.map(([date])=>date)))].sort();
+ if(!all.length)return empty('Немає даних для діаграми','Виберіть інший період.');
+ if(S.prefs.finHide)return '<p class="sub">Діаграму приховано разом із сумами.</p>';
+ const series=lines.map(line=>({...line,lookup:new Map(line.values)}));
+ const amounts=series.flatMap(line=>line.values.map(([,value])=>value).filter(Number.isFinite));
+ if(!amounts.length)return '<p class="alert w">Для діаграми недостатньо підтверджених значень або курсів.</p>';
+ const low=amounts.reduce((min,n)=>Math.min(min,n),0),high=amounts.reduce((max,n)=>Math.max(max,n),0),span=high-low||1;
+ const xs=new Map(all.map((date,i)=>[date,20+i*560/Math.max(1,all.length-1)]));
+ const y=value=>174-(value-low)*154/span;
+ const paths=series.map((line,i)=>{
+  const sections=[];let section=[];
+  for(const date of all){
+   const value=line.lookup.get(date);
+   if(!Number.isFinite(value)){if(section.length)sections.push(section);section=[];continue}
+   section.push([xs.get(date),y(value)]);
+  }
+  if(section.length)sections.push(section);
+  return sections.map(points=>points.length===1?`<circle cx="${points[0][0]}" cy="${points[0][1]}" r="4" fill="${chartColors[i]}"/>`:
+   `<polyline points="${points.map(point=>point.join(',')).join(' ')}" fill="none" stroke="${chartColors[i]}" stroke-width="3" vector-effect="non-scaling-stroke"/>`).join('');
+ }).join('');
+ const shown=all.slice(0,120);
+ return `<section class="card stage-record analysis-chart"><h2>Динаміка за датами</h2>
+ <svg viewBox="0 0 600 190" aria-hidden="true"><line x1="20" x2="580" y1="${y(0)}" y2="${y(0)}" stroke="var(--bd)"/>${paths}</svg>
+ <p class="sub">${esc(all[0]+' — '+all.at(-1))} · ${esc(currency)}</p>
+ <ul class="actions analysis-legend">${series.map((line,index)=>`<li><span style="--series:${chartColors[index]}"></span>${esc(line.label)}</li>`).join('')}</ul>
+ <details><summary>Значення діаграми</summary>
+ <div class="analysis-table"><table><thead><tr><th scope="col">Дата</th>${series.map(line=>`<th scope="col">${esc(line.label)}</th>`).join('')}</tr></thead>
+ <tbody>${shown.map(date=>`<tr><th scope="row">${esc(date)}</th>${series.map(line=>`<td>${esc(Number.isFinite(line.lookup.get(date))?money(line.lookup.get(date),currency):'—')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+ ${all.length>120?'<p class="sub">Показано перші 120 дат. Звузьте період для деталізації.</p>':''}</details></section>`;
+}
+function analysisTrend(current,previous,cur){
+ return analyticsChart([
+  {label:'Дохід',values:current.daily.map(row=>[row.date,row.income.value])},
+  {label:'Витрати',values:current.daily.map(row=>[row.date,row.expense.value])},
+  {label:'Чистий потік',values:current.daily.map(row=>[row.date,row.cash.value])},
+  {label:'Чистий потік у порівнюваному періоді',values:previous.daily.map(row=>[row.date,row.cash.value])}
+ ],cur);
+}
+function analyticsDashboard(){
+ const range=period(today()),data=analytics.report(S.finTx,{...range,today:today(),base:base(),currency:S.prefs.finDisplayCurrency||base(),
+  rate:historicalRate,allow:scopeOk}),cur=S.prefs.finDisplayCurrency||base();
+ return `<section class="card stage-record"><div class="ch"><h2>Фінансовий аналіз</h2><button class="btn sm" data-act="ftab" data-v="fana">Аналітика</button></div>
+ <p>Чистий потік фінансового місяця: <b>${esc(analyticMoney(data.metrics.flow,cur))}</b></p>
+ <button class="btn sm" data-act="ftab" data-v="forecast">Відкрити прогноз</button>
+ <button class="btn sm" data-act="ftab" data-v="scenario">Перевірити сценарій</button></section>`;
+}
+const previousAnalyticsWidget=WR.fin;
+WR.fin=()=>{
+ const existing=previousAnalyticsWidget();
+ if(!S.finAccounts.some(a=>a.shared&&!a.archived))return existing;
+ const inputs=forecastInputs(addDays(today(),6),{publicOnly:true}),run=forecastRun(inputs,base(),false);
+ return existing+`<p class="sub">Спільний прогноз на 7 днів: ${esc(analyticMoney(run.daily.at(-1).free,base()))}</p>
+ <button class="btn sm" data-act="analysis-go-forecast">Прогноз</button>`;
+};
+ACT['analysis-go-forecast']=()=>{U.ft='forecast';go('fin')};
+ACT['analysis-calendar-preset']=()=>{
+ U.financeAgenda={from:today(),to:addDays(today(),30),kind:'',status:'unpaid',visibility:U.fscope==='family'?'family':U.fscope==='personal'?'personal':''};
+ U.ft='finance-agenda';render();
+};
+ACT['analysis-scenario-search']=(_button,id)=>{const row=find(analysisScenarios(),id);if(row&&row.scope===(U.fscope||'all'))scenarioModal(row)};
+
 const previousFinanceScreen=V.fin;
 V.fin=()=>{
+ if(!S.prefs.finance36Version)S.prefs.finance36Version=1;
  if(!S.prefs.finance35Version)S.prefs.finance35Version=1;
  if(!S.prefs.finance34Version)S.prefs.finance34Version=1;
  if(!S.prefs.finance33Version)S.prefs.finance33Version=1;
