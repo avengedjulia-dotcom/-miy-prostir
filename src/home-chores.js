@@ -13,8 +13,8 @@
  }
  function following(day,rule){
   if(rule.mode==='once')return null;
-  if(rule.mode==='seasonal')return date.monthStep(day,3,Number(rule.start.slice(-2)));
-  return date.nextDate(day,{type:rule.mode,interval:rule.every,unit:rule.unit,days:rule.days,anchor:Number(rule.start.slice(-2))});
+  if(rule.mode==='seasonal'||rule.mode==='after'&&rule.unit==='month')return date.monthStep(day,rule.mode==='seasonal'?3:rule.every,rule.monthDay||Number(day.slice(-2)));
+  return date.nextDate(day,{type:rule.mode,interval:rule.every,unit:rule.unit,days:rule.days,anchor:rule.monthDay||Number(rule.start.slice(-2))});
  }
  function assigned(rule,index,day){
   const people=rule.people||[];
@@ -25,19 +25,24 @@
  }
  const key=(id,index)=>id+':chore:'+index;
  function* instances(task,through,indexLimit=100000,includeThrough=-1){
-  const segments=task.chore?.segments,marks=task.choreMarks||{};
+  const segments=task?.chore?.segments,marks=task?.choreMarks||{};
   if(!Array.isArray(segments))return;
   for(let segment=0;segment<segments.length;segment++){
    const rule=segments[segment],end=segments[segment+1]?.at??indexLimit+1;
    if(!valid(rule)||!Number.isSafeInteger(rule.at)||rule.at<0)continue;
    const times=rule.times.length?rule.times:[''];
    let index=rule.at,day=rule.start,slot=0;
+   if(rule.mode==='selected'&&!rule.days.includes(date.weekday(day)))day=following(day,rule);
+   if(rule.mode==='monthly'&&rule.monthDay){
+    const candidate=date.monthStep(day,0,rule.monthDay);
+    day=candidate<day?following(candidate,rule):candidate;
+   }
    while(index<end&&index<=indexLimit){
-    const mark=marks[index]||{},due=mark.date||day;
+    const mark=marks[index]||{},effective={...rule,...mark.override},due=mark.date??mark.scheduled??day;
     if(through&&day&&day>through&&index>includeThrough)break;
-    yield {...task,rootId:task.id,id:key(task.id,index),index,scheduled:day,due,time:mark.time??times[slot],
-     who:mark.who??assigned(rule,index,day),title:mark.title||rule.title||task.title,
-     note:mark.note??rule.note??task.note,rule,done:mark.status==='done',status:mark.status||'todo',mark};
+    yield {...task,rootId:task.id,id:key(task.id,index),index,scheduled:mark.scheduled??day,due,time:mark.time??times[slot],
+     who:mark.who??assigned(rule,index,day),title:mark.title||effective.title||task.title,
+     note:mark.note??effective.note??task.note,planned:effective.planned,prio:effective.prio,participants:effective.helpers,rule:effective,done:mark.status==='done',status:mark.status||'todo',mark};
     if(rule.mode==='once')break;
     if(rule.mode==='after'){
      if(!terminal.has(mark.status))break;
@@ -49,7 +54,7 @@
   }
  }
  function list(task,from,to){
-  const marks=task.choreMarks||{};
+  const marks=task?.choreMarks||{};
   const moved=Object.entries(marks).filter(([,value])=>value.date&&value.date>=from&&value.date<=to).map(([index])=>Number(index));
   const limit=Math.max(-1,...moved);
   return Array.from(instances(task,to,100000,limit))
