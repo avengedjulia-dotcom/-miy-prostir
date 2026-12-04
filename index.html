@@ -2146,7 +2146,7 @@ const recordFingerprint=(data,priv)=>{
 const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const authReturnUrl=()=>new URL('./',location.href).href;
-const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homeChores:c.homeChores===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
+const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
 const SYNC_TXT={local:'Лише цей пристрій',out:'Не виконано вхід',nohh:'Без родини',ok:'Синхронізовано',sync:'Синхронізація…',offline:'Офлайн — зміни збережуться',err:'Помилка синхронізації',boot:'Підключення…'};
 const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:null,conflicts:[],profile:null,bootId:0,timer:null,running:null,chan:null,pendingJoin:'',lastErr:'',
  storeLocal(){localStorage.setItem(this.profile||KEY,JSON.stringify(this.profile?{state:S,snap:this.snap,ledger:this.ledger}:S))},
@@ -2218,7 +2218,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
  switchStore(key){
   key=key||(this.user?KEY+':account:'+CFG.url+':'+this.user.id:null);
   if(key===this.profile)return;
-  U.chores=null;U.home41=null;U.snapshot=null;U.stageResults=[];U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
+  U.appliances=null;U.chores=null;U.home41=null;U.snapshot=null;U.stageResults=[];U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
   $('#q').value='';$('#sres').hidden=true;$('#sres').replaceChildren();
   this.profile=key;
   const stored=key?lsGet(key,null):null;
@@ -2288,7 +2288,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   if(!row.deleted){
    const data={...row.data,id};
    if(index===-1)bucket.push(data);else bucket[index]=data;
-   this.snap[row.id]={revision:row.revision,fingerprint:recordFingerprint(data,row.private),private:row.private,owner:row.owner_id,homeSpace:!!data.homeType,homeChore:!!data.chore};
+   this.snap[row.id]={revision:row.revision,fingerprint:recordFingerprint(data,row.private),private:row.private,owner:row.owner_id,homeSpace:!!data.homeType,homeChore:!!data.chore,appliance:!!(data.appliance||data.chore?.deviceId)};
   }else{
    if(index!==-1)bucket.splice(index,1);
    this.snap[row.id]={revision:row.revision,deleted:true,private:row.private};
@@ -2342,6 +2342,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
  diff(){
   const local=this.localRows(),changes=[];
   for(const [id,row] of local){
+   if(!CFG.homeAppliances&&(row.data.appliance||row.data.chore?.deviceId))continue;
    if(!CFG.homeSpace&&row.kind==='homeItems'&&row.data.homeType||!CFG.homeChores&&row.kind==='tasks'&&row.data.chore)continue;
    if(this.changed(id,row)){
     const{fingerprint,...data}=row;
@@ -2349,7 +2350,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
    }
   }
   for(const [id,prev] of Object.entries(this.snap)){
-   if(!prev.deleted&&!local.has(id)&&!(!CFG.homeSpace&&id.startsWith('homeItems:')&&prev.homeSpace)&&!(!CFG.homeChores&&prev.homeChore)){
+   if(!prev.deleted&&!local.has(id)&&!(!CFG.homeSpace&&id.startsWith('homeItems:')&&prev.homeSpace)&&!(!CFG.homeChores&&prev.homeChore)&&!(!CFG.homeAppliances&&prev.appliance)){
     changes.push({id,kind:id.slice(0,id.indexOf(':')),data:{},private:prev.private,expected:prev.revision,deleted:true});
    }
   }
@@ -2415,7 +2416,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
     for(const row of data){
      const draft=byId.get(row.id);
      this.snap[row.id]={revision:row.revision,deleted:row.deleted,private:row.private,
-      owner:this.snap[row.id]?.owner||this.user.id,homeSpace:!!draft.data?.homeType,homeChore:!!draft.data?.chore,
+      owner:this.snap[row.id]?.owner||this.user.id,homeSpace:!!draft.data?.homeType,homeChore:!!draft.data?.chore,appliance:!!(draft.data?.appliance||draft.data?.chore?.deviceId),
       fingerprint:row.deleted?undefined:recordFingerprint(draft.data,row.private)};
     }
     this.storeLocal();
@@ -2732,6 +2733,7 @@ V.inbox = () => {
  <p class="stage-text">${esc(entry.text)}</p>${safeUrl(entry.url)?`<a href="${esc(entry.url)}" target="_blank" rel="noopener noreferrer">${esc(entry.url)}</a>`:''}
  <p class="sub">${esc(entry.tags.join(' · '))}</p><div class="actions">
  <button class="btn sm" data-act="inboxedit" data-id="${esc(entry.id)}">Редагувати</button>
+ ${entry.target?.kind==='appliances'?homeButton('device-open','Відкрити пристрій',entry.target.id):''}
  ${entry.target?.kind==='chores'?homeButton('chore-edit-root','Відкрити обов’язок',entry.target.id):''}
  ${entry.target?.kind==='homeItems'?homeButton('home41-detail','Відкрити річ',entry.target.id):''}
  ${entry.target?.kind==='finance'?`<button class="btn sm" data-act="inbox-finance-open" data-id="${esc(entry.id)}">Відкрити операцію</button>`:''}
@@ -4049,7 +4051,7 @@ function publicBackupData(){
  copy.tasks=copy.tasks.filter(task=>!task.chore);
  const publicHomeIds=new Set(copy.homeItems.map(row=>row.id));
  for(const row of copy.homeItems)if(row.homeType){
-  for(const field of ['address','moves','author','members'])delete row[field];
+  for(const field of ['address','moves','author','members','appliance'])delete row[field];
   for(const field of ['roomId','spaceId','placeId','parentId'])if(row[field]&&!publicHomeIds.has(row[field]))delete row[field];
   for(const [kind,[,field]] of Object.entries(homeLinks)){
    const ids=new Set(copy[kind].map(record=>record.id));
@@ -4180,7 +4182,7 @@ const searchSources = {
  wish:[['wish','gedit'],['wishLists','wledit']],
  notes:[['notes','nopen']],
  fin:[['analysisScenario','analysis-scenario-search'],['finDebts','debt-open'],['finShared','shared-open'],['reserveSearch','reserve-search'],['budgetSearch','plan-edit'],['finTx','txedit',row=>catOf2(row.catId)?.name],['finAccounts','accedit'],['finGoals','goaledit'],['finPay','payedit'],['finCats','catedit']],
- home:[['homeItems','homeedit',row=>row.homeType?homePath(row):row.cat]],
+ home:[['homeItems','homeedit',row=>row.appliance?[homePath(row),row.appliance.maker,row.appliance.model,row.appliance.category,row.appliance.status,...(row.appliance.repairs||[]).map(entry=>entry.type||entry.description)].filter(Boolean).join(' · '):row.homeType?homePath(row):row.cat]],
  storage:[['archiveItems',null],['trashItems',null]],
  family:[['people',null]],
  habits:[['habits','habit-open']],
@@ -7517,7 +7519,7 @@ function homeDashboard(rows){
  const recent=rows.slice().sort((a,b)=>(b.updated||0)-(a.updated||0)).slice(0,4);
  return `<div class="card home-hero"><h2>Наш дім</h2><p>${spaces.length} просторів · ${rooms.length} кімнат · ${tasks.length} відкритих справ</p>${homeButton('home41-new','+ Додати простір','','space')}</div>
  <div class="home-grid">${homeDashboardTabs.map(([id,title])=>{
-  const planned=!['rooms','tasks','clean','items','expenses'].includes(id);
+  const planned=!['rooms','tasks','clean','items','expenses','appliances'].includes(id);
   return `<article class="card home-tile"><h3>${title}</h3>${planned?'<p class="sub">Заплановано</p>':homeButton('home41-tab','Відкрити','',id)}</article>`;
  }).join('')}</div>
  <h3>Простори</h3><div class="home-grid">${spaces.map(homeTile).join('')||'<p class="sub">Створіть перший простір, щоб додати кімнати.</p>'}</div>
@@ -7552,6 +7554,7 @@ V.home=()=>{
  let body;
  if(tab==='legacy')body=legacyHome();
  else if(tab==='clean')body=choreSpace();
+ else if(tab==='appliances')body=deviceScreen();
  else if(tab==='dashboard')body=homeDashboard(current);
  else if(['items','rooms','places'].includes(tab))body=homeCatalog(tab,current,filters);
  else if(tab==='archive')body=`<div class="home-grid">${rows.filter(row=>!homeModel.active(row)).map(homeTile).join('')||'<p>Архів порожній.</p>'}</div>`;
@@ -7559,7 +7562,7 @@ V.home=()=>{
  else body=`<div class="card home-panel"><h3>Витрати на дім</h3><p>${esc(homeMoney(homeModel.totals(rows,operations)))}</p>
  <h3>Орієнтовна вартість інвентарю</h3><p>${esc(homeMoney(homeStockValue(rows)))}</p>
  ${rows.filter(r=>r.homeType==='room').map(r=>`<p>${esc(r.title)} · ${esc(homeMoney(homeModel.totals(rows,operations,r.id)))}</p>`).join('')}</div>`;
- return `<div class="home41"><div class="actions">${[['dashboard','Огляд'],['rooms','Кімнати'],['clean','Прибирання'],['items','Інвентар'],['places','Зберігання'],['expenses','Витрати'],['archive','Архів'],['legacy','Попередні записи']].map(([id,title])=>homeButton('home41-tab',title,'',id)).join('')}</div>${Cloud.hh&&!CFG.homeSpace?'<p class="sub">Нові домашні записи зберігаються на цьому пристрої.</p>':''}${body}</div>`;
+ return `<div class="home41"><div class="actions">${[['dashboard','Огляд'],['rooms','Кімнати'],['clean','Прибирання'],['appliances','Техніка'],['items','Інвентар'],['places','Зберігання'],['expenses','Витрати'],['archive','Архів'],['legacy','Попередні записи']].map(([id,title])=>homeButton('home41-tab',title,'',id)).join('')}</div>${Cloud.hh&&!CFG.homeSpace?'<p class="sub">Нові домашні записи зберігаються на цьому пристрої.</p>':''}${body}</div>`;
 };
 ACT['home41-tab']=button=>{U.home41={tab:button.dataset.v};render()};
 ACT['home41-layout']=()=>{const filters=homeFilterState();filters.list=!filters.list;render()};
@@ -7692,6 +7695,7 @@ function homeDetail(row){
  ${homeModel.active(row)?create.map(type=>homeButton('home41-new','+ '+homeModel.types[type],row.id,type)).join(''):''}</div>
  ${children.length?`<div class="home-grid">${children.map(homeTile).join('')}</div>`:''}
  ${row.homeType==='room'?choreRoomPanel(row):''}
+ ${row.homeType==='item'?homeButton(row.appliance?'device-open':'device-edit',row.appliance?'Дані техніки':'Додати дані техніки',row.id):''}
  ${row.homeType!=='place'?`<div class="actions">${homeButton('home41-create-link','+ Справа',row.id,'tasks')}
  ${homeButton('home41-create-link','+ Нагадування',row.id,'reminder')}
  ${homeButton('home41-create-link','+ Нотатка',row.id,'notes')}
@@ -7791,7 +7795,12 @@ FORMS.tx=async(fd,form)=>{
  const operation=find(S.finTx,fd.get('draftId'));
  if(!homeLinkVisible('finTx',operation,row)){S=before;return homeFail('Витрата має бути доступною для цього запису')}
  homeAttach(row,'finTx',operation.id);
- if(homePersist(before)){render();homeDetail(row)}
+ if(form.dataset.deviceRecord){
+  const [,kind,id]=deviceRecordKey(form.dataset.deviceRecord),entry=find(row.appliance?.[kind]||[],id);
+  if(!entry){S=before;return homeFail('Запис ремонту недоступний')}
+  entry.txIds=[...new Set([...(entry.txIds||[]),operation.id])];
+ }
+ if(homePersist(before)){render();form.dataset.deviceRecord?deviceDetail(row):homeDetail(row)}
 };
 quickTitles.homeItem='Домашню річ';
 conversions.homeItems='homeItem';
@@ -7826,6 +7835,10 @@ const chorePerson=id=>id?find(chorePeople(),id)?.name||'Потрібно при�
 const choreContext=rule=>[homeRow(rule.spaceId)?.title,...(rule.roomIds||[]).map(id=>homeRow(id)?.title)].filter(Boolean).join(' · ');
 function chorePaused(row){
  const rule=row.rule;
+ if(row.chore.deviceId){
+  const item=device(row.chore.deviceId),room=item&&homeRow(item.roomId);
+  return row.chore.paused||appliances.inactive(item)||!room||!homeModel.active(room)||!homeModel.active(homeRow(room.spaceId)||{archived:true});
+ }
  return row.chore.paused||!!rule.spaceId&&(!homeRow(rule.spaceId)||!homeModel.active(homeRow(rule.spaceId)))||
   (rule.roomIds||[]).some(id=>!homeRow(id)||!homeModel.active(homeRow(id)));
 }
@@ -7938,10 +7951,10 @@ ACT['chore-tab']=button=>{U.chores={...U.chores,tab:button.dataset.v};homeFilter
 ACT['chore-week']=button=>{U.chores.week=addDays(U.chores.week||weekStart(today()),Number(button.dataset.v));render()};
 FORMS['chore-history']=fd=>{U.chores.filter=Object.fromEntries(fd);render()};
 function choreEditor(root,row,pre={}){
- const rule=row?.rule||root?.chore.segments?.at(-1)||pre,people=chorePeople().map(p=>[p.id,p.name]);
+ const deviceId=root?.chore.deviceId||pre.deviceId||'',rule=row?.rule||root?.chore.segments?.at(-1)||pre,people=chorePeople().map(p=>[p.id,p.name]);
  const categories=[...new Set([...choreCategories,...choreRoots().flatMap(task=>task.chore.segments?.map(segment=>segment.category)||[])].filter(Boolean))];
  openModal(root?'Редагувати обов’язок':'Новий домашній обов’язок',`<form class="fgrid" data-form="chore-rule">
- <input type="hidden" name="id" value="${esc(root?.id||'')}"><input type="hidden" name="index" value="${row?.index??0}">
+ <input type="hidden" name="deviceId" value="${esc(deviceId)}"><input type="hidden" name="id" value="${esc(root?.id||'')}"><input type="hidden" name="index" value="${row?.index??0}">
  <input type="hidden" name="inbox" value="${esc(pre.inbox||'')}"><input type="hidden" name="profile" value="${esc(profileIdentity())}">
  ${homeInput('Назва','title',row?.title||rule.title||root?.title,'text','required maxlength="120"')}
  ${homeSelect('Категорія','category',categories,rule.category)}${homeInput('Власна категорія','customCategory')}
@@ -7984,8 +7997,10 @@ FORMS['chore-rule']=fd=>{
  if(val('profile')!==profile||!val('title'))return;
  const id=val('id'),root=find(choreRoots(),id),index=Number(val('index')),row=root&&chores.resolve(root,index);
  if(id&&!root)return;
+ const deviceId=root?.chore.deviceId||val('deviceId'),appliance=device(deviceId);
+ if(deviceId&&!appliance)return homeFail('Пристрій недоступний');
  const scope=val('scope'),people=chorePeople(),personIds=new Set(people.map(person=>person.id));
- const privateRecord=root?root.private:fd.has('private'),space=homeRow(val('spaceId')),rooms=fd.getAll('room').map(id=>homeRow(id));
+ const privateRecord=root?root.private:appliance?appliance.private:fd.has('private'),space=homeRow(val('spaceId')),rooms=fd.getAll('room').map(id=>homeRow(id));
  const accessible=record=>record&&homeModel.active(record)&&(privateRecord||!record.private);
  if(val('spaceId')&&!accessible(space)||rooms.some(room=>!accessible(room)||room.spaceId!==space?.id))
   return homeFail('Оберіть доступний простір і кімнати в ньому. Для сімейного обов’язку потрібні сімейні кімнати.');
@@ -8017,7 +8032,7 @@ FORMS['chore-rule']=fd=>{
  if(root&&scope==='future'){rule.at=index}
  if(root&&scope==='all'&&Number(index)>0&&rule.start===row?.scheduled)rule.start=historical[0]?.start||rule.start;
  task.title=rule.title;task.note=rule.note;task.prio=rule.prio;task.updated=now;
- task.chore={...task.chore,segments:[...historical.filter(segment=>segment.at<rule.at),rule]};
+ task.chore={...task.chore,segments:[...historical.filter(segment=>segment.at<rule.at),rule],...(deviceId?{deviceId}: {})};
  if(!find(S.tasks,taskId))S.tasks.push(task);
  if(!homePersist(before))return;
  if(entry){
@@ -8032,6 +8047,7 @@ function choreDetail(row){
  openModal(row.title,`<div class="home41">${choreCard(row)}
  <p>${esc(row.note||'')}</p>
  ${row.rule.helpers?.length?`<p>Разом · ${esc(row.rule.helpers.map(chorePerson).join(', '))}</p>`:''}
+ ${row.chore.deviceId&&device(row.chore.deviceId)?homeButton('device-open',device(row.chore.deviceId).title,row.chore.deviceId):''}
  ${row.mark.completedAt?`<p>${esc(new Date(row.mark.completedAt).toLocaleString('uk-UA'))} · ${esc(chorePerson(row.mark.performer||row.who))}</p>`:''}
  ${row.mark.comment?`<p>${esc(row.mark.comment)}</p>`:''}
  ${!end?`<form class="fgrid" data-form="chore-occurrence"><input type="hidden" name="id" value="${esc(row.id)}">
@@ -8163,6 +8179,354 @@ const choreWidgets={
 for(const [id,[title,rows]] of Object.entries(choreWidgets)){
  WDEF[id]=title;WLINK[id]='#home';
  WR[id]=()=>rows().slice(0,5).map(row=>homeButton('tedit',id==='choreWho'?chorePerson(row.who)+' · '+row.title:row.title,row.id)).join('')||wempty('Обов’язків немає');
+ DEF_DASH.push({id,size:'M',color:'#a9ead1',hidden:true});
+ if(!S.prefs.dash.some(widget=>widget.id===id))S.prefs.dash.push({...DEF_DASH.at(-1)});
+}
+
+const appliances=window.MPAppliances;
+const deviceRows=()=>homeRows().filter(row=>row.homeType==='item'&&row.appliance);
+const device=id=>deviceRows().find(row=>row.id===id);
+const deviceState=()=>U.appliances||={tab:'all'};
+const deviceTabs={all:'Уся техніка',attention:'Потребує уваги',service:'Обслуговування',warranties:'Гарантії',repairs:'Ремонти',history:'Історія'};
+const deviceKinds={
+ warranties:{type:['Виробника','Магазину','Додаткова','Сервісний контракт'],start:['Початок','date'],end:['Завершення','date'],organization:'Організація',number:'Номер договору або чека',conditions:'Умови',document:['Документ','url'],contact:'Сервісний контакт',note:'Примітки'},
+ supplies:{title:'Назва',model:'Сумісна модель',quantity:['Кількість','number'],unit:'Одиниця',end:['Дата заміни','date'],estimate:['Орієнтовна ціна','number'],url:['Посилання на покупку','url'],note:'Примітки'},
+ faults:{start:['Виявлено','date'],description:'Опис',symptoms:'Симптоми',priority:['Звичайний','Високий','Терміновий'],status:['Нова проблема','Діагностика','Очікує ремонту','У ремонті','Вирішено','Не підлягає ремонту','Закрито без ремонту'],contacted:['Дата звернення','date'],provider:'Виконавець',result:'Результат',end:['Дата рішення','date'],repairId:'Пов’язаний ремонт',note:'Коментарі'},
+ repairs:{start:['Дата звернення','date'],type:'Тип ремонту',description:'Проблема',provider:'Сервіс або майстер',contact:'Контакт',labor:['Роботи','number'],parts:['Деталі','number'],currency:Object.keys(CURS),end:['Завершено','date'],warrantyEnd:['Гарантія на ремонт до','date'],document:['Акт ремонту','url'],receipt:['Чек','url'],result:'Результат',note:'Примітки'}
+};
+const deviceFields={maker:'Виробник',model:'Модель',serial:'Серійний номер',sku:'Артикул',store:'Магазин',start:['Початок експлуатації','date'],life:'Строк служби',installation:'Місце встановлення',manual:['Інструкція','url'],manufacturer:['Сайт виробника','url'],url:['Сторінка товару','url'],receipt:['Чек','url'],note:'Примітки'};
+const deviceHouse=row=>homeRow(row.roomId)?.spaceId||'';
+const deviceThreshold=()=>Number(S.prefs.warrantyWarning)||14;
+const deviceWarranty=entry=>appliances.warranty(entry,today(),deviceThreshold());
+const deviceTitle=(kind,row)=>row.title||row.description||row.organization||row.type||appliances.kinds[kind];
+const deviceMaintenance=(row,from=today(),to=addDays(today(),90))=>choreRows(from,to,{paused:true}).filter(item=>item.chore.deviceId===row.id);
+const deviceOps=()=>S.finTx.filter(tx=>searchable('finTx',tx)&&permittedFinance('finTx',tx,'all'));
+const deviceAmount=(rows,filter)=>homeMoney(appliances.expenses(rows,deviceOps(),filter));
+const deviceAttention=row=>!appliances.inactive(row)&&(appliances.statuses.slice(1,4).includes(row.appliance.status)||
+ (row.appliance.warranties||[]).some(entry=>deviceWarranty(entry)==='Скоро завершиться')||
+ deviceMaintenance(row,addDays(today(),-90),today()).some(item=>!chores.terminal.has(item.status)&&!chorePaused(item)));
+function deviceField(key,spec,value){
+ if(typeof spec==='string')return homeInput(spec,key,value,'text','maxlength="500"');
+ if(spec.length===2&&['date','url','number'].includes(spec[1]))return homeInput(spec[0],key,value,spec[1],spec[1]==='number'?'min="0" step="any"':'');
+ const labels={type:'Тип',status:'Стан',priority:'Пріоритет',currency:'Валюта'};
+ return homeSelect(labels[key]||key,key,spec,value);
+}
+const deviceEvent=(row,title,date=today())=>{row.appliance.events=[...(row.appliance.events||[]),{id:uid(),title,date}]};
+function deviceCard(row){
+ const data=row.appliance,next=deviceMaintenance(row).find(item=>!chorePaused(item)&&!chores.terminal.has(item.status));
+ const warnings=(data.warranties||[]).filter(entry=>deviceWarranty(entry)==='Скоро завершиться');
+ const finished=choreRoots().filter(root=>root.chore.deviceId===row.id).flatMap(root=>Object.values(root.choreMarks||{}))
+  .filter(mark=>mark.status==='done'&&Daily.dateValid(mark.completedOn)).map(mark=>mark.completedOn).sort().at(-1);
+ const progress=next?.due&&finished&&finished<next.due?Math.max(0,Math.min(100,Math.round(100*diffDays(today(),finished)/diffDays(next.due,finished)))):null;
+ return `<article class="card home-tile" style="--room-color:#a9ead1">
+ ${safeImg(row.photo)?`<img class="home-cover" src="${safeImg(row.photo)}" alt="">`:''}
+ <h3>${esc(row.title)}</h3><p class="sub">${esc([homePath(row),data.category,data.maker,data.model].filter(Boolean).join(' · '))}</p>
+ <p><span class="tag">${esc(data.status)}</span></p>
+ ${next?`<p class="sub">Наступне обслуговування · ${esc(next.due||'Без дати')}</p>`:''}
+ ${progress===null?'':`<progress aria-label="Час до обслуговування" max="100" value="${progress}"></progress>`}
+ ${warnings.length?`<p class="sub">Скоро завершиться гарантія · ${warnings.length}</p>`:''}
+ ${homeButton('device-open','Відкрити',row.id)}</article>`;
+}
+function deviceScreen(){
+ const f=deviceState(),tab=f.tab,all=deviceRows();
+ const rows=all.filter(row=>(!f.house||deviceHouse(row)===f.house)&&(!f.id||row.id===f.id)&&
+  (!f.query||norm([row.title,row.appliance.maker,row.appliance.model,row.appliance.category,row.appliance.status,homePath(row),
+   ...(row.appliance.repairs||[]).map(entry=>entry.type||entry.description)].filter(Boolean).join(' ')).includes(norm(f.query))));
+ let content='';
+ if(tab==='history'){const timeline=deviceTimeline(rows);content=timeline?`<ol class="device-timeline">${timeline}</ol>`:'';}
+ else if(tab==='service')content=rows.map(row=>`<section class="card home-panel"><h3>${esc(row.title)}</h3>${deviceServicePanel(row)}</section>`).join('');
+ else if(tab==='warranties'||tab==='repairs')content=rows.map(row=>`<section class="card home-panel"><h3>${esc(row.title)}</h3>${deviceRecords(row,tab)}</section>`).join('');
+ else{
+  const group=new Map();
+  for(const row of rows.filter(row=>tab!=='attention'||deviceAttention(row))){
+   const key={room:homeRow(row.roomId)?.title,category:row.appliance.category,status:row.appliance.status}[f.group]||'';
+   if(!group.has(key))group.set(key,[]);group.get(key).push(row);
+  }
+  content=[...group].map(([key,items])=>`${key?`<h3>${esc(key)}</h3>`:''}<div class="${f.layout==='list'?'home-list':'home-grid'}">${items.map(deviceCard).join('')}</div>`).join('');
+ }
+ return `<section class="card home-hero"><h2>Техніка та обслуговування</h2><p>${all.length} пристроїв · ${all.filter(deviceAttention).length} потребують уваги</p>
+ ${homeButton('device-new','+ Пристрій')}</section>
+ ${Cloud.hh&&!CFG.homeAppliances?'<p class="sub">Дані техніки зберігаються на цьому пристрої до ввімкнення сімейної синхронізації.</p>':''}<nav class="actions">${Object.entries(deviceTabs).map(([id,label])=>homeButton('device-tab',label,'',id)).join('')}</nav>
+ <form class="fgrid card home-panel" data-form="device-filter">
+ ${homeInput('Пошук','query',f.query,'search')}${homeSelect('Простір','house',homeOptions('space'),f.house,'Усі')}
+ ${homeSelect('Пристрій','id',all.map(row=>[row.id,row.title]),f.id,'Усі')}
+ ${homeSelect('Групування','group',[['none','Без груп'],['room','За кімнатою'],['category','За категорією'],['status','За станом']],f.group)}
+ ${homeSelect('Вигляд','layout',[['grid','Картки'],['list','Список']],f.layout)}
+ ${homeInput('Витрати від','from',f.from,'date')}${homeInput('Витрати до','to',f.to,'date')}
+ ${homeSelect('Попереджати про гарантію','warning',[['7','За 7 днів'],['14','За 14 днів'],['30','За 30 днів']],String(deviceThreshold()))}
+ <button class="btn pri f-wide">Застосувати</button></form>
+ <section class="card home-panel"><h3>Підтверджені витрати</h3><p data-device-total>${esc(deviceAmount(rows,f))}</p></section>
+ ${content||'<p class="sub">За цими умовами записів немає.</p>'}`;
+}
+ACT['device-tab']=button=>{deviceState().tab=button.dataset.v;homeFilterState().tab='appliances';if(U.view==='home')render();else go('home')};
+FORMS['device-filter']=fd=>{
+ const f=deviceState();
+ for(const key of ['query','house','id','group','layout','from','to'])f[key]=String(fd.get(key)||'');
+ S.prefs.warrantyWarning=[7,14,30].includes(Number(fd.get('warning')))?Number(fd.get('warning')):14;
+ return 1;
+};
+function deviceEditor(row={},pre={}){
+ const a=row.appliance||{};
+ openModal(row.id?'Дані техніки':'Новий пристрій',`<form class="fgrid" data-form="device-save">
+ <input type="hidden" name="id" value="${esc(row.id||'')}"><input type="hidden" name="profile" value="${esc(profileIdentity())}">
+ <input type="hidden" name="inbox" value="${esc(pre.inbox||'')}"><input type="hidden" name="replace" value="${esc(pre.replace||'')}">
+ ${homeInput('Назва','title',row.title,'text','required maxlength="120"')}
+ ${homeSelect('Категорія','category',appliances.categories,a.category||row.category)}${homeInput('Власна категорія','custom',appliances.categories.includes(a.category)?'':a.category)}
+ ${homeInput('Підкатегорія','subcategory',row.subcategory)}
+ ${homeSelect('Простір','spaceId',homeOptions('space',null,deviceHouse(row)),deviceHouse(row),'Оберіть простір')}
+ ${homeSelect('Кімната','roomId',homeOptions('room',null,row.roomId),row.roomId,'Оберіть кімнату')}
+ ${homeSelect('Стан','status',appliances.statuses,a.status)}${homeSelect('Відповідальний','person',chorePeople().map(p=>[p.id,p.name]),row.person,'Не призначено')}
+ ${homeInput('Дата придбання','acquired',row.acquired,'date')}${homeInput('Ціна','cost',row.cost==null?'':financeLedger.input(row.cost,row.currency||'UAH'),'number','min="0" step="any"')}
+ ${homeSelect('Валюта','currency',Object.keys(CURS),row.currency||'UAH')}
+ ${Object.entries(deviceFields).map(([key,spec])=>deviceField(key,spec,a[key])).join('')}
+ ${homeInput('Опис','description',row.description)}${homeInput('Теги через кому','tags',(row.tags||[]).join(', '))}
+ <label class="f"><span>Фото або обкладинка</span><input type="file" name="photo" accept="image/*"></label>
+ ${row.photo?'<label class="cb"><input type="checkbox" name="removePhoto"> Прибрати фото</label>':''}
+ ${row.id?'':`<label class="cb"><input type="checkbox" name="private" ${pre.inbox||row.private!==false?'checked':''}> Особистий пристрій</label>`}
+ <button class="btn pri f-wide">Зберегти</button></form>`);
+}
+ACT['device-new']=()=>deviceEditor();
+ACT['device-edit']=(_button,id)=>{const row=homeRow(id);if(row?.homeType==='item')deviceEditor(row)};
+function deviceInboxEntry(id){
+ const rows=id?readInbox():null;
+ return {rows,entry:rows?.find(row=>row.id===id&&row.status==='new')};
+}
+function deviceInboxFinish(id,rows,entry){
+ if(!entry)return;
+ entry.status='processed';entry.target={kind:'appliances',id,store:Cloud.profile||KEY,committed:true};
+ if(!writeInbox(profileIdentity(),rows))toast('Запис збережено. Повторіть підтвердження у «Вхідних».','err');
+}
+FORMS['device-save']=async(fd,form)=>{
+ const get=key=>String(fd.get(key)||'').trim(),profile=profileIdentity();
+ if(form.dataset.busy||profile!==get('profile')||!get('title'))return;
+ const prev=homeRow(get('id')),room=homeRow(get('roomId')),space=homeRow(get('spaceId')),inbox=get('inbox'),replace=device(get('replace'));
+ const {rows,entry}=deviceInboxEntry(inbox);
+ const privateRecord=prev?!!prev.private:fd.has('private');
+ if(get('id')&&!prev||inbox&&(!entry||!privateRecord)||get('replace')&&(!replace||!!replace.private!==privateRecord))return homeFail('Запис недоступний');
+ if(room?.homeType!=='room'||space?.homeType!=='space'||room.spaceId!==space.id||!privateRecord&&(room.private||space.private))
+  return homeFail('Оберіть простір і кімнату з відповідним доступом');
+ const currency=get('currency'),cost=get('cost')?financeLedger.parse(get('cost'),currency):prev?.cost??0;
+ if(!Object.hasOwn(CURS,currency)||!Number.isSafeInteger(cost)||cost<0||!appliances.statuses.includes(get('status')))return homeFail('Перевірте валюту, ціну та стан');
+ const data={...prev?.appliance};
+ for(const [key,spec] of Object.entries(deviceFields)){
+  data[key]=get(key);
+  if(Array.isArray(spec)&&spec[1]==='url'&&data[key]&&!safeUrl(data[key]))return homeFail('Вкажіть дійсне вебпосилання');
+ }
+ form.dataset.busy='1';
+ try{
+  let photo=fd.has('removePhoto')?'':prev?.photo||'';
+  const file=fd.get('photo');
+  if(file?.size){
+   if(file.size>8*1024*1024||!file.type.startsWith('image/'))return homeFail('Оберіть зображення до 8 МіБ');
+   try{photo=await resizeImg(file)}catch(_){return homeFail('Не вдалося обробити фото')}
+  }
+  if(!form.isConnected||profile!==profileIdentity()||prev&&homeRow(prev.id)!==prev)return;
+  const before=structuredClone(S),now=Date.now();
+  const base=prev||{id:inbox?'device-inbox-'+inbox:uid(),homeType:'item',category:'Побутова техніка',status:'У використанні',
+   quantity:1,author:Cloud.user?.id||'',private:privateRecord,created:now,roomId:room.id,placeId:''};
+  const row={...homeModel.move(base,room.id,prev?.roomId===room.id?prev.placeId:'',Cloud.user?.id||'',now),
+   title:get('title'),subcategory:get('subcategory'),description:get('description'),acquired:get('acquired'),cost,currency,photo,
+   person:get('person'),updated:now,tags:get('tags').split(',').map(tag=>tag.trim()).filter(Boolean).slice(0,20),
+   appliance:{...data,category:get('custom')||get('category'),status:get('status')}};
+  if(row.appliance.status!==prev?.appliance?.status)deviceEvent(row,'Стан · '+row.appliance.status);
+  if(replace){
+   row.appliance.replaces=replace.id;replace.appliance.replacement=row.id;replace.appliance.status='Замінено';
+   deviceEvent(replace,'Пристрій замінено');deviceEvent(row,'Придбано на заміну');
+  }
+  const existing=homeRow(row.id);
+  if(existing)Object.assign(existing,row);else S.homeItems.push(row);
+  if(homePersist(before)){deviceInboxFinish(row.id,rows,entry);render();deviceDetail(row)}
+ }finally{delete form.dataset.busy}
+};
+function deviceRecords(row,kind){
+ return `<section><h3>${appliances.kinds[kind]}</h3>${(row.appliance[kind]||[]).map(entry=>{
+  const status=kind==='warranties'?deviceWarranty(entry):entry.status||entry.end||'';
+  return `<p><b>${esc(deviceTitle(kind,entry))}</b> · ${esc(status)} ${homeButton('device-record-open','Відкрити',JSON.stringify([row.id,kind,entry.id]))}</p>`;
+ }).join('')||'<p class="sub">Записів немає.</p>'}
+ ${homeButton('device-record-edit','+ Додати',JSON.stringify([row.id,kind,'']))}</section>`;
+}
+function deviceTimeline(rows){
+ return rows.flatMap(row=>{
+  const roots=choreRoots().filter(task=>task.chore.deviceId===row.id);
+  const service=roots.flatMap(task=>[
+   ...task.chore.segments.filter(rule=>rule.start).map(rule=>({id:task.id+':scheduled:'+rule.at,date:rule.start,title:'Заплановано · '+task.title})),
+   ...Object.entries(task.choreMarks||{}).filter(([,mark])=>mark.status==='done').map(([index,mark])=>({id:task.id+':chore:'+index,date:mark.completedOn,title:'Обслуговано · '+mark.title,service:true}))
+  ]);
+  return appliances.history(row,service).map(event=>({...event,row}));
+ }).sort((a,b)=>b.date.localeCompare(a.date)).map(event=>`<li><time>${esc(event.date)}</time> · ${esc(event.row.title)} · ${esc(event.title)}
+ ${event.roomId?' · '+esc(homeRow(event.roomId)?.title||''):''}
+ ${event.service?homeButton('tedit','Відкрити',event.id):''}</li>`).join('');
+}
+function deviceServicePanel(row){
+ const list=deviceMaintenance(row,addDays(today(),-90),addDays(today(),90));
+ const shown=new Map();
+ for(const item of list.filter(item=>!chores.terminal.has(item.status))){
+  if(!shown.has(item.rootId)||shown.get(item.rootId).due<today()&&item.due>=today())shown.set(item.rootId,item);
+ }
+ return `<h3>Обслуговування</h3>${[...shown.values()].map(item=>choreCard(item,true)).join('')||'<p class="sub">Графіків у цьому періоді немає.</p>'}
+ <div class="actions">${!appliances.inactive(row)?homeButton('device-service','+ Робота',row.id)+homeButton('device-service-presets','Шаблони',row.id):''}
+ ${homeButton('goday','Календар').replace('data-v=""','data-d="'+today()+'"')}</div>`;
+}
+function deviceDetail(row){
+ const a=row.appliance;
+ openModal(row.title,`<div class="home41">
+ ${safeImg(row.photo)?`<img class="home-cover" src="${safeImg(row.photo)}" alt="">`:''}
+ <p>${esc([a.status,homePath(row),a.category,row.subcategory].filter(Boolean).join(' · '))}</p>
+ <dl>${[...Object.entries(deviceFields),['acquired',['Придбано']],['person',['Відповідальний']]].map(([key,spec])=>{
+  const value=key==='acquired'?row.acquired:key==='person'?chorePerson(row.person):a[key];
+  const label=Array.isArray(spec)?spec[0]:spec;
+  return value?`<dt>${label}</dt><dd>${Array.isArray(spec)&&spec[1]==='url'?deviceLink(value):esc(value)}</dd>`:'';
+ }).join('')}</dl>
+ <p>${esc(row.description||'')}</p><p>Заявлена ціна · ${esc(money(row.cost,row.currency))} · Підтверджені витрати · ${esc(deviceAmount([row]))}</p>
+ <div class="actions">${homeButton('device-edit','Редагувати',row.id)}${homeButton('home41-detail','Інвентар',row.id)}
+ ${homeButton('device-replace','Придбано заміну',row.id)}${homeButton('device-shopping','Замінити пристрій',row.id,'replacement')}
+ ${homeButton('device-shopping','Купити запчастину',row.id,'part')}${homeButton('device-shopping','Додати до покупок',row.id)}
+ ${homeButton('home41-link','Пов’язати витрату',row.id,'finTx')}${homeButton('home41-expense','Записати витрату',row.id)}</div>
+ ${[a.replaces,a.replacement].filter(id=>device(id)).map(id=>homeButton('device-open',device(id).title,id)).join('')}
+ ${deviceServicePanel(row)}${Object.keys(deviceKinds).map(kind=>deviceRecords(row,kind)).join('')}
+ <section><h3>Історія</h3><ol class="device-timeline">${deviceTimeline([row])||'<li>Подій немає.</li>'}</ol></section></div>`);
+}
+const deviceLink=url=>safeUrl(url)?`<a href="${esc(safeUrl(url))}" rel="noopener noreferrer" target="_blank">Відкрити посилання</a>`:'';
+ACT['device-open']=(_button,id)=>{const row=device(id);if(row)deviceDetail(row)};
+ACT['device-replace']=(_button,id)=>{const row=device(id);if(row)deviceEditor({private:!!row.private,roomId:row.roomId},{replace:id})};
+function deviceRecordKey(value){
+ try{return JSON.parse(value)}catch(_){return []}
+}
+function deviceRecordEditor(row,kind,key,inbox=''){
+ const entry=find(row.appliance[kind]||[],key)||{},fields=deviceKinds[kind];
+ openModal(appliances.kinds[kind],`<form data-form="device-record" class="fgrid">
+ <input type="hidden" name="key" value="${esc(JSON.stringify([row.id,kind,key]))}">
+ <input type="hidden" name="profile" value="${esc(profileIdentity())}"><input type="hidden" name="inbox" value="${esc(inbox)}">
+ ${Object.entries(fields).map(([name,spec])=>name==='repairId'?homeSelect(spec,name,(row.appliance.repairs||[]).map(record=>[record.id,deviceTitle('repairs',record)]),entry[name],'Без ремонту'):
+ deviceField(name,spec,entry[name]??(name==='start'?today():name==='currency'?(row.currency||'UAH'):''))).join('')}
+ <button class="btn pri f-wide">Зберегти</button></form>`);
+}
+ACT['device-record-edit']=(_button,value)=>{const [id,kind,key]=deviceRecordKey(value),row=device(id);if(row&&Object.hasOwn(deviceKinds,kind))deviceRecordEditor(row,kind,key)};
+ACT['device-record-open']=(_button,value)=>{
+ const [id,kind,key]=deviceRecordKey(value),row=device(id),entry=find(row?.appliance[kind]||[],key);
+ if(!entry)return;
+ const label=spec=>typeof spec==='string'?spec:spec.length===2?spec[0]:'';
+ openModal(deviceTitle(kind,entry),`<div class="home41"><dl>${Object.entries(deviceKinds[kind]).filter(([name])=>entry[name]&&name!=='repairId').map(([name,spec])=>
+ `<dt>${esc(label(spec)||({type:'Тип',priority:'Пріоритет',status:'Стан',currency:'Валюта'}[name]||''))}</dt>
+ <dd>${Array.isArray(spec)&&spec[1]==='url'?deviceLink(entry[name]):esc(entry[name])}</dd>`).join('')}</dl>
+ ${kind==='warranties'?'<p>'+esc(deviceWarranty(entry))+'</p>':''}
+ <div class="actions">${homeButton('device-record-edit','Редагувати',value)}
+ ${kind==='supplies'?homeButton('device-shopping','Купити витратні матеріали',id,key):''}
+ ${kind==='faults'&&entry.repairId?homeButton('device-record-open','Пов’язаний ремонт',JSON.stringify([id,'repairs',entry.repairId])):''}
+ ${kind==='repairs'?homeButton('device-record-expense','Записати витрату',value):''}
+ ${['supplies','repairs','faults'].includes(kind)?homeButton('device-record-link','Пов’язати запис',value):''}</div>
+ ${Object.entries({txIds:['finTx','txedit'],taskIds:['tasks','tedit'],shopIds:['shop','home41-shop-open']}).flatMap(([field,[collection,action]])=>
+ (entry[field]||[]).map(id=>find(S[collection],id)).filter(target=>homeLinkVisible(collection,target,row))
+  .map(target=>homeButton(action,target.title||target.name||target.payee||money(target.amount,target.cur),target.id))).join('')}
+ </div>`);
+};
+FORMS['device-record']=fd=>{
+ const [id,kind,key]=deviceRecordKey(fd.get('key')),row=device(id),fields=deviceKinds[kind];
+ if(!row||!fields||fd.get('profile')!==profileIdentity())return;
+ const inbox=fd.get('inbox'),{rows,entry:source}=deviceInboxEntry(inbox);
+ if(inbox&&(!source||!row.private))return homeFail('Для «Вхідних» виберіть особистий пристрій');
+ const previous=find(row.appliance[kind]||[],key);
+ if(key&&!previous)return;
+ const entry={...previous,id:previous?.id||(inbox?'device-fault-'+inbox:uid())};
+ for(const [name,spec] of Object.entries(fields)){
+  const value=String(fd.get(name)||'').trim();
+  if(Array.isArray(spec)&&spec[1]==='url'&&value&&!safeUrl(value))return homeFail('Перевірте посилання');
+  if(Array.isArray(spec)&&spec[1]==='number'&&value&&(!Number.isFinite(Number(value))||Number(value)<0))return homeFail('Перевірте кількість і вартість');
+  entry[name]=value;
+ }
+ if(entry.start&&entry.end&&entry.end<entry.start||kind==='supplies'&&!entry.title||kind==='faults'&&(!entry.start||!entry.description)||kind==='repairs'&&(!entry.start||!entry.description)||
+  entry.repairId&&!find(row.appliance.repairs||[],entry.repairId))return homeFail('Заповніть опис і перевірте дати та зв’язки');
+ const before=structuredClone(S);
+ row.appliance[kind]=appliances.upsert(row.appliance[kind]||[],entry);
+ if(!previous||previous.end!==entry.end||previous.status!==entry.status){
+  const title={warranties:'Гарантія',supplies:previous?'Заміна витратного матеріалу':'Додано витратний матеріал',faults:'Несправність',repairs:entry.end?'Ремонт завершено':'Ремонт розпочато'}[kind];
+  deviceEvent(row,title+' · '+deviceTitle(kind,entry),kind==='repairs'&&entry.end||entry.start||today());
+ }
+ if(!appliances.inactive(row)){
+  if(kind==='faults'&&deviceKinds.faults.status.slice(0,4).includes(entry.status))row.appliance.status='Потребує ремонту';
+  if(kind==='repairs'){
+   row.appliance.status=entry.end?'Працює':'У ремонті';
+   for(const fault of row.appliance.faults||[])if(fault.repairId===entry.id){fault.status=entry.end?'Вирішено':'У ремонті';fault.end=entry.end;fault.result=entry.result}
+  }
+ }
+ row.updated=Date.now();
+ if(homePersist(before)){deviceInboxFinish(row.id,rows,source);render();deviceDetail(row)}
+};
+ACT['device-record-link']=(_button,value)=>{
+ const [id,kind,key]=deviceRecordKey(value),row=device(id),entry=find(row?.appliance[kind]||[],key);if(!entry)return;
+ openModal('Пов’язати запис',`<form class="fgrid" data-form="device-record-link">
+ <input type="hidden" name="key" value="${esc(value)}">
+ ${Object.entries({finTx:'Витрата',tasks:'Справа',shop:'Покупка'}).map(([collection,title])=>homeSelect(title,collection,S[collection].filter(target=>homeLinkVisible(collection,target,row))
+ .map(target=>[target.id,target.title||target.name||target.payee||money(target.amount,target.cur)]),'','Без змін')).join('')}
+ <button class="btn pri f-wide">Зберегти</button></form>`);
+};
+FORMS['device-record-link']=fd=>{
+ const [id,kind,key]=deviceRecordKey(fd.get('key')),row=device(id),entry=find(row?.appliance[kind]||[],key);if(!entry)return;
+ const before=structuredClone(S);
+ for(const [collection,field] of Object.entries({finTx:'txIds',tasks:'taskIds',shop:'shopIds'})){
+  const target=find(S[collection],fd.get(collection));
+  if(homeLinkVisible(collection,target,row))entry[field]=[...new Set([...(entry[field]||[]),target.id])];
+ }
+ if(homePersist(before)){render();deviceDetail(row)}
+};
+ACT['device-record-expense']=(_button,value)=>{
+ const [id,kind,key]=deviceRecordKey(value),row=device(id);
+ if(!find(row?.appliance[kind]||[],key))return;
+ ACT['home41-expense'](null,id);
+ const form=$('#mb form[data-form="tx"]');if(form)form.dataset.deviceRecord=value;
+};
+ACT['device-shopping']=(button,id)=>{
+ const row=device(id),kind=button.dataset.v,supply=find(row?.appliance.supplies||[],kind);if(!row)return;
+ openModal('Додати до покупок',`<form data-form="device-shopping" class="fgrid">
+ <input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="supply" value="${esc(supply?.id||'')}">
+ ${homeInput('Назва','name',supply?.title||(kind==='replacement'?'Заміна · '+row.title:kind==='part'?'Запчастина · '+row.title:''),'text','required')}${homeInput('Кількість','qty',supply?.quantity)}
+ <button class="btn pri f-wide" >Додати до списку</button></form>`);
+};
+FORMS['device-shopping']=fd=>{
+ const row=device(fd.get('id'));if(!row)return;
+ const before=structuredClone(S),shop=addShopItem({name:fd.get('name'),qty:fd.get('qty'),cat:'household',private:row.private});if(!shop)return;
+ homeAttach(row,'shop',shop.id);
+ const supply=find(row.appliance.supplies||[],fd.get('supply'));if(supply)supply.shopIds=[...new Set([...(supply.shopIds||[]),shop.id])];
+ if(homePersist(before)){render();deviceDetail(row);toast('Додано до покупок')}
+};
+const devicePresets=[
+ ['Очистити фільтр пральної машини',30],['Очистити посудомийну машину',30],['Розморозити морозильну камеру',180],
+ ['Замінити фільтр води',90],['Обслужити кондиціонер',365],['Очистити пилосос',30],
+ ['Замінити фільтр очищувача повітря',90],['Перевірити резервне живлення',90],['Очистити комп’ютерну техніку',180]];
+function deviceServiceEditor(row,preset,inbox=''){
+ choreEditor(null,null,{deviceId:row.id,spaceId:deviceHouse(row),roomIds:[row.roomId],inbox,
+  start:today(),title:preset?.[0]||'',mode:preset?'after':'once',every:preset?.[1]||1,unit:'day',person:row.person});
+}
+ACT['device-service']=(_button,id)=>{const row=device(id);if(row&&!appliances.inactive(row))deviceServiceEditor(row)};
+ACT['device-service-presets']=(_button,id)=>openModal('Шаблони обслуговування',devicePresets.map(([label],index)=>homeButton('device-service-preset',label,id,String(index))).join(''));
+ACT['device-service-preset']=(button,id)=>{const row=device(id);if(row&&!appliances.inactive(row))deviceServiceEditor(row,devicePresets[Number(button.dataset.v)])};
+Object.assign(quickTitles,{appliance:'Пристрій',deviceFault:'Несправність техніки',deviceService:'Обслуговування техніки'});
+Object.assign(conversions,{appliances:'appliance',deviceFault:'deviceFault',deviceService:'deviceService'});
+const deviceInboxPrevious=ACT.inboxtarget;
+ACT.inboxtarget=(button,id)=>{
+ const action=button.dataset.v;
+ if(!['appliances','deviceFault','deviceService'].includes(action))return deviceInboxPrevious(button,id);
+ const {entry}=deviceInboxEntry(id);if(!entry)return;
+ if(action==='appliances'){deviceEditor({title:entry.text.split('\n')[0].slice(0,120)},{inbox:id});return}
+ openModal('Оберіть особистий пристрій',deviceRows().filter(row=>row.private).map(row=>
+  homeButton('device-inbox-device',row.title,JSON.stringify([action,id,row.id]))).join('')||'<p>Спочатку додайте особистий пристрій.</p>');
+};
+ACT['device-inbox-device']=(_button,value)=>{
+ const [action,id,rowId]=deviceRecordKey(value),row=device(rowId);
+ if(!row?.private||!deviceInboxEntry(id).entry)return;
+ if(action==='deviceFault')deviceRecordEditor(row,'faults','',id);
+ else if(!appliances.inactive(row))deviceServiceEditor(row,null,id);
+};
+const deviceWidgets={
+ deviceAttention:['Техніка, що потребує уваги',()=>deviceRows().filter(deviceAttention).map(row=>homeButton('device-open',row.title,row.id))],
+ deviceUpcoming:['Найближче обслуговування',()=>choreRows(today(),addDays(today(),30)).filter(row=>row.chore.deviceId&&!chores.terminal.has(row.status)).map(row=>homeButton('tedit',row.title+' · '+row.due,row.id))],
+ deviceWarranty:['Гарантії завершуються',()=>deviceRows().filter(row=>!appliances.inactive(row)).flatMap(row=>
+  (row.appliance.warranties||[]).filter(entry=>deviceWarranty(entry)==='Скоро завершиться').map(entry=>homeButton('device-record-open',row.title+' · '+entry.end,JSON.stringify([row.id,'warranties',entry.id]))))],
+ deviceRepairs:['Активні ремонти',()=>deviceRows().flatMap(row=>(row.appliance.repairs||[]).filter(entry=>!entry.end).map(entry=>homeButton('device-record-open',row.title,JSON.stringify([row.id,'repairs',entry.id]))))],
+ deviceExpenses:['Витрати на техніку',()=>[homeButton('device-tab',deviceAmount(deviceRows()),'','all')]]
+};
+for(const [id,[title,rows]] of Object.entries(deviceWidgets)){
+ WDEF[id]=title;WLINK[id]='#home';WR[id]=()=>rows().slice(0,5).join('')||wempty('Записів немає');
  DEF_DASH.push({id,size:'M',color:'#a9ead1',hidden:true});
  if(!S.prefs.dash.some(widget=>widget.id===id))S.prefs.dash.push({...DEF_DASH.at(-1)});
 }
