@@ -24,7 +24,7 @@
   return rule.assign==='any'||rule.assign==='manual'?'':rule.person||'';
  }
  const key=(id,index)=>id+':chore:'+index;
- function* instances(task,through,indexLimit=100000){
+ function* instances(task,through,indexLimit=100000,includeThrough=-1){
   const segments=task.chore?.segments,marks=task.choreMarks||{};
   if(!Array.isArray(segments))return;
   for(let segment=0;segment<segments.length;segment++){
@@ -34,7 +34,7 @@
    let index=rule.at,day=rule.start,slot=0;
    while(index<end&&index<=indexLimit){
     const mark=marks[index]||{},due=mark.date||day;
-    if(through&&day&&day>through&&!Object.hasOwn(marks,index))break;
+    if(through&&day&&day>through&&index>includeThrough)break;
     yield {...task,rootId:task.id,id:key(task.id,index),index,scheduled:day,due,time:mark.time??times[slot],
      who:mark.who??assigned(rule,index,day),title:mark.title||rule.title||task.title,
      note:mark.note??rule.note??task.note,rule,done:mark.status==='done',status:mark.status||'todo',mark};
@@ -52,7 +52,7 @@
   const marks=task.choreMarks||{};
   const moved=Object.entries(marks).filter(([,value])=>value.date&&value.date>=from&&value.date<=to).map(([index])=>Number(index));
   const limit=Math.max(-1,...moved);
-  return Array.from(instances(task,limit<0?to:null,limit<0?100000:Math.min(100000,Math.max(limit,0)+5000)))
+  return Array.from(instances(task,to,100000,limit))
    .filter(row=>!row.due||row.due>=from&&row.due<=to);
  }
  function resolve(task,index){
