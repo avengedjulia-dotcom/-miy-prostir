@@ -180,3 +180,16 @@
  }
  Object.assign(exchange,{identity,fingerprint,index,classify,amountParts,pair});
 })(typeof window==='undefined'?globalThis:window);
+
+;((global)=>{
+ const csvNumber=value=>({decimal:String(value)});
+ function safeCell(cell){
+  if(cell&&typeof cell==='object'&&/^-?\d+(?:\.\d+)?$/.test(cell.decimal))return cell.decimal;
+  const value=String(cell??'');
+  return /^[\s\uFEFF]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]|^[\t\r\n]/u.test(value)?"'"+value:value;
+ }
+ function csv(rows,separator=';'){
+  return '\uFEFF'+rows.map(row=>row.map(cell=>'"'+safeCell(cell).replaceAll('"','""')+'"').join(separator)).join('\r\n')+'\r\n';
+ }
+ Object.assign(global.MPExchange,{csv,csvNumber,safeCell});
+})(typeof window==='undefined'?globalThis:window);
