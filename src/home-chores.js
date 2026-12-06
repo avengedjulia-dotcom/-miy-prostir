@@ -47,7 +47,7 @@
     if(rule.mode==='once'&&slot+1>=times.length)break;
     if(rule.mode==='after'){
      if(!terminal.has(mark.status))break;
-     day=following(mark.status==='done'?mark.completedOn:mark.date||day,rule);
+     day=task.chore.plantId&&mark.nextCheck||following(mark.status==='done'?mark.completedOn:mark.date||day,rule);
     }else if(++slot>=times.length){slot=0;day=following(day,rule)}
     if(!day||!date.dateValid(day))break;
     index++;

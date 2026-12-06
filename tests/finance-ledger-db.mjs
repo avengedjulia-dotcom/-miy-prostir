@@ -444,6 +444,28 @@ try {
  await as(2);
  assert.equal((await db.query('select id from public.items where id in ($1,$2)',[buddy.id,rx.id])).rows.length,0);
  console.log('Pets SQL: role isolation, shared author, stale revision, repeated acknowledgement and logical dose uniqueness');
+ await db.exec('reset role');
+ await load('supabase-stage48-plants.sql');
+ await load('supabase-stage48-plants.sql');
+ await as(0);
+ const fern=item('homeItems','test-fern',{title:'Test fern',private:false,plant:{status:'Активна',supplies:[{id:'soil',unit:'l',quantity:'5'}]}});
+ const hiddenFern=item('homeItems','private-fern',{title:'Private fern',private:true,plant:{status:'Активна'}},{private:true});
+ const fernCare=item('tasks','fern-water',{title:'Water fern',cat:'home',private:false,chore:{plantId:'test-fern',segments:[{...plan,category:'Полив',times:[]}]}});
+ await write(fern,hiddenFern,fernCare);
+ const watered={status:'done',scheduled:date,time:'',completedOn:date,completedAt:date+'T09:00:00Z',completedBy:users[0],
+  use:{id:'soil',amount:'1.5',unit:'l'}};
+ const markFern={...fernCare,expected:1,data:{...fernCare.data,choreMarks:{0:watered}}};
+ await assert.rejects(write({...markFern,data:{...markFern.data,choreMarks:{0:{...watered,use:{id:'soil',amount:'1',unit:'ml'}}}}}),{code:'23514'});
+ const firstWater=await write(markFern);
+ assert.deepEqual((await write(markFern)).rows,firstWater.rows);
+ await as(1);
+ assert.equal((await db.query("select data->'choreMarks'->'0'->>'completedBy' author from public.items where id=$1",[fernCare.id])).rows[0].author,users[0]);
+ assert.equal((await db.query('select id from public.items where id=$1',[hiddenFern.id])).rows.length,0);
+ await assert.rejects(write({...markFern,data:{...markFern.data,choreMarks:{0:{...watered,completedBy:users[1]}}}}),{code:'40001'});
+ await assert.rejects(write(item('tasks','wrong-fern',{title:'Private link',private:false,chore:{plantId:'private-fern',segments:[plan]}})),{code:'23514'});
+ await as(2);
+ assert.equal((await db.query('select id from public.items where id in ($1,$2)',[fern.id,fernCare.id])).rows.length,0);
+ console.log('Plants SQL: migration replay, shared author, private scope, stale revision and incompatible stock units');
  console.log('Documents SQL: pending/ready gate, family and private metadata and paths, spoofed upload, outsider and anonymous denied');
  console.log('Utilities SQL: migration replay, duplicate reading and over-allocation rejection, family and outsider access');
  console.log('Renovation SQL: idempotent migration, cycle rejection, private nested link rejection and family/outsider access');
