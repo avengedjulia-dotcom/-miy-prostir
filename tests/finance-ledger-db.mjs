@@ -421,6 +421,29 @@ try {
  assert.equal((await db.query('select name from storage.objects')).rows.length,0);
  await db.exec('reset role; set role anon');
  assert.equal((await db.query('select name from storage.objects')).rows.length,0);
+ await db.exec('reset role');
+ await load('supabase-stage47-pets.sql');
+ await load('supabase-stage47-pets.sql');
+ await as(0);
+ const buddy=item('homeItems','pet-buddy',{title:'Test dog',private:false,pet:{status:'Активний'}});
+ const secretPet=item('homeItems','pet-personal',{title:'Private test dog',private:true,pet:{status:'Активний'}},{private:true});
+ const plan={at:0,start:date,mode:'daily',every:1,unit:'day',times:['08:30','20:30'],days:[]};
+ const rx=item('tasks','pet-rx',{title:'Test medicine',cat:'home',private:false,chore:{petId:'pet-buddy',segments:[plan],
+  med:{rx:'pet-rx',unit:'tablet',draft:false,slots:[{time:'08:30',dose:'1/4'},{time:'20:30',dose:'1/2'}]}}});
+ await write(buddy,secretPet,rx);
+ const dose={status:'done',scheduled:date,time:'08:30',dose:'1/4',doseUnit:'tablet',rxVersion:'pet-rx',
+  completedOn:date,completedAt:date+'T08:32:00Z',completedBy:users[0]};
+ const doneRx={...rx,expected:1,data:{...rx.data,choreMarks:{0:dose}}};
+ const accepted=await write(doneRx);
+ assert.deepEqual((await write(doneRx)).rows,accepted.rows);
+ await as(1);
+ assert.equal((await db.query("select data->'choreMarks'->'0'->>'completedBy' author from public.items where id=$1",[rx.id])).rows[0].author,users[0]);
+ assert.equal((await db.query('select id from public.items where id=$1',[secretPet.id])).rows.length,0);
+ await assert.rejects(write({...doneRx,data:{...doneRx.data,choreMarks:{0:{...dose,completedBy:users[1]}}}}),{code:'40001'});
+ await assert.rejects(write({...doneRx,expected:2,data:{...doneRx.data,choreMarks:{0:dose,1:{...dose,completedBy:users[1]}}}}),{code:'23514'});
+ await as(2);
+ assert.equal((await db.query('select id from public.items where id in ($1,$2)',[buddy.id,rx.id])).rows.length,0);
+ console.log('Pets SQL: role isolation, shared author, stale revision, repeated acknowledgement and logical dose uniqueness');
  console.log('Documents SQL: pending/ready gate, family and private metadata and paths, spoofed upload, outsider and anonymous denied');
  console.log('Utilities SQL: migration replay, duplicate reading and over-allocation rejection, family and outsider access');
  console.log('Renovation SQL: idempotent migration, cycle rejection, private nested link rejection and family/outsider access');
