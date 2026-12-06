@@ -52,3 +52,11 @@ test('menu shortage and usage-based forecast ignore reservations and transfers',
  item=i.append(item,movement('reserved','reserve','a','200'));
  assert.deepEqual(i.demand(item,'600','г','2026-12-06'),{needed:i.quantity('600'),available:i.quantity('400'),reserved:i.quantity('200'),missing:i.quantity('200')});
 });
+test('five positions sharing one receipt refer to one financial operation',()=>{
+ const home={window:{}};
+ require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../src/home-space.js'),'utf8'),home);
+ const items=Array.from({length:5},(_,index)=>receive({unit:'шт'},'a'+index,'1',{tx:'receipt'}));
+ const totals=home.window.MPHome.totals([{txIds:i.financialReferences(items)}],
+  [{id:'receipt',type:'expense',amount:100000,cur:'UAH'}]);
+ assert.equal(totals.UAH,100000);
+});

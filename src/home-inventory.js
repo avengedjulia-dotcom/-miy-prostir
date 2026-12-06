@@ -107,8 +107,11 @@
   const actual=project(item).actual;
   return {days,average:Number(consumed)/Number(scale)/days,left:Number(actual)*days/Number(consumed)};
  }
+ function financialReferences(items){
+  return [...new Set(items.flatMap(item=>(item.moves||[]).map(move=>move.meta?.tx).filter(Boolean)))];
+ }
  function legacyId(kind,parent,id){
   return 'inv-'+[kind,parent,id].map(key=>encodeURIComponent(key||'')).join(':');
  }
- global.MPInventory={units,quantity,format,convert,project,append,offer,demand,forecast,legacyId};
+ global.MPInventory={units,quantity,format,convert,project,append,offer,demand,forecast,financialReferences,legacyId};
 })(typeof window==='undefined'?globalThis:window);

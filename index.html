@@ -4138,6 +4138,9 @@ FORMS['daily-backup']=async (fd,form)=>{
  finally{delete form.dataset.busy}
 };
 function compatibleBackup(data){
+ try{
+  for(const row of data?.state?.homeItems||[])if(row.inventory)inventory.project(row.inventory);
+ }catch(_){return false}
  return data?.schema===1&&data.scope===backupScope()&&data.mode===backupMode()&&data.prefs&&
   typeof data.prefs==='object'&&!Array.isArray(data.prefs)&&Array.isArray(data.inbox)&&Array.isArray(data.drafts)&&
   (data.mode==='profile'||MPFinanceIntegrity.validBackupState(data.state,blank()));
@@ -11379,6 +11382,9 @@ function invScreen(){
   return (!invGroups[tab]||row.inventory.group===tab)&&(tab!=='low'||low)&&(tab!=='expiry'||expiry.length)&&
    (tab!=='reserve'||balance.reserved>0n)&&(!state.place||[...balance.lots.values()].some(lot=>lot.place===state.place&&lot.actual>0n));
  }).sort((a,b)=>state.sort==='recent'?(b.updated||0)-(a.updated||0):a.title.localeCompare(b.title,'uk'));
+ const financeRows=Cloud.hh?rows.filter(row=>!row.private):rows;
+ const financialTotal=homeModel.totals([{txIds:inventory.financialReferences(financeRows.map(row=>row.inventory))}],
+  deviceOps().filter(tx=>!Cloud.hh||!Cloud.isPriv('finTx',tx)));
  const blocks=new Map();
  for(const row of rows){
   const keys=tab==='place'?[...new Set([...inventory.project(row.inventory).lots.values()].filter(lot=>lot.actual>0n).map(lot=>lot.place||''))]:[''];
@@ -11390,6 +11396,7 @@ function invScreen(){
  return '<main class="home41 inv-space"><section class="card home-hero"><h2>Домашні запаси</h2><p>'+active.length+' позицій · '+active.filter(row=>invSummary(row).low).length+' закінчуються</p>'+
   homeButton('inv-new','+ Нова позиція')+homeButton('inv-migration','Звірка попередніх запасів')+
   '<p class="sub">'+esc(Cloud.hh&&CFG.homeInventory&&Cloud.state==='ok'?'Хмарний профіль. Перевірте стан синхронізації після зміни.':'Локальні запаси · збережено на цьому пристрої')+'</p></section>'+
+  '<p class="sub">Пов’язані проведені витрати · '+esc(homeMoney(financialTotal))+'</p>'+
   '<nav class="actions">'+Object.entries(invTabs).map(([id,label])=>homeButton('inv-tab',label,'',id)).join('')+'</nav>'+
   utilityForm('inv-filter',homeInput('Пошук','query',state.query,'search')+
    homeSelect('Категорія','category',[...new Set(invRows().map(row=>row.inventory.category).filter(Boolean))],state.category,'Усі')+
