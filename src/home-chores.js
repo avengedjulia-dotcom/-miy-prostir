@@ -38,12 +38,13 @@
     day=candidate<day?following(candidate,rule):candidate;
    }
    while(index<end&&index<=indexLimit){
+    if(rule.until&&day>rule.until)break;
     const mark=marks[index]||{},effective={...rule,...mark.override},due=mark.date??mark.scheduled??day;
     if(through&&day&&day>through&&index>includeThrough)break;
     yield {...task,rootId:task.id,id:key(task.id,index),index,scheduled:mark.scheduled??day,due,time:mark.time??times[slot],
      who:mark.who??assigned(rule,index,day),title:mark.title||effective.title||task.title,
      note:mark.note??effective.note??task.note,planned:effective.planned,prio:effective.prio,participants:effective.helpers,rule:effective,done:mark.status==='done',status:mark.status||'todo',mark};
-    if(rule.mode==='once')break;
+    if(rule.mode==='once'&&slot+1>=times.length)break;
     if(rule.mode==='after'){
      if(!terminal.has(mark.status))break;
      day=following(mark.status==='done'?mark.completedOn:mark.date||day,rule);
