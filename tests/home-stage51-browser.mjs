@@ -10,12 +10,16 @@ try{
  await context.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.abort());
  await context.addInitScript(()=>{
   if(window.top!==window||localStorage.getItem('miy-prostir-test-v1'))return;
-  localStorage.setItem('miy-prostir-test-v1',JSON.stringify({stock:[{id:'legacy-milk',name:'Молоко 4.8',qty:'500 мл',status:'have'}],homeItems:[
+  const day=new Date().toLocaleDateString('sv-SE');
+  const tasks=[{id:'rx-test',title:'Вигадане призначення',cat:'home',private:false,done:false,status:'todo',subs:[],
+   chore:{petId:'pet',med:{rx:'rx-test',name:'Вигаданий засіб',unit:'таблетка',slots:[{time:'08:30',dose:'1/4'}]},
+    segments:[{at:0,start:day,mode:'once',every:1,unit:'day',times:['08:30'],days:[],category:'Прийом ліків',title:'Вигадане призначення'}]}}];
+  localStorage.setItem('miy-prostir-test-v1',JSON.stringify({tasks,stock:[{id:'legacy-milk',name:'Молоко 4.8',qty:'500 мл',status:'have'}],homeItems:[
    {id:'home',homeType:'space',title:'Тестовий дім'},{id:'room',homeType:'room',spaceId:'home',title:'Кухня'},
    {id:'place',homeType:'place',spaceId:'home',roomId:'room',title:'Шафа'},
    {id:'washer',homeType:'item',title:'Тестовий прилад',roomId:'room',appliance:{supplies:[{id:'filter',title:'Фільтр',quantity:2,unit:'шт'}]}},
    {id:'repair',title:'Тестовий ремонт',renovation:{materials:[{id:'paint',title:'Фарба',unit:'л',bought:5,used:2}]}},
-   {id:'pet',title:'Тестова собака',pet:{status:'Активний',supplies:[{id:'tablets',title:'Вигадані таблетки',unit:'таблетка',quantity:'10'}]}},
+   {id:'pet',title:'Тестова собака',pet:{status:'Активний',supplies:[{id:'tablets',title:'Вигадані таблетки',unit:'таблетка',quantity:'10',rx:'rx-test'}]}},
    {id:'plant',title:'Тестова рослина',plant:{status:'Активна',supplies:[{id:'soil',title:'Ґрунт',unit:'л',quantity:'5'}]}}
   ]}));
  });
@@ -82,6 +86,31 @@ try{
  },(await current()).inventory);
  assert.deepEqual(balance,['2300000000','2000000000','300000000']);
  await context.setOffline(false);
+ await page.goto(base+'#plants');
+ await act('plant-open').click();
+ await act('plant-care').click();
+ await field('chore-rule','title').fill('Тестовий полив');
+ await field('chore-rule','category').selectOption('Полив');
+ await submit('chore-rule');
+ await act('plant-mark').click();
+ await field('plant-mark','material').selectOption('soil');
+ await field('plant-mark','amount').fill('1,5');
+ await field('plant-mark','unit').fill('л');
+ await submit('plant-mark');
+ const plantInventory=(await store()).homeItems.find(row=>row.inventory?.legacy?.id==='soil');
+ assert.equal(plantInventory.inventory.moves.filter(move=>move.source==='care').length,1);
+ assert.equal(await page.evaluate(item=>MPInventory.format(MPInventory.project(item).actual),plantInventory.inventory),'3,5');
+ await page.goto(base+'#pets');
+ await act('pet-tab','meds').click();
+ await act('pet-med-mark').click();
+ await submit('pet-med-mark');
+ const medInventory=(await store()).homeItems.find(row=>row.inventory?.legacy?.id==='tablets');
+ assert.equal(medInventory.inventory.moves.filter(move=>move.source==='care').length,1);
+ assert.equal(await page.evaluate(item=>MPInventory.format(MPInventory.project(item).actual),medInventory.inventory),'9,75');
+ await act('pet-med-mark').click();
+ await page.getByText('Цей прийом уже відмічено',{exact:false}).waitFor();
+ assert.deepEqual((await store()).homeItems.find(row=>row.id===medInventory.id),medInventory);
+ await page.goto(base+'#supplies');
  await page.evaluate(()=>document.querySelector('#setBtn').click());
  await page.locator('#mb [data-act="export"]').click();
  await page.locator('#mb [data-act="daily-backup"]').click();
@@ -106,7 +135,35 @@ try{
  await restored.waitForFunction(expected=>JSON.parse(localStorage.getItem('miy-prostir-test-v1')).homeItems?.filter(row=>row.inventory).length===expected,expected.length);
  const result=await restored.evaluate(()=>JSON.parse(localStorage.getItem('miy-prostir-test-v1')).homeItems.filter(row=>row.inventory));
  assert.deepEqual(result.sort((a,b)=>a.id.localeCompare(b.id)),expected.sort((a,b)=>a.id.localeCompare(b.id)));
+ const legacyUrl=process.env.MP_LEGACY_URL;
+ if(legacyUrl){
+  const previous=await browser.newContext({acceptDownloads:true});
+  await previous.route('**/*',route=>route.request().url().startsWith(legacyUrl)?route.continue():route.abort());
+  await previous.addInitScript(()=>{
+   if(!localStorage.getItem('miy-prostir-test-v1'))localStorage.setItem('miy-prostir-test-v1',
+    JSON.stringify({stock:[{id:'oats-v48',name:'Тестове зерно 4.8',qty:'750 г',status:'have'}]}));
+  });
+  const older=await previous.newPage();
+  await older.goto(legacyUrl+'#supplies');
+  await older.evaluate(()=>document.querySelector('#setBtn').click());
+  await older.locator('#mb [data-act="export"]').click();
+  await older.locator('#mb [data-act="daily-backup"]').click();
+  const exportOld=older.locator('[data-form="daily-backup"]');
+  await exportOld.locator('[name="password"]').fill('fictional-stage48-backup');
+  const [oldFile]=await Promise.all([older.waitForEvent('download'),exportOld.locator('button').click()]);
+  const oldBytes=await readFile(await oldFile.path());
+  await restored.evaluate(()=>document.querySelector('#setBtn').click());
+  await restored.locator('#mb [data-act="export"]').click();
+  await restored.locator('#mb [data-act="daily-backup"]').click();
+  await restore.locator('[name="file"]').setInputFiles({name:'stage48.json',mimeType:'application/json',buffer:oldBytes});
+  await restore.locator('[name="password"]').fill('fictional-stage48-backup');
+  await restore.locator('button').first().click();
+  await restored.locator('#askYes').click();
+  await restored.waitForFunction(()=>JSON.parse(localStorage.getItem('miy-prostir-test-v1'))?.stock?.some(row=>row.id==='oats-v48'&&row.qty==='750 г'));
+  await previous.close();
+  console.log('Chromium 5.1: encrypted Stage 4.8 backup restores source IDs and quantities');
+ }
  await clean.close();
  assert.deepEqual(errors,[]);
- console.log('Chromium 5.1: legacy migration preview and replay, package receipt, transfer, partial purchase, reservation, offline reload and encrypted backup restoration');
+ console.log('Chromium 5.1: legacy migration preview and replay, package receipt, transfer, partial purchase, reservation, offline reload, linked plant care and fractional medication and encrypted backup restoration');
 }finally{await browser.close()}

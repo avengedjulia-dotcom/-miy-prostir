@@ -27,7 +27,9 @@
    return pack&&value*pack%scale===0n?value*pack/scale:null;
   }
   const a=units[from],b=units[to];
-  return a&&b&&a[0]===b[0]&&value*a[1]%b[1]===0n?value*a[1]/b[1]:null;
+  if(a&&b&&a[0]===b[0])return value*a[1]%b[1]===0n?value*a[1]/b[1]:null;
+  const equivalent=from===item.equivalentUnit?quantity(item.equivalent):null;
+  return equivalent&&value*equivalent%scale===0n?value*equivalent/scale:null;
  }
  function project(item){
   const lots=new Map(),reservations=new Map(),keys=new Set();

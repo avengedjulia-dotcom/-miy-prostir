@@ -10,6 +10,7 @@ test('pack size, exact conversions and incompatible units',()=>{
  assert.equal(i.convert('1000','мл',{unit:'л'}),i.quantity('1'));
  assert.equal(i.convert('1','кг',{unit:'г'}),i.quantity('1000'));
  assert.equal(i.convert('1','г',{unit:'мл'}),null);
+ assert.equal(i.convert('2','г',{unit:'мл',equivalentUnit:'г',equivalent:'1,5'}),i.quantity('3'));
  assert.equal(i.convert('1','упак.',{unit:'г'}),null);
  assert.equal(i.quantity('1/0'),null);
  assert.equal(i.quantity('1/3'),null);

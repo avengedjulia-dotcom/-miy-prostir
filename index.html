@@ -11099,7 +11099,7 @@ const invLinks=row=>S.homeItems.filter(source=>(source.pet||source.plant||source
 const invSearchText=row=>[row.title,row.inventory.category,row.inventory.sub,row.inventory.brand,row.inventory.barcode,row.inventory.tags,
  ...[...inventory.project(row.inventory).lots.values()].map(lot=>invPlace(lot.place))].filter(Boolean).join(' · ');
 const invFields={sub:'Підкатегорія',maker:'Виробник',brand:'Бренд',variant:'Варіант / концентрація',barcode:'Штрихкод',
- minimum:'Мінімальний залишок',desired:'Бажаний залишок',pack:'Розмір упаковки в основній одиниці',tags:'Теги',note:'Коментар'};
+ minimum:'Мінімальний залишок',desired:'Бажаний залишок',pack:'Розмір упаковки в основній одиниці',equivalentUnit:'Додаткова одиниця цієї позиції',equivalent:'Одна додаткова одиниця в основній одиниці',tags:'Теги',note:'Коментар'};
 function invEditor(row={},inbox=''){
  const item=row.inventory||{};
  openModal(row.id?'Картка запасу':'Нова позиція',utilityForm('inv-item',renovationHidden('id',row.id)+renovationHidden('inbox',inbox)+
@@ -11122,7 +11122,9 @@ FORMS['inv-item']=fd=>{
  const item={...old?.inventory,group:get('group'),category:get('category'),unit:old?.inventory.unit||get('customUnit')||get('unit'),moves:old?.inventory.moves||[]};
  if(!invGroups[item.group]||!item.unit||item.unit.length>40||item.unit==='упак.')return homeFail('Оберіть основну одиницю');
  for(const key of Object.keys(invFields))item[key]=get(key);
- if(['minimum','desired','pack'].some(key=>item[key]&&inventory.quantity(item[key])===null))return homeFail('Перевірте числові значення');
+ if(['minimum','desired','pack','equivalent'].some(key=>item[key]&&inventory.quantity(item[key])===null))return homeFail('Перевірте числові значення');
+ if((item.equivalentUnit||item.equivalent)&&(!item.equivalentUnit||[item.unit,'упак.'].includes(item.equivalentUnit)||!inventory.quantity(item.equivalent)))
+  return homeFail('Задайте додаткову одиницю та її точне значення');
  const before=structuredClone(S),row=old||{id:inbox?'inv-inbox-'+inbox:uid(),private:!!inbox||fd.has('private'),created:Date.now()};
  item.links=fd.getAll('link').filter(id=>invLinks(row).some(link=>link.id===id));
  Object.assign(row,{title,inventory:item,updated:Date.now()});
@@ -11154,7 +11156,7 @@ function invMovement(row,kind,inbox='',preselect='',shopId=''){
  const reserveOptions=[...state.reservations].filter(([,entry])=>entry.qty>0n).map(([id,entry])=>[id,invShow(row,entry.qty)+' · '+invPlace(state.lots.get(entry.lot).place)]);
  const transactions=deviceOps().filter(tx=>homeLinkVisible('finTx',tx,row));
  const events=invEvents(row);
- const supported=[...new Set([item.unit,...Object.keys(inventory.units).filter(unit=>inventory.convert('1',unit,item)!==null),...(item.pack?['упак.']:[])])];
+ const supported=[...new Set([item.unit,...Object.keys(inventory.units).filter(unit=>inventory.convert('1',unit,item)!==null),...(item.pack?['упак.']:[]),...(item.equivalentUnit?[item.equivalentUnit]:[])])];
  openModal(invActions[kind]+' · '+row.title,utilityForm('inv-move',renovationHidden('id',row.id)+renovationHidden('kind',kind)+
  renovationHidden('key',inbox?'inv-inbox-'+inbox:uid())+renovationHidden('inbox',inbox)+
  '<p class="f-wide">Фактично '+esc(invShow(row,state.actual))+' · доступно '+esc(invShow(row,state.available))+'</p>'+
@@ -11194,7 +11196,7 @@ FORMS['inv-move']=async fd=>{
   record.lot=key;
   record.meta={place,expiry:get('expiry'),opened:get('opened'),date:record.date,cost:get('cost'),currency:get('currency'),
    shop:shop?.id||'',tx:tx?.id||'',input:get('qty'),inputUnit:get('unit'),pack:get('unit')==='упак.'?item.pack:'',
-   supplier:get('source')};
+   equivalent:get('unit')===item.equivalentUnit?item.equivalent:'',supplier:get('source')};
  }else if(kind==='transfer'){record.to=key;record.meta={place}}
  else if(kind==='release'||kind==='consume'){record.reserve=get('reserve')}
  else if(kind==='count'){
