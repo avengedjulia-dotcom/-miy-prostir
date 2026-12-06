@@ -626,6 +626,7 @@ details.more summary{cursor:pointer;font-weight:700;padding:8px 0;color:var(--in
 <script src="src/home-documents.js"></script>
 <script src="src/home-pets.js"></script>
 <script src="src/home-plants.js"></script>
+<script src="src/home-inventory.js"></script>
 <script>
 {
 const KEY='miy-prostir-test-v1';
@@ -759,12 +760,12 @@ function addIngredients(ings,to){let added=0,dup=0,have=0,moved=0;const td=today
  for(const ing of ings){const key=norm(ing.name);if(!key)continue;
   const ex=activeShop().find(s=>norm(s.name)===key);
   if(ex){if(to==='trip'&&ex.list==='all'){ex.list='trip';moved++}else dup++;continue}
-  const st=S.stock.find(s=>norm(s.name)===key);
+  const st=S.stock.find(s=>norm(s.name)===key&&!invMigrated('stock',s,s.id));
   if(st&&st.status!=='out'&&!(st.exp&&st.exp<td)){have++;continue}
   if(addShopItem({name:ing.name,qty:ing.qty||'',cat:S.hist.find(x=>x.key===key)?.cat||'food',list:to},true))added++}
  save();render();
  const p=[`Додано в «${LISTN[to]}»: ${added}`];if(moved)p.push(`перенесено в похід: ${moved}`);if(dup)p.push(`уже в списку: ${dup}`);if(have)p.push(`є вдома: ${have}`);toast(p.join(' · '))}
-function toStock(s){const k=norm(s.name);let st=S.stock.find(x=>norm(x.name)===k);if(st){st.status='have';if(s.qty)st.qty=s.qty;if(st.exp&&st.exp<today())st.exp=''}else{st={id:uid(),name:s.name,qty:s.qty||'',exp:'',status:'have'};S.stock.push(st)}return st}
+function toStock(s){const k=norm(s.name);let st=S.stock.find(x=>norm(x.name)===k);if(st){st.status='have';if(s.qty)st.qty=s.qty;if(st.exp&&st.exp<today())st.exp=''}else{st={id:uid(),name:s.name,qty:s.qty||'',exp:'',status:'have',sourceShopId:s.id};S.stock.push(st)}return st}
 
 /* ---------- smart input ---------- */
 const WD={'понеділок':1,'понеділка':1,'вівторок':2,'вівторка':2,'середу':3,'середа':3,'середи':3,'четвер':4,'четверга':4,"п'ятницю":5,"п'ятниця":5,"п'ятниці":5,'суботу':6,'субота':6,'суботи':6,'неділю':0,'неділя':0,'неділі':0};
@@ -1155,9 +1156,10 @@ function addDemo(){const td=today(),y=td.slice(0,4),D=n=>addDays(td,n);
 
 function wishBtn(listId){const l=find(S.wishLists,listId);if(!l)return'';const n=S.wish.filter(w=>w.listId===l.id).length;return`<button class="btn sm" data-act="gowish" data-v="${esc(l.id)}">${I.wish}Ідеї: ${esc(l.name)} (${n})</button>`}
 function stockView(){const td=today();
+ const legacyStock=S.stock.filter(row=>!invMigrated('stock',row,row.id));
  const dl=k=>k.exp?diffDays(k.exp,td):null;
- const exp=S.stock.filter(k=>k.status!=='out'&&k.exp&&k.exp<td),soon=S.stock.filter(k=>k.status!=='out'&&k.exp&&dl(k)>=0&&dl(k)<=3);
- const list=S.stock.slice().sort((a,b)=>((a.status==='out')-(b.status==='out'))||String(a.exp||'9999').localeCompare(String(b.exp||'9999')));
+ const exp=legacyStock.filter(k=>k.status!=='out'&&k.exp&&k.exp<td),soon=legacyStock.filter(k=>k.status!=='out'&&k.exp&&dl(k)>=0&&dl(k)<=3);
+ const list=legacyStock.slice().sort((a,b)=>((a.status==='out')-(b.status==='out'))||String(a.exp||'9999').localeCompare(String(b.exp||'9999')));
  const row=k=>{const n=dl(k),out=k.status==='out';let et='';if(k.exp){et=n<0?`<span class="tag bad">Термін минув ${esc(fmtD(k.exp))}</span>`:n<=3?`<span class="tag warn">${n===0?'Спливає сьогодні':n===1?'Спливає завтра':`Ще ${n} ${pl(n,['день','дні','днів'])}`}</span>`:`<span class="tag">До ${esc(relLabel(k.exp))}</span>`}
   return`<li class="row${out?' is-done':''}${!out&&n!==null&&n<0?' over':''}"><div class="rb" style="padding-left:6px"><div class="rt">${esc(k.name)}${k.qty?`<span class="qty">${esc(k.qty)}</span>`:''}</div><div class="meta"><span class="tag ${out?'':'ok'}">${out?'Закінчився':'Є вдома'}</span>${et}</div></div>
 <div class="ra"><button class="btn sm" data-act="kstat" data-id="${esc(k.id)}">${out?'Є вдома':'Закінчився'}</button>${out?'':`<button class="btn sm${n!==null&&n<0?' pri':''}" data-act="kwaste" data-id="${esc(k.id)}">${I.trashc}Викинула</button>`}<button class="btn sm" data-act="kshop" data-id="${esc(k.id)}">${I.plus}У покупки</button><button class="ib" data-act="kexp" data-id="${esc(k.id)}" aria-label="Змінити термін придатності">${I.edit}</button><button class="ib del" data-act="kdel" data-id="${esc(k.id)}" aria-label="Видалити">${I.trash}</button></div></li>`};
@@ -2151,7 +2153,7 @@ const recordFingerprint=(data,priv)=>{
 const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const authReturnUrl=()=>new URL('./',location.href).href;
-const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homePets:c.homePets===true,homePlants:c.homePlants===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,homeUtilities:c.homeUtilities===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
+const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homePets:c.homePets===true,homeInventory:c.homeInventory===true,homePlants:c.homePlants===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,homeUtilities:c.homeUtilities===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
 const SYNC_TXT={local:'Лише цей пристрій',out:'Не виконано вхід',nohh:'Без родини',ok:'Синхронізовано',sync:'Синхронізація…',offline:'Офлайн — зміни збережуться',err:'Помилка синхронізації',boot:'Підключення…'};
 const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:null,conflicts:[],profile:null,bootId:0,timer:null,running:null,chan:null,pendingJoin:'',lastErr:'',
  storeLocal(){localStorage.setItem(this.profile||KEY,JSON.stringify(this.profile?{state:S,snap:this.snap,ledger:this.ledger}:S))},
@@ -2224,7 +2226,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   key=key||(this.user?KEY+':account:'+CFG.url+':'+this.user.id:null);
   if(key===this.profile)return;
   documentLock();
-  U.plants=null;U.pets=null;U.documents=null;U.utilities=null;U.utilityImport=null;U.renovation=null;U.appliances=null;U.chores=null;U.home41=null;U.snapshot=null;U.stageResults=[];U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
+  U.inventory=null;U.plants=null;U.pets=null;U.documents=null;U.utilities=null;U.utilityImport=null;U.renovation=null;U.appliances=null;U.chores=null;U.home41=null;U.snapshot=null;U.stageResults=[];U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
   $('#q').value='';$('#sres').hidden=true;$('#sres').replaceChildren();
   this.profile=key;
   const stored=key?lsGet(key,null):null;
@@ -2294,7 +2296,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   if(!row.deleted){
    const data={...row.data,id};
    if(index===-1)bucket.push(data);else bucket[index]=data;
-   this.snap[row.id]={revision:row.revision,fingerprint:recordFingerprint(data,row.private),private:row.private,owner:row.owner_id,homeSpace:!!data.homeType,homeChore:!!data.chore,appliance:!!(data.appliance||data.chore?.deviceId),renovation:!!data.renovation,utility:!!data.utility,plant:!!(data.plant||data.chore?.plantId),pet:!!(data.pet||data.chore?.petId||data.petEventId)};
+   this.snap[row.id]={revision:row.revision,fingerprint:recordFingerprint(data,row.private),private:row.private,owner:row.owner_id,homeSpace:!!data.homeType,homeChore:!!data.chore,appliance:!!(data.appliance||data.chore?.deviceId),renovation:!!data.renovation,utility:!!data.utility,inventory:!!(data.inventory||data.inventoryId),plant:!!(data.plant||data.chore?.plantId),pet:!!(data.pet||data.chore?.petId||data.petEventId)};
   }else{
    if(index!==-1)bucket.splice(index,1);
    this.snap[row.id]={revision:row.revision,deleted:true,private:row.private};
@@ -2348,6 +2350,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
  diff(){
   const local=this.localRows(),changes=[];
   for(const [id,row] of local){
+   if(!CFG.homeInventory&&(row.data.inventory||row.data.inventoryId))continue;
    if(!CFG.homePlants&&(row.data.plant||row.data.chore?.plantId))continue;
    if(!CFG.homePets&&(row.data.pet||row.data.chore?.petId||row.data.petEventId))continue;
    if(!CFG.homeRenovation&&row.data.renovation||!CFG.homeUtilities&&row.data.utility)continue;
@@ -2359,7 +2362,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
    }
   }
   for(const [id,prev] of Object.entries(this.snap)){
-   if(!prev.deleted&&!local.has(id)&&!(!CFG.homeSpace&&id.startsWith('homeItems:')&&prev.homeSpace)&&!(!CFG.homeChores&&prev.homeChore)&&!(!CFG.homeAppliances&&prev.appliance)&&!(!CFG.homeRenovation&&prev.renovation)&&!(!CFG.homeUtilities&&prev.utility)&&!(!CFG.homePets&&prev.pet)&&!(!CFG.homePlants&&prev.plant)){
+   if(!prev.deleted&&!local.has(id)&&!(!CFG.homeSpace&&id.startsWith('homeItems:')&&prev.homeSpace)&&!(!CFG.homeChores&&prev.homeChore)&&!(!CFG.homeAppliances&&prev.appliance)&&!(!CFG.homeRenovation&&prev.renovation)&&!(!CFG.homeUtilities&&prev.utility)&&!(!CFG.homePets&&prev.pet)&&!(!CFG.homePlants&&prev.plant)&&!(!CFG.homeInventory&&prev.inventory)){
     changes.push({id,kind:id.slice(0,id.indexOf(':')),data:{},private:prev.private,expected:prev.revision,deleted:true});
    }
   }
@@ -2425,7 +2428,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
     for(const row of data){
      const draft=byId.get(row.id);
      this.snap[row.id]={revision:row.revision,deleted:row.deleted,private:row.private,
-      owner:this.snap[row.id]?.owner||this.user.id,homeSpace:!!draft.data?.homeType,homeChore:!!draft.data?.chore,appliance:!!(draft.data?.appliance||draft.data?.chore?.deviceId),renovation:!!draft.data?.renovation,utility:!!draft.data?.utility,plant:!!(draft.data?.plant||draft.data?.chore?.plantId),pet:!!(draft.data?.pet||draft.data?.chore?.petId||draft.data?.petEventId),
+      owner:this.snap[row.id]?.owner||this.user.id,homeSpace:!!draft.data?.homeType,homeChore:!!draft.data?.chore,appliance:!!(draft.data?.appliance||draft.data?.chore?.deviceId),renovation:!!draft.data?.renovation,utility:!!draft.data?.utility,inventory:!!(draft.data?.inventory||draft.data?.inventoryId),plant:!!(draft.data?.plant||draft.data?.chore?.plantId),pet:!!(draft.data?.pet||draft.data?.chore?.petId||draft.data?.petEventId),
       fingerprint:row.deleted?undefined:recordFingerprint(draft.data,row.private)};
     }
     this.storeLocal();
@@ -2594,8 +2597,8 @@ const homeGroups=[['Прибирання','#DED0FC'],['Рослини','#70D4AB'
 let homeFilter='';
 const homeLinked=x=>S.tasks.filter(t=>t.homeId===x.id&&!t.private);
 const homeBtn=(act,label,id='',v='')=>`<button class="btn sm" data-act="${act}" data-id="${esc(id)}" data-v="${esc(v)}">${label}</button>`;
-V.home=()=>{const ts=S.tasks.filter(t=>t.cat==='home'&&!t.private&&!t.done&&t.due&&t.due<=today());const rows=S.homeItems.filter(x=>!x.homeType&&!x.renovation&&!x.utility&&!x.pet&&!x.plant&&(!homeFilter||x.cat===homeFilter));return `<h2>Наш дім</h2><div class="card" style="padding:18px;background:#D4F84C;color:#202020"><b>СЬОГОДНІ ВДОМА</b><h2>${ts.length} справ потребують уваги</h2>${ts.slice(0,5).map(t=>`<p>${esc(t.title)} · ${esc(t.due)}</p>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0">${homeGroups.map(([c,color])=>`<button class="card" style="padding:16px;text-align:left;background:${color};color:#202020;border:2px solid #202020;cursor:pointer" data-act="homefilter" data-v="${esc(c)}"><b>${esc(c)}</b><p>${S.homeItems.filter(x=>x.cat===c).length} записів</p></button>`).join('')}<button class="card" style="padding:16px" data-act="homeallstock">Запаси →</button></div><div class="actions">${homeBtn('homefilter','Усі записи')}${homeBtn('homeadd','+ Додати запис','',homeFilter)}</div><h3>${esc(homeFilter||'Усі записи')}</h3>${rows.map(x=>`<div class="card" style="padding:14px;margin:10px 0">${safeImg(x.photo)?`<img alt="" src="${safeImg(x.photo)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px">`:''}<h3>${esc(x.title)}</h3><p class="sub">${esc(x.cat)} · ${esc(x.zone||'')}</p><p>${esc(x.note||'')}</p>${x.detail?`<p>${esc(x.detail)}</p>`:''}${homeLinked(x).map(t=>`<div style="margin:8px 0"><b>${esc(t.title)}</b><p class="sub">${esc(t.due||'Без дати')} ${esc(t.time||'')} · ${esc(find(S.people,t.who)?.name||'Не призначено')}</p>${homeBtn('tdone',t.done?'Відновити':'Виконано',t.id)} ${homeBtn('tedit','Редагувати справу',t.id)}</div>`).join('')}<div class="actions">${homeBtn('homecare','+ Дія / догляд',x.id)}${homeBtn('homeedit','Редагувати',x.id)}${homeBtn('homedel','Видалити',x.id)}</div></div>`).join('')||'<p class="sub">Додайте перший запис.</p>'}`};
-ACT.homefilter=b=>{homeFilter=b.dataset.v||'';render()};ACT.homeallstock=()=>go('shop');
+V.home=()=>{const ts=S.tasks.filter(t=>t.cat==='home'&&!t.private&&!t.done&&t.due&&t.due<=today());const rows=S.homeItems.filter(x=>!x.homeType&&!x.renovation&&!x.utility&&!x.pet&&!x.plant&&!x.inventory&&(!homeFilter||x.cat===homeFilter));return `<h2>Наш дім</h2><div class="card" style="padding:18px;background:#D4F84C;color:#202020"><b>СЬОГОДНІ ВДОМА</b><h2>${ts.length} справ потребують уваги</h2>${ts.slice(0,5).map(t=>`<p>${esc(t.title)} · ${esc(t.due)}</p>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0">${homeGroups.map(([c,color])=>`<button class="card" style="padding:16px;text-align:left;background:${color};color:#202020;border:2px solid #202020;cursor:pointer" data-act="homefilter" data-v="${esc(c)}"><b>${esc(c)}</b><p>${S.homeItems.filter(x=>x.cat===c).length} записів</p></button>`).join('')}<button class="card" style="padding:16px" data-act="homeallstock">Запаси →</button></div><div class="actions">${homeBtn('homefilter','Усі записи')}${homeBtn('homeadd','+ Додати запис','',homeFilter)}</div><h3>${esc(homeFilter||'Усі записи')}</h3>${rows.map(x=>`<div class="card" style="padding:14px;margin:10px 0">${safeImg(x.photo)?`<img alt="" src="${safeImg(x.photo)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px">`:''}<h3>${esc(x.title)}</h3><p class="sub">${esc(x.cat)} · ${esc(x.zone||'')}</p><p>${esc(x.note||'')}</p>${x.detail?`<p>${esc(x.detail)}</p>`:''}${homeLinked(x).map(t=>`<div style="margin:8px 0"><b>${esc(t.title)}</b><p class="sub">${esc(t.due||'Без дати')} ${esc(t.time||'')} · ${esc(find(S.people,t.who)?.name||'Не призначено')}</p>${homeBtn('tdone',t.done?'Відновити':'Виконано',t.id)} ${homeBtn('tedit','Редагувати справу',t.id)}</div>`).join('')}<div class="actions">${homeBtn('homecare','+ Дія / догляд',x.id)}${homeBtn('homeedit','Редагувати',x.id)}${homeBtn('homedel','Видалити',x.id)}</div></div>`).join('')||'<p class="sub">Додайте перший запис.</p>'}`};
+ACT.homefilter=b=>{homeFilter=b.dataset.v||'';render()};ACT.homeallstock=()=>go('supplies');
 function homeEditor(x={},cat=''){openModal(x.id?'Редагувати запис':'Новий запис',`<form data-form="homev2" class="fgrid"><input type="hidden" name="id" value="${esc(x.id||'')}"><label class="f f-wide">Назва<input name="title" required value="${esc(x.title||'')}"></label><label class="f">Категорія<select name="cat">${homeGroups.map(([c])=>`<option${c===(x.cat||cat)?' selected':''}>${esc(c)}</option>`).join('')}</select></label><label class="f">Зона / кімната<input name="zone" value="${esc(x.zone||'')}"></label><label class="f f-wide">Фото<input type="file" name="photo" accept="image/*"></label><label class="f f-wide">Деталі (сорт, вага, модель, гарантія)<textarea name="detail">${esc(x.detail||'')}</textarea></label><label class="f f-wide">Нотатки<textarea name="note">${esc(x.note||'')}</textarea></label><button class="btn pri f-wide">Зберегти</button></form>`)}
 ACT.homeadd=b=>homeEditor({},b?.dataset.v);ACT.homeedit=(b,id)=>{const x=find(S.homeItems,id);if(x)homeEditor(x)};
 FORMS.homev2=async fd=>{const id=String(fd.get('id')||''),x=id?find(S.homeItems,id):null,title=String(fd.get('title')||'').trim();if(!title||id&&!x)return;let photo=x?.photo||'';const f=fd.get('photo');if(f?.size)try{photo=await resizeImg(f)}catch(e){toast('Не вдалося обробити фото','err');return}const v={title,cat:String(fd.get('cat')),zone:String(fd.get('zone')||''),detail:String(fd.get('detail')||''),note:String(fd.get('note')||''),photo};if(x)Object.assign(x,v);else S.homeItems.push({id:uid(),...v});return 1};
@@ -4067,7 +4070,7 @@ function publicBackupData(){
  delete copy.prefs.choreSession;
  delete copy.prefs.plantTemplates;
  delete copy.prefs.renovationContractors;
- copy.homeItems=copy.homeItems.filter(row=>!row.renovation&&!row.utility&&!row.pet&&!row.plant);
+ copy.homeItems=copy.homeItems.filter(row=>!row.renovation&&!row.utility&&!row.pet&&!row.plant&&!row.inventory);
  delete copy.prefs.financeScenarios;
  delete copy.prefs.financeImportBatches;
  delete copy.prefs.financeImportTemplates;
@@ -4231,7 +4234,7 @@ function recordsFor(module) {
   tags:(doc.tags||[]).join(' '),row:doc})):[];
  return docs.concat((searchSources[module]||[]).flatMap(([kind,action,category])=>{
   const rows=(kind==='analysisScenario'?analysisScenarios().filter(row=>row.scope===(U.fscope||'all')).map(row=>({id:row.id,title:row.title,private:true})):kind==='budgetSearch'?S.finBudgets.filter(b=>b.plan&&b.status==='active').map(b=>({id:b.id,title:b.title})):kind==='reserveSearch'?allBuckets().filter(({bucket})=>bucket.status!=='archive').map(({book,bucket})=>({id:bucket.id,title:bucket.title,private:book.scope==='personal'})):kind==='inbox'?readInbox():kind==='habits'?activeHabits():kind==='goals'?goals().filter(goal=>goal.status!=='archive'):S[kind])||[];
-  return rows.filter(row=>!row.pet&&!row.plant&&!row.chore?.petId&&!row.chore?.plantId&&searchable(kind,row)).map(row=>{
+  return rows.filter(row=>!row.pet&&!row.plant&&!row.inventory&&!row.chore?.petId&&!row.chore?.plantId&&searchable(kind,row)).map(row=>{
    const embedded=row.item||row;
    const title=embedded.title||embedded.name||embedded.payee||(kind==='menu'?find(S.recipes,row.recipeId)?.title:'')||row.text||row.note||row.url||TXT[row.type]||'Запис';
    const description=(kind==='finDebts'||kind==='finShared')?'':[embedded.note,embedded.text,embedded.description,embedded.sub,kind==='recipes'?[...(embedded.ingredients||[]).map(i=>i.name),...(embedded.steps||[])].join(' '):''].filter(Boolean).join(' · ');
@@ -7306,12 +7309,12 @@ V.fin=()=>{
 const adapters = Object.fromEntries(SECT.map(([id])=>[id, {
  render:V[id],search:searchSources[id]?()=>recordsFor(id):null
 }]));
-V.supplies = () => pageHead('Наш дім','Домашні запаси','')+stockView();
+V.supplies = () => invScreen();
 Object.assign(adapters,{
  inbox:{render:V.inbox,search:()=>recordsFor('inbox'),integrations:Object.keys(conversions)},
  plants:{render:()=>plantScreen(),search:()=>plantSearch(),integrations:['tasks','calendar','shop','fin','home']},
  pets:{render:()=>petScreen(),search:()=>petSearch(),integrations:['tasks','calendar','shop','fin','home']},
- supplies:{render:V.supplies,search:()=>recordsFor('supplies'),integrations:['shop','recipes']},
+ supplies:{render:V.supplies,search:()=>invGlobalSearch(),integrations:['shop','recipes']},
  habits:{render:V.habits,search:()=>recordsFor('habits'),integrations:['calendar','today','goals']},
  goals:{render:V.goals,search:()=>recordsFor('goals'),integrations:['tasks','habits','notes','calendar','wish','fin']}
 });
@@ -7513,7 +7516,8 @@ const previousHomeEdit=ACT.homeedit;
 const homeTypes={
  space:['Квартира','Будинок','Дача','Гараж','Комора','Інше'],
  room:['Кухня','Вітальня','Спальня','Ванна кімната','Туалет','Передпокій','Балкон','Кабінет','Гардеробна','Комора','Пральня','Гараж','Інше'],
- place:['Шафа','Полиця','Шухляда','Контейнер','Коробка','Стелаж','Інше'],
+ place:['Шафа','Полиця','Шухляда','Контейнер','Коробка','Стелаж','Холодильник','Морозильна камера','Кухонна шафа','Комора',
+  'Аптечка','Шафа для побутової хімії','Місце зберігання корму','Стелаж для рослин','Майстерня','Інше'],
  item:['Меблі','Електроніка','Побутова техніка','Кухонне приладдя','Посуд','Текстиль','Інструменти','Декор','Освітлення','Організація та зберігання','Сезонні речі','Речі для тварин','Речі для рослин','Інше']
 };
 const homeColors=['#a9ead1','#a9d9fc','#e8ccff','#ffe1a3','#ffc7c6'];
@@ -7531,6 +7535,8 @@ const homeOptions=(type,exclude,include)=>homeRows().filter(row=>row.homeType===
 const homeStockValue=rows=>{
  const values={};
  for(const row of rows.filter(row=>row.homeType==='item'&&homeModel.active(row)&&!['Продано','Списано'].includes(row.status))){
+  const canonical=invMigrated('home',row,row.id);
+  if(canonical)continue;
   const amount=Math.round((row.cost||0)*(row.quantity??1));
   if(Number.isSafeInteger(amount)&&amount)values[row.currency]=(values[row.currency]||0)+amount;
  }
@@ -7547,7 +7553,7 @@ function homeTile(row){
 const homeDashboardTabs=[
  ['rooms','Кімнати'],['tasks','Домашні справи'],['clean','Прибирання'],['items','Домашній інвентар'],
  ['appliances','Побутова техніка'],['repair','Ремонт та обслуговування'],['utility','Комунальні послуги'],
- ['documents','Документи'],['expenses','Домашні витрати'],['animals','Тварини'],['plants','Рослини']
+ ['documents','Документи'],['expenses','Домашні витрати'],['animals','Тварини'],['plants','Рослини'],['supplies','Домашні запаси']
 ];
 function homeDashboard(rows){
  const rooms=rows.filter(row=>row.homeType==='room'), spaces=rows.filter(row=>row.homeType==='space');
@@ -7555,8 +7561,8 @@ function homeDashboard(rows){
  const recent=rows.slice().sort((a,b)=>(b.updated||0)-(a.updated||0)).slice(0,4);
  return `<div class="card home-hero"><h2>Наш дім</h2><p>${spaces.length} просторів · ${rooms.length} кімнат · ${tasks.length} відкритих справ</p>${homeButton('home41-new','+ Додати простір','','space')}</div>
  <div class="home-grid">${homeDashboardTabs.map(([id,title])=>{
-  const planned=!['rooms','tasks','clean','items','expenses','appliances','repair','utility','documents','animals','plants'].includes(id);
-  return `<article class="card home-tile"><h3>${title}</h3>${planned?'<p class="sub">Заплановано</p>':id==='plants'?homeButton('plant-go','Відкрити'):id==='animals'?homeButton('pet-go','Відкрити'):homeButton('home41-tab','Відкрити','',id)}</article>`;
+  const planned=!['rooms','tasks','clean','items','expenses','appliances','repair','utility','documents','animals','plants','supplies'].includes(id);
+  return `<article class="card home-tile"><h3>${title}</h3>${planned?'<p class="sub">Заплановано</p>':id==='supplies'?homeButton('inv-go','Відкрити'):id==='plants'?homeButton('plant-go','Відкрити'):id==='animals'?homeButton('pet-go','Відкрити'):homeButton('home41-tab','Відкрити','',id)}</article>`;
  }).join('')}</div>
  <h3>Активні ремонти</h3><div class="home-grid">${renovationProjects().filter(renovationActive).slice(0,4).map(renovationCard).join('')||'<p class="sub">Активних проєктів немає.</p>'}</div>
  <h3>Простори</h3><div class="home-grid">${spaces.map(homeTile).join('')||'<p class="sub">Створіть перший простір, щоб додати кімнати.</p>'}</div>
@@ -7737,6 +7743,7 @@ function homeDetail(row){
  ${row.homeType==='room'?choreRoomPanel(row):''}
  ${documentRelated('homeItems',row.id)}
  ${row.homeType==='room'?renovationProjects().filter(project=>project.renovation.rooms?.includes(row.id)).map(project=>homeButton('renovation-open',project.title,project.id)).join(''):''}
+ ${row.homeType==='item'&&row.quantity!=null?invSourceButton('home',row,row.id):''}
  ${row.homeType==='item'?homeButton(row.appliance?'device-open':'device-edit',row.appliance?'Дані техніки':'Додати дані техніки',row.id):''}
  ${row.homeType!=='place'?`<div class="actions">${homeButton('home41-create-link','+ Справа',row.id,'tasks')}
  ${homeButton('home41-create-link','+ Нагадування',row.id,'reminder')}
@@ -7898,6 +7905,15 @@ function choreResolve(id){
 }
 function choreSave(root,marks){
  const before=structuredClone(S);
+ if(root.chore.med){
+  const pet=petRow(root.chore.petId);
+  try{
+   for(const [index,mark] of Object.entries(marks).filter(([index,mark])=>mark.status==='done'&&root.choreMarks?.[index]?.status!=='done')){
+    const supplies=petReferences(pet,'supplies').filter(item=>item.rx===root.chore.med.rx&&item.unit===mark.doseUnit);
+    if(supplies.length===1)invLegacyUse(invMigrated('pet',pet,supplies[0].id),chores.key(root.id,Number(index)),mark.dose,mark.doseUnit);
+   }
+  }catch(_){S=before;return homeFail('Недостатній запас або несумісна одиниця. Перевірте партії та збережіть відмітку знову.')}
+ }
  root.choreMarks=marks;root.updated=Date.now();
  if(!homePersist(before))return false;
  render();return true;
@@ -8473,7 +8489,7 @@ ACT['device-record-open']=(_button,value)=>{
  <dd>${Array.isArray(spec)&&spec[1]==='url'?deviceLink(entry[name]):esc(entry[name])}</dd>`).join('')}</dl>
  ${kind==='warranties'?'<p>'+esc(deviceWarranty(entry))+'</p>':''}
  <div class="actions">${homeButton('device-record-edit','Редагувати',value)}
- ${kind==='supplies'?homeButton('device-shopping','Купити витратні матеріали',id,key):''}
+ ${kind==='supplies'?homeButton('device-shopping','Купити витратні матеріали',id,key)+invSourceButton('device',row,key):''}
  ${kind==='faults'&&entry.repairId?homeButton('device-record-open','Пов’язаний ремонт',JSON.stringify([id,'repairs',entry.repairId])):''}
  ${kind==='repairs'?homeButton('device-record-expense','Записати витрату',value):''}
  ${['supplies','repairs','faults'].includes(kind)?homeButton('device-record-link','Пов’язати запис',value):''}</div>
@@ -8925,7 +8941,7 @@ function renovationMaterialCard(row,part){
  const shops=(part.shopIds||[]).map(id=>find(S.shop,id)).filter(shop=>homeLinkVisible('shop',shop,row));
  return `<article class="card home-panel"><h3>${esc(part.title)}</h3><p>${esc(part.need)} ${esc(part.unit)} потрібно · ${esc(part.bought||0)} куплено · ${esc(part.used||0)} використано</p>
  <p data-renovation-remaining-material>Залишилося ${renovation.remaining(part)} ${esc(part.unit)}${part.pack>0?' · Упаковок: '+Math.ceil(renovation.remaining(part)/part.pack):''}</p>
- ${item?homeButton('home41-detail',item.title+' · '+homePath(item),item.id):''}
+ ${invSourceButton('repair',row,part.id)}${item?homeButton('home41-detail',item.title+' · '+homePath(item),item.id):''}
  ${shops.map(shop=>homeButton('home41-shop-open',shop.name,shop.id)).join('')}
  <div class="actions">${homeButton('renovation-part','Редагувати',key)}${homeButton('renovation-material-buy','Додати до покупок',key)}${homeButton('renovation-link','Пов’язати записи',row.id,key)}</div></article>`;
 }
@@ -9635,7 +9651,7 @@ const documentMessage=error=>homeFail(({size:'Файл має бути до 8 М
  links:'Відновіть доступ до пов’язаних записів перед імпортом.'})[error?.message]||
  (error?.name==='QuotaExceededError'?'Бракує місця. Попередні записи збережено.':error?.name==='OperationError'?'Пароль неправильний або зашифровані дані пошкоджено.':'Сховище недоступне або запис не завершено.'));
 function documentLinkOptions(){
- const choices=[];
+ const choices=invRows().map(row=>({kind:'inventory',id:row.id,title:row.title,action:'inv-open',row}));
  for(const row of plantRows()){
   choices.push({kind:'plants',id:row.id,title:row.title,action:'plant-open',row});
   for(const kind of Object.keys(plantSchemas))for(const entry of row.plant[kind]||[])
@@ -10085,6 +10101,8 @@ FORMS['pet-med-reconcile']=fd=>{
  const row=choreResolve(fd.get('id')),task=row&&find(choreRoots(),row.rootId),reason=String(fd.get('reason')||'').trim();
  if(fd.get('profile')!==profileIdentity()||!row?.chore.med||row.status!=='done'||!task||!reason||task.chore.medCorrections?.[row.index])return;
  const before=structuredClone(S);
+ const pet=petRow(task.chore.petId);
+ for(const supply of petReferences(pet,'supplies'))if(supply.rx===task.chore.med.rx)invLegacyUndo(invMigrated('pet',pet,supply.id),row.id,reason);
  task.chore.medCorrections={...task.chore.medCorrections,[row.index]:{reason,at:new Date().toISOString(),actor:Cloud.user?.id||''}};
  if(homePersist(before)){closeModal();render()}
 };
@@ -10189,6 +10207,7 @@ FORMS['pet-record']=fd=>{
   inbox=get('inbox'),{entry:source,rows}=deviceInboxEntry(inbox);
  if(get('profile')!==profileIdentity()||!row||!fields||!get('title')||inbox&&(!source||!row.private))return;
  const prior=find(petReferences(row,kind),key);
+ if(kind==='supplies'&&prior&&invMigrated('pet',row,key))return homeFail('Кількість цього запасу змінюється у «Домашніх запасах»');
  if(key&&!prior)return;
  const entry={...prior,id:prior?.id||(inbox?'pet-entry-'+inbox:uid()),created:prior?.created||Date.now(),author:Cloud.user?.id||'local'};
  for(const field of Object.keys(fields))entry[field]=get(field);
@@ -10211,7 +10230,9 @@ FORMS['pet-record']=fd=>{
  row.pet[kind]=appliances.upsert(petReferences(row,kind),entry);
  if(homePersist(before)){petInboxFinish(row,rows,source);closeModal();render()}
 };
-const petStock=row=>petReferences(row,'supplies').map(item=>{
+const petStock=(row,canonical=true)=>petReferences(row,'supplies').map(item=>{
+ const linked=canonical&&invMigrated('pet',row,item.id);
+ if(linked)return {...item,remaining:inventory.format(inventory.project(linked.inventory).actual)};
  const marks=item.rx?petRoots(row).filter(root=>root.chore.med?.rx===item.rx).flatMap(root=>Object.entries(root.choreMarks||{}).filter(([index])=>!root.chore.medCorrections?.[index]).map(([,mark])=>mark))
   .filter(mark=>mark.completedAt>(item.stockAt||'')):[];
  return {...item,remaining:petsModel.stock(item,marks)};
@@ -10225,7 +10246,7 @@ function petRecordCards(row,kind){
  ${kind==='clinics'?`<p>${esc([entry.vet,entry.phone,entry.address,entry.hours].filter(Boolean).join(' · '))}</p>`:''}
  ${homeButton('pet-record','Редагувати',petKey(row.id,kind,entry.id))}
  ${entry.task?homeButton('tedit','Відкрити справу',entry.task):''}
- ${kind==='supplies'?homeButton('pet-buy','До покупок',row.id,entry.title):''}
+ ${kind==='supplies'?homeButton('pet-buy','До покупок',row.id,entry.title)+invSourceButton('pet',row,entry.id):''}
  ${kind==='visits'&&entry.status==='Відбулося'?homeButton('pet-med-new','Нове призначення',row.id)+homeButton('pet-record','Наступний візит',petKey(row.id,'visits')):''}
  ${['visits','health','prevention'].includes(kind)?documentRelated('petRecord',row.id,entry.id):''}</article>`).join('')||'<p>Записів поки немає.</p>'}</div>
  ${homeButton('pet-record','+ Додати',petKey(row.id,kind))}</section>`;
@@ -10598,6 +10619,12 @@ function applyPlantMarks(fd,ids,group=false){
  }
  if(!next.length)return homeFail('Вибрані дії вже відмічені або недоступні');
  const before=structuredClone(S);
+ try{
+  for(const [root,index,mark] of next)if(mark.use){
+   const plant=plantRow(root.chore.plantId);
+   invLegacyUse(invMigrated('plant',plant,mark.use.id),chores.key(root.id,index),mark.use.amount,mark.use.unit);
+  }
+ }catch(_){S=before;return homeFail('Перевірте доступний матеріал та одиницю')}
  for(const [root,index,mark] of next){root.choreMarks={...root.choreMarks,[index]:mark};root.updated=Date.now()}
  if(homePersist(before)){closeModal();render();toast('Збережено відміток · '+next.length)}
 }
@@ -10613,6 +10640,8 @@ FORMS['plant-reconcile']=fd=>{
  const row=choreResolve(fd.get('id')),root=row&&find(choreRoots(),row.rootId),reason=String(fd.get('reason')||'').trim();
  if(!root?.chore.plantId||!row.mark.use||!reason||root.chore.plantCorrections?.[row.index]||fd.get('profile')!==profileIdentity())return;
  const before=structuredClone(S);
+ const plant=plantRow(root.chore.plantId);
+ invLegacyUndo(invMigrated('plant',plant,row.mark.use.id),row.id,reason);
  root.chore.plantCorrections={...root.chore.plantCorrections,[row.index]:{reason,actor:Cloud.user?.id||'',at:new Date().toISOString()}};
  if(homePersist(before)){closeModal();render()}
 };
@@ -10651,6 +10680,7 @@ FORMS['plant-record']=fd=>{
  const get=utilityGet(fd),[id,kind,key]=deviceRecordKey(get('key')),row=plantRow(id),fields=plantSchemas[kind],inbox=get('inbox'),{rows,entry:source}=deviceInboxEntry(inbox);
  if(get('profile')!==profileIdentity()||!row||!fields||!get('title')||inbox&&(!source||!row.private))return;
  const prior=find(row.plant[kind]||[],key);
+ if(kind==='supplies'&&prior&&invMigrated('plant',row,key))return homeFail('Кількість цього запасу змінюється у «Домашніх запасах»');
  if(key&&!prior)return;
  const item={...prior,id:prior?.id||(inbox?'plant-record-'+inbox:uid()),created:prior?.created||Date.now(),actor:Cloud.user?.id||''};
  for(const field of Object.keys(fields))item[field]=get(field);
@@ -10681,7 +10711,8 @@ ACT['plant-child']=(_button,value)=>{
 function plantRecordPanel(row,kind){
  const entries=row.plant[kind]||[];
  return `<section><h3>${plantLabels[kind]}</h3><div class="home-grid">${entries.map(item=>{
-  const remaining=kind==='supplies'?plants.remaining(item,plantRoots(row)):null;
+  const linked=kind==='supplies'&&invMigrated('plant',row,item.id);
+  const remaining=linked?inventory.format(inventory.project(linked.inventory).actual):kind==='supplies'?plants.remaining(item,plantRoots(row)):null;
   const days=kind==='supplies'?plants.daysLeft(item,plantRoots(row),today()):null;
   const key=plantKey(row.id,kind,item.id);
   return `<article class="card home-panel"><h3>${esc(item.title)}</h3><p>${esc([item.date,item.status,item.type,item.value,item.unit,item.note,item.confirmed,item.result].filter(x=>x!==undefined&&x!==null&&x!=='').join(' · '))}</p>
@@ -10690,7 +10721,7 @@ function plantRecordPanel(row,kind){
   ${homeButton('plant-record','Редагувати',key)}${item.task?homeButton('tedit','Справа догляду',item.task):''}
   ${kind==='propagate'?(item.child?homeButton('plant-open','Відкрити дочірню рослину',item.child):
   ['З’явилися корені','Готове до посадки','Висаджено','Завершено'].includes(item.status)?homeButton('plant-child','Створити профіль',plantKey(row.id,item.id)):''):''}
-  ${kind==='supplies'?homeButton('plant-buy','До покупок',row.id,item.title):''}
+  ${kind==='supplies'?homeButton('plant-buy','До покупок',row.id,item.title)+invSourceButton('plant',row,item.id):''}
   ${['repot','health','propagate','growth'].includes(kind)?documentRelated('plantRecord',row.id,item.id)+homeButton('plant-photo','+ Фото',row.id,item.id):''}</article>`;
  }).join('')||'<p>Записів немає.</p>'}</div>${homeButton('plant-record','+ Додати',plantKey(row.id,kind))}</section>`;
 }
@@ -11041,6 +11072,409 @@ for(const [id,title] of Object.entries(plantWidgetLabels)){
  WDEF[id]=title;WLINK[id]='#plants';WR[id]=()=>plantWidget(id);DEF_DASH.push({id,size:'M',color:'#a9ead1',hidden:true});
  if(!S.prefs.dash.some(widget=>widget.id===id))S.prefs.dash.push({...DEF_DASH.at(-1)});
 }
+
+const inventory=window.MPInventory;
+const invGroups={food:'Продукти',house:'Побутові засоби',pets:'Тварини',plants:'Рослини',repair:'Ремонт',device:'Техніка'};
+const invCategories={
+ food:'Овочі та фрукти|М’ясо|Риба|Молочні продукти|Яйця|Крупи|Макарони|Борошно та випічка|Консервація|Заморожені продукти|Спеції|Соуси|Напої|Солодощі|Інше',
+ house:'Побутова хімія|Засоби гігієни|Паперові вироби|Засоби прибирання|Витратні матеріали|Інше',
+ pets:'Ліки для тварин|Корм|Засоби догляду за тваринами',plants:'Ґрунт|Добрива|Засоби догляду за рослинами',
+ repair:'Матеріали для ремонту',device:'Витратні матеріали техніки'};
+const invActions={opening:'Початковий залишок',receive:'Поповнити запас',use:'Використати',transfer:'Перемістити',
+ increase:'Коригування +',decrease:'Коригування −',discard:'Списати',return:'Повернення в запас',reserve:'Зарезервувати',
+ release:'Зняти резерв',consume:'Використати резерв',count:'Інвентаризація'};
+const invTabs={all:'Усі запаси',...invGroups,place:'За місцем зберігання',low:'Закінчуються',expiry:'Термін придатності',
+ reserve:'Зарезервовано',history:'Історія руху',archive:'Архів'};
+const invState=()=>U.inventory||={tab:'all'};
+const invRows=()=>S.homeItems.filter(row=>row.inventory&&searchable('homeItems',row)&&homeModel.accessible(row,Cloud.user?.id));
+const invRow=id=>find(invRows(),id);
+const invMoney=(meta)=>[meta.cost,meta.currency].filter(Boolean).join(' ');
+const invShow=(row,value)=>inventory.format(value)+' '+row.inventory.unit;
+const invPlace=id=>homeRow(id)?homePath(homeRow(id))||homeRow(id).title:'Без місця';
+const invLocation=row=>homeRows().filter(place=>['space','room','place'].includes(place.homeType)&&homeModel.active(place)&&homeLinkVisible('homeItems',place,row));
+const invLinks=row=>S.homeItems.filter(source=>(source.pet||source.plant||source.appliance||source.renovation||source.homeType==='item')&&homeLinkVisible('homeItems',source,row));
+const invSearchText=row=>[row.title,row.inventory.category,row.inventory.sub,row.inventory.brand,row.inventory.barcode,row.inventory.tags,
+ ...[...inventory.project(row.inventory).lots.values()].map(lot=>invPlace(lot.place))].filter(Boolean).join(' · ');
+const invFields={sub:'Підкатегорія',maker:'Виробник',brand:'Бренд',variant:'Варіант / концентрація',barcode:'Штрихкод',
+ minimum:'Мінімальний залишок',desired:'Бажаний залишок',pack:'Розмір упаковки в основній одиниці',tags:'Теги',note:'Коментар'};
+function invEditor(row={},inbox=''){
+ const item=row.inventory||{};
+ openModal(row.id?'Картка запасу':'Нова позиція',utilityForm('inv-item',renovationHidden('id',row.id)+renovationHidden('inbox',inbox)+
+ homeInput('Назва','title',row.title,'text','required maxlength="120"')+
+ homeSelect('Група','group',Object.entries(invGroups),item.group)+
+ homeInput('Категорія','category',item.category,'text','list="inv-categories"')+
+ '<datalist id="inv-categories">'+Object.values(invCategories).flatMap(list=>list.split('|')).map(name=>'<option value="'+esc(name)+'">').join('')+'</datalist>'+
+ (item.unit?'<p>Основна одиниця · '+esc(item.unit)+'</p>':
+  homeSelect('Основна одиниця','unit',Object.keys(inventory.units),'шт')+homeInput('Власна одиниця','customUnit'))+
+ Object.entries(invFields).map(([key,label])=>homeInput(label,key,item[key])).join('')+
+ (row.id?'<fieldset class="f f-wide"><legend>Пов’язані об’єкти</legend>'+renovationChecks('link',invLinks(row).map(link=>[link.id,link.title]),item.links)+'</fieldset>':
+  '<label class="cb"><input type="checkbox" name="private" checked> Особиста позиція</label>')));
+}
+ACT['inv-go']=()=>go('supplies');
+ACT['inv-new']=()=>invEditor();
+ACT['inv-edit']=(_button,id)=>{const row=invRow(id);if(row)invEditor(row)};
+FORMS['inv-item']=fd=>{
+ const get=utilityGet(fd),id=get('id'),old=invRow(id),title=get('title'),inbox=get('inbox'),{rows,entry}=deviceInboxEntry(inbox);
+ if(get('profile')!==profileIdentity()||!title||id&&!old||inbox&&!entry)return;
+ const item={...old?.inventory,group:get('group'),category:get('category'),unit:old?.inventory.unit||get('customUnit')||get('unit'),moves:old?.inventory.moves||[]};
+ if(!invGroups[item.group]||!item.unit||item.unit.length>40||item.unit==='упак.')return homeFail('Оберіть основну одиницю');
+ for(const key of Object.keys(invFields))item[key]=get(key);
+ if(['minimum','desired','pack'].some(key=>item[key]&&inventory.quantity(item[key])===null))return homeFail('Перевірте числові значення');
+ const before=structuredClone(S),row=old||{id:inbox?'inv-inbox-'+inbox:uid(),private:!!inbox||fd.has('private'),created:Date.now()};
+ item.links=fd.getAll('link').filter(id=>invLinks(row).some(link=>link.id===id));
+ Object.assign(row,{title,inventory:item,updated:Date.now()});
+ if(!old)S.homeItems.push(row);
+ if(homePersist(before)){invInboxDone(inbox,rows,entry,row);closeModal();invState().id=row.id;go('supplies');render()}
+};
+function invInboxDone(id,rows,entry,row){
+ if(!id||!entry)return;
+ entry.status='processed';entry.target={kind:'homeItems',id:row.id,store:Cloud.profile||KEY,committed:true};
+ writeInbox(profileIdentity(),rows);
+}
+function invEvents(row){
+ const links=new Set(row.inventory.links||[]),choices=[];
+ for(const target of invLinks(row)){
+  if(!links.has(target.id))continue;
+  for(const record of target.appliance?.repairs||[])choices.push(['device:'+target.id+':'+record.id,target.title+' · '+(record.title||record.description||'Ремонт')]);
+  for(const record of target.renovation?.stages||[])choices.push(['repair:'+target.id+':'+record.id,target.title+' · '+record.title]);
+  for(const task of choreRoots().filter(task=>[task.chore.deviceId,task.chore.petId,task.chore.plantId].includes(target.id)))
+   for(const [index,mark] of Object.entries(task.choreMarks||{}))if(mark.status==='done')
+    choices.push(['task:'+chores.key(task.id,Number(index)),target.title+' · '+(mark.title||task.title)+' · '+mark.completedOn]);
+ }
+ return choices;
+}
+function invMovement(row,kind,inbox='',preselect='',shopId=''){
+ const item=row.inventory,state=inventory.project(item),receipt=['receive','opening','return'].includes(kind);
+ const lotOptions=[...state.lots.values()].map(lot=>[lot.id,invPlace(lot.place)+' · '+invShow(row,lot.actual)+' · '+(lot.expiry||lot.date)]);
+ const options=invLocation(row).map(place=>[place.id,invPlace(place.id)]);
+ const list=S.shop.filter(shop=>shop.list!=='bought'&&searchable('shop',shop)&&homeLinkVisible('shop',shop,row));
+ const reserveOptions=[...state.reservations].filter(([,entry])=>entry.qty>0n).map(([id,entry])=>[id,invShow(row,entry.qty)+' · '+invPlace(state.lots.get(entry.lot).place)]);
+ const transactions=deviceOps().filter(tx=>homeLinkVisible('finTx',tx,row));
+ const events=invEvents(row);
+ const supported=[...new Set([item.unit,...Object.keys(inventory.units).filter(unit=>inventory.convert('1',unit,item)!==null),...(item.pack?['упак.']:[])])];
+ openModal(invActions[kind]+' · '+row.title,utilityForm('inv-move',renovationHidden('id',row.id)+renovationHidden('kind',kind)+
+ renovationHidden('key',inbox?'inv-inbox-'+inbox:uid())+renovationHidden('inbox',inbox)+
+ '<p class="f-wide">Фактично '+esc(invShow(row,state.actual))+' · доступно '+esc(invShow(row,state.available))+'</p>'+
+ (!receipt?homeSelect('Партія','lot',lotOptions,preselect,['use','reserve'].includes(kind)?'За найближчим терміном':'Оберіть партію'):'')+
+ (kind==='use'?homeSelect('Пов’язана подія','event',events,'','Ручне використання'):'')+
+ (['release','consume'].includes(kind)?homeSelect('Резерв','reserve',reserveOptions,'','Оберіть резерв'):'')+
+ homeInput(kind==='count'?'Фактична кількість':'Кількість','qty','','text','required inputmode="decimal"')+
+ homeSelect('Одиниця','unit',supported,item.unit)+homeInput('Дата','date',today(),'date','required')+
+ (receipt||kind==='transfer'?homeSelect('Місце зберігання','place',options,'','Без місця'):'')+
+ (receipt?homeInput('Термін придатності','expiry','','date')+homeInput('Дата відкриття','opened','','date')+
+ homeInput('Ціна партії після знижки','cost','','text','inputmode="decimal"')+homeInput('Валюта','currency','UAH')+
+ homeInput('Джерело надходження','source')+
+ homeSelect('Позиція покупок','shop',list.map(shop=>[shop.id,shop.name+' · '+(shop.qty||'')]),shopId,'Без покупки')+
+ homeSelect('Фінансова операція','tx',transactions.map(tx=>[tx.id,(tx.payee||tx.date)+' · '+money(tx.amount,tx.cur)]),'','Без операції'):'')+
+ homeInput('Коментар','note'),'Перевірити'));
+}
+ACT['inv-move']=(button,id)=>{const row=invRow(id),kind=button.dataset.v;if(row&&!row.inventory.archived&&invActions[kind])invMovement(row,kind)};
+FORMS['inv-move']=async fd=>{
+ const get=utilityGet(fd),row=invRow(get('id')),kind=get('kind'),inbox=get('inbox'),{rows,entry}=deviceInboxEntry(inbox);
+ if(!row||row.inventory.archived||get('profile')!==profileIdentity()||!invActions[kind]||inbox&&!entry||!Daily.dateValid(get('date')))return;
+ const item=row.inventory,event=kind==='use'?get('event'):'';
+ if(event&&!invEvents(row).some(([key])=>key===event))return homeFail('Пов’язана подія недоступна');
+ if(event.startsWith('task:')&&item.moves.some(move=>move.source==='care'&&move.event===event.slice(5)))
+  return homeFail('Використання для цієї події вже враховано');
+ const key=event?'event:'+event:get('key'),amount=inventory.convert(get('qty'),get('unit'),item);
+ if(item.moves.some(move=>move.id===key||move.id.startsWith(key+'/')))return homeFail('Цю дію вже збережено');
+ if(amount===null||amount===0n&&kind!=='count')return homeFail('Перевірте кількість та одиницю');
+ const state=inventory.project(item),reservation=state.reservations.get(get('reserve')),lot=reservation?.lot||get('lot'),from=state.lots.get(lot);
+ const receipt=['opening','receive','return'].includes(kind),place=get('place'),shop=find(S.shop,get('shop')),tx=find(S.finTx,get('tx'));
+ if(place&&!invLocation(row).some(target=>target.id===place)||get('shop')&&!homeLinkVisible('shop',shop,row)||
+  get('tx')&&!homeLinkVisible('finTx',tx,row))return homeFail('Пов’язаний запис недоступний');
+ if(get('cost')&&(inventory.quantity(get('cost'))===null||!/^[A-Z]{3}$/.test(get('currency'))))return homeFail('Перевірте ціну та валюту');
+ const record={id:key,kind,lot,qty:String(amount),date:get('date'),actor:Cloud.user?.id||'',source:event?'linked':inbox?'inbox':'manual',event,note:get('note')};
+ let moves=[record],preview='';
+ if(receipt){
+  if(get('expiry')&&get('opened')&&get('opened')>get('expiry'))return homeFail('Перевірте дати партії');
+  record.lot=key;
+  record.meta={place,expiry:get('expiry'),opened:get('opened'),date:record.date,cost:get('cost'),currency:get('currency'),
+   shop:shop?.id||'',tx:tx?.id||'',input:get('qty'),inputUnit:get('unit'),pack:get('unit')==='упак.'?item.pack:'',
+   supplier:get('source')};
+ }else if(kind==='transfer'){record.to=key;record.meta={place}}
+ else if(kind==='release'||kind==='consume'){record.reserve=get('reserve')}
+ else if(kind==='count'){
+  if(!from)return homeFail('Оберіть партію');
+  const delta=amount-from.actual;
+  if(!delta)return homeFail('Облік і фактична кількість збігаються');
+  record.kind=delta>0n?'increase':'decrease';
+  record.qty=String(delta>0n?delta:-delta);
+  preview='Облік '+invShow(row,from.actual)+' · фактично '+invShow(row,amount)+' · різниця '+invShow(row,delta);
+ }else if(!lot&&['use','reserve'].includes(kind)){
+  const plan=inventory.offer(item,amount,today());
+  if(plan.missing)return homeFail('Доступно '+invShow(row,amount-plan.missing)+' · запитано '+invShow(row,amount)+' · бракує '+invShow(row,plan.missing));
+  moves=plan.allocation.map((part,index)=>({...record,id:key+'/'+index,lot:part.lot,qty:String(part.qty)}));
+  preview=moves.map(move=>invPlace(state.lots.get(move.lot).place)+' · '+invShow(row,move.qty)).join(' / ');
+ }
+ let next;
+ try{next=moves.reduce((result,move)=>inventory.append(result,move),item)}
+ catch(error){
+  const available=from?from.actual-from.reserved:state.available;
+  return homeFail(error.message==='shortage'?'Доступно '+invShow(row,available)+' · запитано '+invShow(row,amount)+' · бракує '+invShow(row,amount>available?amount-available:0n):
+   'Перевірте партію, місце і резерв');
+ }
+ if(shop?.inventoryId&&shop.inventoryId!==row.id)return homeFail('Покупку вже пов’язано з іншою позицією');
+ const shopQty=shop&&(shop.inventoryNeed||invShopQuantity(shop.qty,item));
+ const planned=shopQty?BigInt(shopQty):null;
+ if(shop&&(planned===null||amount>planned||shop.list==='bought'))return homeFail('Перевірте залишок і одиницю позиції у покупках');
+ const version=row.updated,shopVersion=shop&&JSON.stringify(shop),profile=profileIdentity();
+ if(!await ask(preview||invActions[kind]+' · '+invShow(row,amount),'Підтвердити'))return;
+ if(profile!==profileIdentity()||invRow(row.id)!==row||row.updated!==version||row.inventory!==item||shop&&JSON.stringify(find(S.shop,shop.id))!==shopVersion)return homeFail('Дані змінилися. Відкрийте дію знову.');
+ const before=structuredClone(S);
+ row.inventory=next;row.updated=Date.now();
+ if(shop){
+  const remaining=planned-amount;
+  if(!!shop.private===!!row.private){shop.inventoryId=row.id;shop.inventoryNeed=String(remaining)}
+  shop.qty=invShow(row,remaining);
+  if(!remaining){shop.prev=shop.list;shop.list='bought';shop.boughtAt=Date.now();
+   if(!shop.private)logEv({k:'buy',sid:shop.id,name:shop.name,cat:catOf(shop),price:+shop.price||0});
+  }
+ }
+ if(homePersist(before)){invInboxDone(inbox,rows,entry,row);closeModal();render()}
+};
+function invShopQuantity(text,item){
+ const match=/^([\d.,/]+)\s+(.+)$/.exec(String(text||'').trim());
+ const converted=match&&inventory.convert(match[1],match[2],item);
+ return converted===null?null:String(converted);
+}
+function invBuy(row,inbox=''){
+ const item=row.inventory,available=inventory.project(item).available,desired=inventory.quantity(item.desired);
+ const suggestion=desired!==null&&desired>available?inventory.format(desired-available):'';
+ openModal('До покупок · '+row.title,utilityForm('inv-buy',renovationHidden('id',row.id)+renovationHidden('inbox',inbox)+
+ homeInput('Кількість · '+item.unit,'qty',suggestion,'text','required inputmode="decimal"'),'Додати'));
+}
+ACT['inv-buy']=(_button,id)=>{const row=invRow(id);if(row)invBuy(row)};
+FORMS['inv-buy']=fd=>{
+ const get=utilityGet(fd),row=invRow(get('id')),amount=inventory.quantity(get('qty')),inbox=get('inbox'),{rows,entry}=deviceInboxEntry(inbox);
+ if(!row||!amount||get('profile')!==profileIdentity()||inbox&&!entry)return homeFail('Вкажіть кількість');
+ const before=structuredClone(S),shop=addShopItem({name:row.title,qty:invShow(row,amount),cat:row.inventory.group==='food'?'food':'home',private:row.private});
+ if(!shop)return;
+ shop.inventoryId=row.id;shop.inventoryNeed=String(amount);
+ if(homePersist(before)){invInboxDone(inbox,rows,entry,row);closeModal();render()}
+};
+const invCategory=(group,category)=>invCategories[group].split('|').includes(category)?category:category||'Інше';
+function invLegacy(){
+ const sources=[];
+ for(const row of S.stock.filter(row=>searchable('stock',row))){
+  const parsed=/^([\d.,/]+)\s+(.+)$/.exec(row.qty||'');
+  sources.push({kind:'stock',id:row.id,row,title:row.name,group:'food',unit:parsed?.[2]||'',quantity:row.status==='out'&&parsed?'0':parsed?.[1],expiry:row.exp});
+ }
+ for(const row of homeRows()){
+  if(row.homeType==='item'&&row.quantity!=null)sources.push({kind:'home',id:row.id,row,title:row.title,group:'house',unit:row.unit,quantity:row.quantity,place:row.placeId||row.roomId,expiry:row.expiry});
+ }
+ for(const row of petRows()){
+  for(const supply of petStock(row,false))sources.push({kind:'pet',id:supply.id,row,title:supply.title,group:'pets',category:supply.type,unit:supply.unit,
+   quantity:supply.remaining,expiry:supply.expiry,rx:supply.rx,minimum:supply.minimum});
+ }
+ for(const row of plantRows()){
+  for(const supply of plantMaterials(row))sources.push({kind:'plant',id:supply.id,row,title:supply.title,group:'plants',category:supply.type,unit:supply.unit,
+   quantity:plants.remaining(supply,plantRoots(row)),expiry:supply.expiry,minimum:supply.minimum});
+ }
+ for(const row of homeRows().filter(row=>row.appliance)){
+  for(const supply of row.appliance.supplies||[])sources.push({kind:'device',id:supply.id,row,title:supply.title,
+   group:'device',unit:supply.unit,quantity:supply.quantity,place:row.roomId,variant:supply.model});
+ }
+ for(const row of renovationProjects()){
+  for(const supply of row.renovation.materials||[])sources.push({kind:'repair',id:supply.id,row,title:supply.title,group:'repair',unit:supply.unit,
+   quantity:inventory.quantity(supply.bought||'0')>=inventory.quantity(supply.used||'0')?
+   inventory.format(inventory.quantity(supply.bought||'0')-inventory.quantity(supply.used||'0')):'',pack:supply.pack});
+ }
+ return sources.map(source=>({...source,key:inventory.legacyId(source.kind,source.row.id,source.id)}));
+}
+const invMigrated=(kind,row,id)=>invRow(inventory.legacyId(kind,row.id,id));
+function invSourceButton(kind,row,id){
+ const canonical=invMigrated(kind,row,id);
+ return canonical?homeButton('inv-open','Запас · '+invShow(canonical,inventory.project(canonical.inventory).actual),canonical.id):homeButton('inv-migration','Перенести до запасів',inventory.legacyId(kind,row.id,id));
+}
+ACT['inv-migration']=(_button,id)=>{
+ const sources=invLegacy().filter(source=>!id||id===source.key);
+ const list=sources.map(source=>{
+  const amount=inventory.quantity(source.quantity),existing=invRow(source.key);
+  const enabled=amount!==null&&source.unit&&source.unit!=='упак.'&&!existing;
+  return '<label class="cb f-wide"><input type="checkbox" name="source" value="'+esc(source.key)+'" '+(enabled?'':'disabled')+'> '+
+   esc([source.title,source.kind==='stock'?'Продукти':source.row.title,amount===null?'Потребує звірки':inventory.format(amount),source.unit,existing?'Перенесено':''].filter(Boolean).join(' · '))+'</label>';
+ }).join('');
+ openModal('Звірка попередніх запасів',utilityForm('inv-migration',
+ '<p class="sub f-wide">Перевірте залишки й оберіть записи. Кожен вибір створює окрему позицію. Попередня історія зберігається.</p>'+
+ (Cloud.hh?'<p class="sub f-wide">Підтвердження перенесення доступне у локальному профілі.</p>':'')+
+ (list||'<p>Попередніх запасів немає.</p>'),'Підтвердити перенесення'));
+};
+FORMS['inv-migration']=fd=>{
+ if(Cloud.hh||fd.get('profile')!==profileIdentity())return homeFail('Перенесення доступне у локальному профілі');
+ const sources=invLegacy(),before=structuredClone(S),actor=Cloud.user?.id||'';
+ for(const key of new Set(fd.getAll('source'))){
+  const source=sources.find(entry=>entry.key===key),qty=source&&inventory.quantity(source.quantity);
+  if(!source||qty===null||!source.unit||source.unit==='упак.'||invRow(key))continue;
+  const privateRow=Cloud.isPriv(source.kind==='stock'?'stock':'homeItems',source.row);
+  const item={unit:source.unit,group:source.group,category:invCategory(source.group,source.category),variant:source.variant||'',
+   minimum:source.minimum||'',pack:String(source.pack||''),moves:[],links:source.kind==='stock'?[]:[source.row.id],
+   legacy:{kind:source.kind,parent:source.row.id,id:source.id,rx:source.rx||'',opening:String(qty),unit:source.unit}};
+  if(qty)item.moves.push({id:key,lot:key,kind:'opening',qty:String(qty),source:'migration',date:today(),actor,
+   meta:{date:today(),expiry:source.expiry||'',place:source.place||''}});
+  S.homeItems.push({id:key,title:source.title,private:privateRow,inventory:item,created:Date.now(),updated:Date.now()});
+ }
+ if(homePersist(before)){closeModal();go('supplies');render()}
+};
+function invLegacyUse(row,event,quantity,unit){
+ if(!row)return;
+ const item=row.inventory,amount=inventory.convert(quantity,unit,item);
+ if(amount===null||!amount)throw Error('unit');
+ const seen=item.moves.some(move=>move.source==='care'&&move.event===event);
+ if(seen)return;
+ const {allocation,missing}=inventory.offer(item,amount,today());
+ if(missing)throw Error('shortage');
+ row.inventory=allocation.reduce((result,part,index)=>inventory.append(result,{id:event+'/'+index,kind:'use',lot:part.lot,
+  qty:String(part.qty),date:today(),actor:Cloud.user?.id||'',source:'care',event}),item);
+ row.updated=Date.now();
+}
+function invLegacyUndo(row,event,reason){
+ if(!row)return;
+ for(const move of row.inventory.moves.filter(move=>move.source==='care'&&move.event===event)){
+  const id='correction:'+move.id;
+  if(row.inventory.moves.some(entry=>entry.id===id))continue;
+  row.inventory=inventory.append(row.inventory,{id,kind:'increase',lot:move.lot,qty:move.qty,date:today(),
+   actor:Cloud.user?.id||'',source:'correction',event,note:reason});
+ }
+ row.updated=Date.now();
+}
+function invSummary(row){
+ const item=row.inventory,state=inventory.project(item),minimum=inventory.quantity(item.minimum);
+ return {state,low:state.available===0n||minimum!==null&&state.available<=minimum,
+  expiry:[...state.lots.values()].filter(lot=>lot.actual>0n&&lot.expiry&&lot.expiry<=addDays(today(),7))};
+}
+function invCard(row,expanded=false){
+ const item=row.inventory,{state,low}=invSummary(row),prediction=expanded&&inventory.forecast(item,today());
+ const availableLabel=state.actual===0n?'Немає в наявності':low?'Закінчується':'Достатньо';
+ const valuation={};
+ for(const lot of state.lots.values()){
+  const original=state.lots.get(item.moves.find(move=>move.id===lot.receipt)?.lot),price=inventory.quantity(lot.cost);
+  if(price!==null&&original?.initial&&lot.currency)valuation[lot.currency]=(valuation[lot.currency]||0)+Number(price)*Number(lot.actual)/Number(original.initial)/1000000;
+ }
+ return '<article class="card home-panel inv-card"><h3>'+esc(row.title)+'</h3><p class="sub">'+esc([invGroups[item.group],item.category,item.sub,item.brand].filter(Boolean).join(' · '))+'</p>'+
+ '<strong>'+esc(invShow(row,state.actual))+'</strong><p>'+esc(availableLabel+' · доступно '+invShow(row,state.available)+' · резерв '+invShow(row,state.reserved))+'</p>'+
+ (expanded?'<div class="actions">'+homeButton('inv-edit','Редагувати',row.id)+homeButton('inv-photo','Фото у сейфі',row.id)+
+  homeButton('inv-archive',item.archived?'Відновити':'Архівувати',row.id)+
+  (item.archived?'':Object.entries(invActions).filter(([kind])=>kind!=='opening'||!item.moves.length).map(([kind,label])=>homeButton('inv-move',label,row.id,kind)).join('')+
+   homeButton('inv-buy','Додати до покупок',row.id)+homeButton('inv-expense','Записати витрату',row.id))+'</div>'+
+  '<p>'+esc(prediction?'Середні витрати '+prediction.average.toLocaleString('uk-UA',{maximumFractionDigits:2})+' '+item.unit+'/день за '+prediction.days+' дн. · запас приблизно на '+Math.ceil(prediction.left)+' дн.':'Недостатньо даних для прогнозу')+'</p>'+
+  Object.entries(valuation).map(([currency,value])=>'<p>'+esc('Оцінка залишку · '+value.toFixed(2)+' '+currency)+'</p>').join('')+
+  '<h4>Партії</h4>'+[...state.lots.values()].map(lot=>'<div class="inv-lot">'+esc([invShow(row,lot.actual),invPlace(lot.place),lot.expiry?'До '+lot.expiry:'Без терміну',invMoney(lot)].join(' · '))+
+   (lot.tx&&homeLinkVisible('finTx',find(S.finTx,lot.tx),row)?homeButton('txedit','Операція',lot.tx):'')+'</div>').join('')+
+  '<h4>Історія руху</h4>'+invHistory([row])+documentRelated('inventory',row.id):
+  homeButton('inv-open','Відкрити',row.id))+'</article>';
+}
+function invHistory(rows){
+ return rows.flatMap(row=>row.inventory.moves.map(move=>({row,move}))).sort((a,b)=>b.move.date.localeCompare(a.move.date)).slice(0,100)
+  .map(({row,move})=>'<p>'+esc([move.date,row.title,invActions[move.kind],invShow(row,move.qty),move.note].filter(Boolean).join(' · '))+
+   homeButton('inv-open','До позиції',row.id)+'</p>').join('')||'<p class="sub">Рухів ще немає.</p>';
+}
+function invScreen(){
+ const state=invState(),selected=invRow(state.id),query=norm(state.query||''),tab=state.tab;
+ const active=invRows().filter(row=>!row.inventory.archived);
+ const rows=invRows().filter(row=>{
+  if((tab==='archive')!==!!row.inventory.archived||query&&!norm(invSearchText(row)).includes(query))return false;
+  if(state.category&&state.category!==row.inventory.category)return false;
+  const {state:balance,low,expiry}=invSummary(row);
+  return (!invGroups[tab]||row.inventory.group===tab)&&(tab!=='low'||low)&&(tab!=='expiry'||expiry.length)&&
+   (tab!=='reserve'||balance.reserved>0n)&&(!state.place||[...balance.lots.values()].some(lot=>lot.place===state.place&&lot.actual>0n));
+ }).sort((a,b)=>state.sort==='recent'?(b.updated||0)-(a.updated||0):a.title.localeCompare(b.title,'uk'));
+ const blocks=new Map();
+ for(const row of rows){
+  const keys=tab==='place'?[...new Set([...inventory.project(row.inventory).lots.values()].filter(lot=>lot.actual>0n).map(lot=>lot.place||''))]:[''];
+  for(const key of keys.length?keys:['']){
+   if(!blocks.has(key))blocks.set(key,[]);
+   blocks.get(key).push(row);
+  }
+ }
+ return '<main class="home41 inv-space"><section class="card home-hero"><h2>Домашні запаси</h2><p>'+active.length+' позицій · '+active.filter(row=>invSummary(row).low).length+' закінчуються</p>'+
+  homeButton('inv-new','+ Нова позиція')+homeButton('inv-migration','Звірка попередніх запасів')+
+  '<p class="sub">'+esc(Cloud.hh&&CFG.homeInventory&&Cloud.state==='ok'?'Хмарний профіль. Перевірте стан синхронізації після зміни.':'Локальні запаси · збережено на цьому пристрої')+'</p></section>'+
+  '<nav class="actions">'+Object.entries(invTabs).map(([id,label])=>homeButton('inv-tab',label,'',id)).join('')+'</nav>'+
+  utilityForm('inv-filter',homeInput('Пошук','query',state.query,'search')+
+   homeSelect('Категорія','category',[...new Set(invRows().map(row=>row.inventory.category).filter(Boolean))],state.category,'Усі')+
+   homeSelect('Місце','place',homeRows().filter(row=>['space','room','place'].includes(row.homeType)).map(row=>[row.id,invPlace(row.id)]),state.place,'Усі')+
+   homeSelect('Порядок','sort',[['name','За назвою'],['recent','За оновленням']],state.sort)+
+   homeSelect('Вигляд','layout',[['grid','Картки'],['list','Список']],state.layout),'Застосувати')+
+  (selected?invCard(selected,true):tab==='history'?invHistory(rows):[...blocks].map(([place,entries])=>
+   (tab==='place'?'<h3>'+esc(invPlace(place))+'</h3>':'')+'<div class="'+(state.layout==='list'?'home-list':'home-grid')+'">'+entries.map(row=>invCard(row)).join('')+'</div>').join('')||
+   '<p class="sub">Позицій немає.</p>')+'</main>';
+}
+FORMS['inv-filter']=fd=>{const get=utilityGet(fd);Object.assign(invState(),{query:get('query'),category:get('category'),place:get('place'),sort:get('sort'),layout:get('layout'),id:''});render()};
+ACT['inv-tab']=button=>{Object.assign(invState(),{tab:button.dataset.v,id:''});render()};
+ACT['inv-open']=(_button,id)=>{if(invRow(id)){closeModal();invState().id=id;go('supplies')}};
+ACT['inv-archive']=async(_button,id)=>{
+ const row=invRow(id),profile=profileIdentity();
+ if(!row||!await ask(row.inventory.archived?'Відновити позицію?':'Архівувати позицію?', 'Підтвердити')||
+  profile!==profileIdentity()||invRow(id)!==row)return;
+ const before=structuredClone(S);row.inventory.archived=!row.inventory.archived;row.updated=Date.now();
+ if(homePersist(before))render();
+};
+ACT['inv-expense']=(_button,id)=>{
+ const row=invRow(id);
+ const account=row&&visAccs().find(entry=>row.private?!entry.shared:entry.shared);
+ if(!account)return homeFail('Додайте рахунок відповідного типу у «Фінансах»');
+ openTx({type:'expense',accId:account.id,scope:row.private?'personal':'family'});
+};
+ACT['inv-photo']=(_button,id)=>{
+ const row=invRow(id);if(!row)return;
+ if(!documentCurrent()){homeFilterState().tab='documents';go('home');return}
+ documentEditor({title:row.title,private:true,folder:'Домашні запаси',links:[{kind:'inventory',id}]});
+};
+for(const action of ['kstat','kwaste','kdel','kexp','kshop']){
+ const legacy=ACT[action];
+ ACT[action]=(button,id)=>{
+  const row=find(S.stock,id),canonical=row&&invMigrated('stock',row,id);
+  if(canonical)return ACT['inv-open'](button,canonical.id);
+  return legacy(button,id);
+ };
+}
+const invShopPrevious=ACT.sbuy;
+ACT.sbuy=(button,id)=>{
+ const shop=find(S.shop,id),source=S.stock.find(record=>record.sourceShopId===id);
+ const canonical=source&&invMigrated('stock',source,source.id),row=shop&&(invRow(shop.inventoryId)||canonical);
+ if(!shop?.inventoryId&&!canonical)return invShopPrevious(button,id);
+ if(!row||row.inventory.archived)return homeFail('Позиція запасу недоступна');
+ if(shop.list==='bought')return homeFail('Для виправлення використайте рух коригування у запасах');
+ invMovement(row,'receive','', '',id);
+};
+function invGlobalSearch(){
+ return invRows().map(row=>({kind:'homeItems',id:row.id,title:row.title,label:invSearchText(row),description:'',tags:row.inventory.tags||'',action:'inv-open',row}));
+}
+const invWidgetLabels={invLow:'Закінчуються запаси',invRefill:'Потрібно поповнити',invRecent:'Нещодавні покупки',
+ invExpiry:'Термін придатності',invReserve:'Зарезервовані матеріали',invPets:'Запаси тварин',invPlants:'Запаси рослин'};
+for(const [id,title] of Object.entries(invWidgetLabels)){
+ WDEF[id]=title;WLINK[id]='#supplies';
+ WR[id]=()=>{
+  const visible=invRows().filter(row=>!row.inventory.archived&&(!Cloud.hh||!row.private)).filter(row=>{
+   const {state,low,expiry}=invSummary(row);
+   return ({invLow:low,invRefill:(inventory.quantity(row.inventory.desired)||0n)>state.available,
+    invRecent:row.inventory.moves.some(move=>move.kind==='receive'&&move.date>=addDays(today(),-7)),invExpiry:expiry.length,
+    invReserve:state.reserved>0n,invPets:row.inventory.group==='pets',invPlants:row.inventory.group==='plants'})[id];
+  });
+  return visible.slice(0,6).map(row=>homeButton('inv-open',row.title,row.id)).join('')||wempty('Позицій немає');
+ };
+ DEF_DASH.push({id,size:'M',color:'#f1d692',hidden:true});
+ if(!S.prefs.dash.some(widget=>widget.id===id))S.prefs.dash.push({...DEF_DASH.at(-1)});
+}
+Object.assign(quickTitles,{inventoryItem:'Новий запас',inventoryReceive:'Поповнення запасу',inventoryBuy:'Покупка для запасу',inventoryCount:'Інвентаризація запасу'});
+Object.assign(conversions,{inventoryItem:'inventoryItem',inventoryReceive:'inventoryReceive',inventoryBuy:'inventoryBuy',inventoryCount:'inventoryCount'});
+const invInboxPrevious=ACT.inboxtarget;
+ACT.inboxtarget=(button,id)=>{
+ const kind=button.dataset.v;
+ if(!['inventoryItem','inventoryReceive','inventoryBuy','inventoryCount'].includes(kind))return invInboxPrevious(button,id);
+ const {entry}=deviceInboxEntry(id);
+ if(!entry)return;
+ if(kind==='inventoryItem'){invEditor({title:(entry.text||'').split('\n')[0].slice(0,120)},id);return}
+ openModal('Оберіть особистий запас',invRows().filter(row=>row.private&&!row.inventory.archived)
+  .map(row=>homeButton('inv-inbox-select',row.title,JSON.stringify([row.id,kind,id]))).join('')||'<p>Спочатку створіть особистий запас.</p>');
+};
+ACT['inv-inbox-select']=(_button,key)=>{
+ const [id,kind,inbox]=deviceRecordKey(key),row=invRow(id);
+ if(!row?.private||!deviceInboxEntry(inbox).entry)return;
+ if(kind==='inventoryBuy')invBuy(row,inbox);
+ else invMovement(row,kind==='inventoryCount'?'count':'receive',inbox);
+};
 
 V.plants=plantScreen;
 V.pets=petScreen;

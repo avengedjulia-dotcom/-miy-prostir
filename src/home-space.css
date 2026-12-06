@@ -44,3 +44,7 @@
   body:has(.plant-print) :is(header, nav, .actions, .btn) { display: none !important; }
   body:has(.plant-print) .plant-print { color: #111; background: #fff; }
 }
+
+.home41.inv-space .home-hero { background: #f4dfa9; color: #3c2b15; }
+.inv-card > strong { display: block; font-size: 1.7rem; }
+.inv-lot { padding-block: .55rem; border-bottom: 1px solid currentColor; }
