@@ -10723,7 +10723,8 @@ function plantRecordPanel(row,kind){
  return `<section><h3>${plantLabels[kind]}</h3><div class="home-grid">${entries.map(item=>{
   const linked=kind==='supplies'&&invMigrated('plant',row,item.id);
   const remaining=kind==='supplies'?plantMaterialRemaining(row,item):null;
-  const days=kind==='supplies'?plants.daysLeft(item,plantRoots(row),today()):null;
+  const forecast=linked&&inventory.forecast(linked.inventory,today());
+  const days=linked?forecast?Math.ceil(forecast.left):null:kind==='supplies'?plants.daysLeft(item,plantRoots(row),today()):null;
   const key=plantKey(row.id,kind,item.id);
   return `<article class="card home-panel"><h3>${esc(item.title)}</h3><p>${esc([item.date,item.status,item.type,item.value,item.unit,item.note,item.confirmed,item.result].filter(x=>x!==undefined&&x!==null&&x!=='').join(' · '))}</p>
   ${kind==='repot'?`<p>${esc(item.oldPot||'—')} → ${esc(item.pot||'—')} · ${esc(item.substrate||'')}</p>`:''}
