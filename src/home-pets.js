@@ -42,7 +42,7 @@
   const r=rational(value);if(!r)return null;
   return Number(r.n*(unit==='кг'?1000n:1n))/Number(r.d);
  };
- function expenses(pets,txs,month,individual=false){
+ function expenses(pets,txs,month,individual=null){
   const counts=new Map();
   for(const pet of pets)for(const id of new Set(pet.txIds||[]))counts.set(id,(counts.get(id)||0)+1);
   const included=new Set((individual?.txIds)||counts.keys()),totals={},categories={};
@@ -51,7 +51,7 @@
    if(!included.delete(tx.id)||!global.MPFinanceLedger.posted(tx)||!['expense','refund'].includes(tx.type)||month&&!tx.date?.startsWith(month))continue;
    if(individual&&counts.get(tx.id)>1){shared++;continue}
    const value=tx.type==='refund'?-tx.amount:tx.amount;
-   const category=individual?.pet.expenseCategories?.[tx.id]||pets.map(pet=>pet.pet.expenseCategories?.[tx.id]).find(Boolean)||'Інше';
+   const category=individual?.pet?.expenseCategories?.[tx.id]||pets.map(pet=>pet.pet.expenseCategories?.[tx.id]).find(Boolean)||'Інше';
    totals[tx.cur]=(totals[tx.cur]||0)+value;
    categories[category]??={};
    categories[category][tx.cur]=(categories[category][tx.cur]||0)+value;
