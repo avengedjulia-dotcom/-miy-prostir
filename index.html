@@ -765,7 +765,7 @@ function addIngredients(ings,to){let added=0,dup=0,have=0,moved=0;const td=today
   if(addShopItem({name:ing.name,qty:ing.qty||'',cat:S.hist.find(x=>x.key===key)?.cat||'food',list:to},true))added++}
  save();render();
  const p=[`Додано в «${LISTN[to]}»: ${added}`];if(moved)p.push(`перенесено в похід: ${moved}`);if(dup)p.push(`уже в списку: ${dup}`);if(have)p.push(`є вдома: ${have}`);toast(p.join(' · '))}
-function toStock(s){const k=norm(s.name);let st=S.stock.find(x=>norm(x.name)===k);if(st){st.status='have';if(s.qty)st.qty=s.qty;if(st.exp&&st.exp<today())st.exp=''}else{st={id:uid(),name:s.name,qty:s.qty||'',exp:'',status:'have',sourceShopId:s.id};S.stock.push(st)}return st}
+function toStock(s){const k=norm(s.name);let st=S.stock.find(x=>norm(x.name)===k&&!invMigrated('stock',x,x.id));if(st){st.status='have';if(s.qty)st.qty=s.qty;if(st.exp&&st.exp<today())st.exp=''}else{st={id:uid(),name:s.name,qty:s.qty||'',exp:'',status:'have',sourceShopId:s.id};S.stock.push(st)}return st}
 
 /* ---------- smart input ---------- */
 const WD={'понеділок':1,'понеділка':1,'вівторок':2,'вівторка':2,'середу':3,'середа':3,'середи':3,'четвер':4,'четверга':4,"п'ятницю":5,"п'ятниця":5,"п'ятниці":5,'суботу':6,'субота':6,'суботи':6,'неділю':0,'неділя':0,'неділі':0};
@@ -1021,7 +1021,10 @@ const FORMS={
   for(let i=S.log.length-1;i>=0;i--)if(S.log[i].k==='buy'&&S.log[i].sid===s.id){Object.assign(S.log[i],{price:s.price,name:s.name,cat:s.cat});break}
   const h=S.hist.find(x=>x.key===norm(s.name));if(h&&s.price)h.price=s.price;toast('Збережено');return 1},
  stock(fd){const name=String(fd.get('name')||'').trim();if(!name){toast('Вкажіть назву','err');return}
-  const ex=S.stock.find(k=>norm(k.name)===norm(name));if(ex){Object.assign(ex,{qty:String(fd.get('qty')||'').trim()||ex.qty,exp:fd.get('exp')||ex.exp,status:'have'});toast(`«${name}» оновлено в запасах`);return 1}
+  const ex=S.stock.find(k=>norm(k.name)===norm(name));
+  const canonical=ex&&invMigrated('stock',ex,ex.id);
+  if(canonical){invMovement(canonical,'receive');return 0}
+  if(ex){Object.assign(ex,{qty:String(fd.get('qty')||'').trim()||ex.qty,exp:fd.get('exp')||ex.exp,status:'have'});toast(`«${name}» оновлено в запасах`);return 1}
   S.stock.push({id:uid(),name,qty:String(fd.get('qty')||'').trim(),exp:fd.get('exp')||'',status:'have'});toast('Додано в запаси');return 1},
  exp(fd){const k=find(S.stock,fd.get('id'));if(!k)return;k.exp=fd.get('exp')||'';toast(k.exp?`Термін: до ${fmtD(k.exp)}`:'Термін прибрано');return 1},
  recipe:fd=>addRecipe(fd),
@@ -1240,7 +1243,7 @@ WR.menu=()=>{const td=today();return`<ul class="list">${Object.entries(MEAL).map
 WR.later=()=>{const td=today(),a=S.tasks.filter(t=>!t.done&&t.due&&t.due>td).sort((a,b)=>a.due.localeCompare(b.due));return ul(a.slice(0,5),taskMini,wempty('Запланованих справ немає.'))};
 WR.spend=()=>{const td=today(),m=td.slice(0,7),pm=addMonths(m+'-01',-1).slice(0,7),day=td.slice(8);const s=S.log.filter(l=>l.k==='buy'&&l.d.slice(0,7)===m).reduce((a,l)=>a+(+l.price||0),0),p=S.log.filter(l=>l.k==='buy'&&l.d.slice(0,7)===pm&&l.d.slice(8)<=day).reduce((a,l)=>a+(+l.price||0),0);
  return`<div class="wnum" style="font-size:clamp(32px,3.6vw,46px)">${esc(fmtMoney(s))}</div><p class="sub" style="margin-top:6px">${p?`На ${esc(fmtMoney(Math.abs(s-p)))} ${s<=p?'менше':'більше'}, ніж минулого місяця на цю дату`:'Вказуйте ціни в покупках — тут з’являться витрати'}</p>`};
-WR.stock=()=>{const td=today(),a=S.stock.filter(k=>k.status!=='out'&&k.exp&&diffDays(k.exp,td)<=3).sort((a,b)=>a.exp.localeCompare(b.exp));return ul(a.slice(0,5),k=>{const n=diffDays(k.exp,td);return`<li class="row"><div class="rb"><div class="rt">${esc(k.name)}</div></div><span class="tag ${n<0?'bad':'warn'}">${n<0?'минув':n===0?'сьогодні':'ще '+n+' '+pl(n,['день','дні','днів'])}</span></li>`},wempty('Усе свіже — нічого не спливає.'))};
+WR.stock=()=>{const td=today(),a=S.stock.filter(k=>!invMigrated('stock',k,k.id)&&k.status!=='out'&&k.exp&&diffDays(k.exp,td)<=3).sort((a,b)=>a.exp.localeCompare(b.exp));return ul(a.slice(0,5),k=>{const n=diffDays(k.exp,td);return`<li class="row"><div class="rb"><div class="rt">${esc(k.name)}</div></div><span class="tag ${n<0?'bad':'warn'}">${n<0?'минув':n===0?'сьогодні':'ще '+n+' '+pl(n,['день','дні','днів'])}</span></li>`},wempty('Усе свіже — нічого не спливає.'))};
 function widget(w){const col=w.color,cls=col==='ink'?' inkc':col?' acc':'',st=col&&col!=='ink'?` style="--wc:${col}"`:'',id=w.id;
  return`<section class="w w-${w.size}${cls}" data-w="${id}"${U.edit?` data-dg="w" data-id="${id}"${matchMedia('(hover: hover) and (pointer: fine)').matches?' draggable="true"':''}`:''}${st} aria-label="${WDEF[id]}">
 ${U.edit?`<div class="wedit"><button class="ib" data-act="wmove" data-id="${id}" data-d="-1" aria-label="Перемістити раніше">${I.up}</button><button class="ib" data-act="wmove" data-id="${id}" data-d="1" aria-label="Перемістити далі">${I.down}</button><button class="ib" data-act="wsize" data-id="${id}" aria-label="Розмір: ${SZN[w.size]}. Змінити" title="Розмір: ${SZN[w.size]}">${I.resize}</button><button class="ib" data-act="wcolor" data-id="${id}" aria-label="Колір віджета" aria-expanded="${U.swOpen===id}">${I.palette}</button><button class="ib" data-act="whide" data-id="${id}" aria-label="Сховати віджет">${I.eyeoff}</button></div>${U.swOpen===id?`<div class="swrow" role="group" aria-label="Колір">${WCOLS.map(c=>`<button data-act="wsetc" data-id="${id}" data-c="${c}" style="--c:${c==='ink'?'#202020':c||'#FFFFFF'}" aria-pressed="${(col||'')===c}" aria-label="${c===''?'Без кольору':c==='ink'?'Графіт':'Колір '+c}"></button>`).join('')}</div>`:''}`:''}
@@ -1379,7 +1382,7 @@ function notifs(){const td=today(),out=[];const ov=S.tasks.filter(t=>!t.done&&t.
  const dt=S.tasks.filter(t=>!t.done&&t.due===td);if(dt.length)out.push({t:`На сьогодні: ${dt.length} ${pl(dt.length,['справа','справи','справ'])}`,s:dt.slice(0,3).map(t=>t.title).join(', '),c:'#D4F84C',go:()=>{U.tf='today';go('tasks')}});
  eventsOn(td).filter(e=>!evDone(e,td)).forEach(e=>out.push({t:e.title,s:'Сьогодні'+(e.time?', '+e.time:''),c:ECOL[e.type]||'#7DD6F5',go:()=>{U.calSel=td;go('calendar')}}));
  upcoming(3).filter(x=>x.e.type==='holiday'&&x.d>td).forEach(x=>out.push({t:x.e.title,s:relLabel(x.d),c:'#F5ACD7',go:()=>{U.calSel=x.d;U.calM=x.d.slice(0,8)+'01';go('calendar')}}));
- const ex=S.stock.filter(k=>k.status!=='out'&&k.exp&&diffDays(k.exp,td)<=1);if(ex.length)out.push({t:`Спливає термін: ${ex.length}`,s:ex.slice(0,3).map(k=>k.name).join(', '),c:'#FF9854',go:()=>{U.shopTab='stock';go('shop')}});
+ const ex=S.stock.filter(k=>!invMigrated('stock',k,k.id)&&k.status!=='out'&&k.exp&&diffDays(k.exp,td)<=1);if(ex.length)out.push({t:`Спливає термін: ${ex.length}`,s:ex.slice(0,3).map(k=>k.name).join(', '),c:'#FF9854',go:()=>{U.shopTab='stock';go('shop')}});
  if(S.finPay){const td2=today();S.finPay.forEach(p=>{if(p.status==='cancelled'||p.status==='done'||!p.next)return;const st=payState(p,p.next);if(st==='overdue'||(st==='soon'&&diffDays(p.next,td2)<=1))out.push({t:(st==='overdue'?'Прострочено: ':p.kind==='income'?'Очікується: ':'Оплата: ')+p.title,s:relLabel(p.next)+' · '+money(p.amount,p.cur),c:st==='overdue'?'#E5322D':'#FF9854',go:()=>{U.ft='pay';go('fin')}});if(p.trialEnd&&p.trialEnd>=td2&&diffDays(p.trialEnd,td2)<=3)out.push({t:'Закінчується пробний період: '+p.title,s:relLabel(p.trialEnd),c:'#DED0FC',go:()=>{U.ft='pay';U.fpseg='sub';go('fin')}})});if(isFin()){const P=period(),lim=budgetLimits(P.key),cs=catSpend(P.from,P.to);for(const k in lim){const pc=(cs[k]||0)/lim[k]*100;if(pc>=(fs().th[1]||90))out.push({t:`Бюджет «${catOf2(k)?.name||''}»: ${Math.round(pc)}%`,s:money(cs[k]||0)+' з '+money(lim[k]),c:pc>100?'#E5322D':'#FF9854',go:()=>{U.ft='budget';go('fin')}})}}}
  return out}
 function renderNav(s){const pins=S.prefs.pins.filter(p=>SECT.some(x=>x[0]===p));
@@ -10579,6 +10582,10 @@ function plantOccurrenceCard(row){
  ${homeButton('plant-mark','Відкрити',row.id)}</article>`;
 }
 const plantMaterials=row=>row.plant.supplies||[];
+function plantMaterialRemaining(row,item){
+ const canonical=invMigrated('plant',row,item.id);
+ return canonical?inventory.format(inventory.project(canonical.inventory).actual):plants.remaining(item,plantRoots(row));
+}
 function plantMarkFields(row,group=false){
  const plant=plantRow(row.chore.plantId),id=row.id,name=key=>group?key+'::'+id:key;
  const kind=row.rule.category,existing=row.mark;
@@ -10715,7 +10722,7 @@ function plantRecordPanel(row,kind){
  const entries=row.plant[kind]||[];
  return `<section><h3>${plantLabels[kind]}</h3><div class="home-grid">${entries.map(item=>{
   const linked=kind==='supplies'&&invMigrated('plant',row,item.id);
-  const remaining=linked?inventory.format(inventory.project(linked.inventory).actual):kind==='supplies'?plants.remaining(item,plantRoots(row)):null;
+  const remaining=kind==='supplies'?plantMaterialRemaining(row,item):null;
   const days=kind==='supplies'?plants.daysLeft(item,plantRoots(row),today()):null;
   const key=plantKey(row.id,kind,item.id);
   return `<article class="card home-panel"><h3>${esc(item.title)}</h3><p>${esc([item.date,item.status,item.type,item.value,item.unit,item.note,item.confirmed,item.result].filter(x=>x!==undefined&&x!==null&&x!=='').join(' · '))}</p>
@@ -11005,7 +11012,7 @@ FORMS['plant-export-preview']=fd=>{
   if(fields.has('care')||fields.has('guide'))result.rules=roots.map(root=>({title:root.title,mode:root.chore.segments.at(-1)?.mode,
    checks:root.chore.segments.at(-1)?.checks,...(fields.has('care')?{history:Object.values(root.choreMarks||{}).map(({completedOn,status,soil,water})=>({completedOn,status,soil,water}))}:{})}));
   if(fields.has('growth'))result.measurements=(row.plant.growth||[]).map(({title,date,value,unit})=>({title,date,value,unit}));
-  if(fields.has('stock'))result.stock=plantMaterials(row).map(item=>({title:item.title,unit:item.unit,remaining:plants.remaining(item,roots)}));
+  if(fields.has('stock'))result.stock=plantMaterials(row).map(item=>({title:item.title,unit:item.unit,remaining:plantMaterialRemaining(row,item)}));
   if(fields.has('cost'))result.expenses=petsModel.expenses(plantExpenseRows(),deviceOps(),'',find(plantExpenseRows(),row.id));
   return result;
  });
@@ -11062,7 +11069,7 @@ function plantWidget(id){
  if(id==='plantExpenses')items=[homeButton('plant-widget-money',homeMoney(petsModel.expenses(plantExpenseRows().filter(publicRow),deviceOps(),today().slice(0,7)).totals))];
  else if(id==='plantQuarantine')items=rows.filter(row=>row.plant.status==='На карантині').map(row=>homeButton('plant-open',row.title,row.id));
  else if(id==='plantLeaves')items=rows.flatMap(row=>(row.plant.growth||[]).filter(item=>/лист/i.test(item.title)).map(item=>homeButton('plant-record',row.title+' · '+item.title,plantKey(row.id,'growth',item.id))));
- else if(id==='plantLow')items=rows.flatMap(row=>plantMaterials(row).filter(item=>item.minimum&&plants.numeric(plants.remaining(item,plantRoots(row)))<=plants.numeric(item.minimum))
+ else if(id==='plantLow')items=rows.flatMap(row=>plantMaterials(row).filter(item=>item.minimum&&plants.numeric(plantMaterialRemaining(row,item))<=plants.numeric(item.minimum))
   .map(item=>homeButton('plant-record',item.title,plantKey(row.id,'supplies',item.id))));
  else {
   const category={plantSoil:'Перевірка вологості ґрунту',plantWater:'Полив',plantFeed:'Підживлення',plantRepots:'Пересадка'}[id];
@@ -11442,11 +11449,22 @@ const invShopPrevious=ACT.sbuy;
 ACT.sbuy=(button,id)=>{
  const shop=find(S.shop,id),source=S.stock.find(record=>record.sourceShopId===id);
  const canonical=source&&invMigrated('stock',source,source.id),row=shop&&(invRow(shop.inventoryId)||canonical);
- if(!shop?.inventoryId&&!canonical)return invShopPrevious(button,id);
+ if(!shop?.inventoryId&&!canonical){
+  const candidates=shop&&shop.list!=='bought'?invRows().filter(stock=>!stock.inventory.archived&&!!stock.private===!!shop.private&&
+   norm(stock.title)===norm(shop.name)&&invShopQuantity(shop.qty,stock.inventory)!==null):[];
+  if(!candidates.length)return invShopPrevious(button,id);
+  return openModal('Оберіть запас для покупки',candidates.map(stock=>homeButton('inv-shop-target',
+   stock.title+' · '+stock.inventory.unit,stock.id,id)).join('')+homeButton('inv-shop-unlinked','Залишити окремою покупкою',id));
+ }
  if(!row||row.inventory.archived)return homeFail('Позиція запасу недоступна');
  if(shop.list==='bought')return homeFail('Для виправлення використайте рух коригування у запасах');
  invMovement(row,'receive','', '',id);
 };
+ACT['inv-shop-target']=(button,id)=>{
+ const row=invRow(id),shop=find(S.shop,button.dataset.v);
+ if(row&&shop&&!!row.private===!!shop.private&&homeLinkVisible('shop',shop,row))invMovement(row,'receive','','',shop.id);
+};
+ACT['inv-shop-unlinked']=(button,id)=>{closeModal();invShopPrevious(button,id)};
 function invGlobalSearch(){
  return invRows().map(row=>({kind:'homeItems',id:row.id,title:row.title,label:invSearchText(row),description:'',tags:row.inventory.tags||'',action:'inv-open',row}));
 }
