@@ -596,6 +596,34 @@ try {
  await assert.rejects(write(item('finTx','partial-receipt',{type:'expense',date:'2026-01-01',cur:'UAH',
   accId:'common',amount:300,shopIds:['receipt-a']})),{code:'23514'});
  console.log('Shopping SQL: migration replay, atomic receipt creation, immutable history, scope and partial financial link rejection');
+ await db.exec('reset role');
+ await load('supabase-stage56-shopping-completion.sql');
+ await load('supabase-stage56-shopping-completion.sql');
+ await as(0);
+ const named=item('templates','named-trip',{name:'Test list',items:[],shoppingList:{name:'Test list'}});
+ const purchaseParent=item('shop','shopping-need',{name:'Test purchase',list:'all',inventoryId:'shopping-stock',inventoryNeed:'2000000',
+  shoppingListId:'named-trip',shoppingEvents:[{id:'purchase-operation'}]});
+ const move={id:'purchase-operation',lot:'purchase-operation',qty:'2000000',kind:'receive',date,actor:users[0],meta:{shop:'shopping-need'}};
+ const purchasedStock=item('homeItems','shopping-stock',{title:'Stock',inventory:{group:'house',unit:'шт',moves:[move]}});
+ const shoppingPurchaseRow=item('shop','shopping-event:purchase-operation',{name:'Purchase',list:'bought',inventoryId:'shopping-stock',
+  shoppingListId:'named-trip',shoppingPurchase:{id:'purchase-operation',sourceId:'shopping-need',quantity:'2000000',cover:'2000000',lot:move.lot}});
+ const changes=[named,purchaseParent,purchasedStock,shoppingPurchaseRow];
+ const savedPurchase=await write(...changes);
+ const ordered=rows=>rows.slice().sort((a,b)=>a.id.localeCompare(b.id));
+ assert.deepEqual(ordered((await write(...changes)).rows),ordered(savedPurchase.rows));
+ await as(1);
+ await assert.rejects(write(item('shop','private-shopping-list-link',{shoppingListId:'named-trip'},{private:true})),{code:'23514'});
+ const updatedPurchase={...shoppingPurchaseRow,expected:savedPurchase.rows.find(row=>row.id===shoppingPurchaseRow.id).revision,
+  data:{...shoppingPurchaseRow.data,shoppingReturns:[{id:'return-one',quantity:'1000000'}]}};
+ await assert.rejects(write(updatedPurchase),{code:'23514'});
+ await as(0);
+ const returnDebit={id:'shopping-return:return-one',lot:move.lot,qty:'1000000',kind:'decrease',date,actor:users[0]};
+ await write(updatedPurchase,{...purchasedStock,expected:savedPurchase.rows.find(row=>row.id===purchasedStock.id).revision,
+  data:{...purchasedStock.data,inventory:{...purchasedStock.data.inventory,moves:[move,returnDebit]}}});
+ await as(2);
+ assert.equal((await db.query('select id from public.items where id=$1',[shoppingPurchaseRow.id])).rows.length,0);
+ console.log('Shopping completion SQL: named-list scope, atomic purchase and return, replay and outsider isolation');
+
 
  console.log('Documents SQL: pending/ready gate, family and private metadata and paths, spoofed upload, outsider and anonymous denied');
  console.log('Utilities SQL: migration replay, duplicate reading and over-allocation rejection, family and outsider access');

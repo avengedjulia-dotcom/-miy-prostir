@@ -22,3 +22,14 @@ test('five receipt lines retain every minor unit after discount',()=>{
 test('aisles follow user order with duplicate headings removed',()=>{
  assert.deepEqual(shopping.aisleOrder(' Молочні\nОвочі\nМолочні'),['Молочні','Овочі']);
 });
+test('returns count against the original purchase and thresholds use physical stock',()=>{
+ assert.equal(shopping.returnable('5000000',[{quantity:'2000000'}]),3000000n);
+ const item={minimum:'5',desired:'10',moves:[
+  {id:'receipt',lot:'stock',kind:'receive',qty:'4000000'},
+  {id:'hold',lot:'stock',kind:'reserve',qty:'2000000'}
+ ]};
+ assert.equal(shopping.refill(item),6000000n);
+});
+test('receipt OCR suggestions omit summary lines and preserve decimal text',()=>{
+ assert.deepEqual(shopping.ocrLines('Молоко 42,50\nРазом 42,50\nнеясний рядок'),[{name:'Молоко',price:'42,50'}]);
+});

@@ -750,7 +750,7 @@ function occ(e,from){if(!e.date)return null;if(!e.yearly)return e.date;const y=+
 const evDone=(e,d)=>e.frequency?(e.doneDates||[]).includes(occurrenceCover(e,d)):e.yearly?(e.doneY||[]).includes(+String(d).slice(0,4)):!!e.done;
 const eventsOn=d=>S.events.filter(e=>(!e.foodStockId||foodCalendarActive(e))&&occurrenceCover(e,d)).sort((a,b)=>String(a.time||'').localeCompare(String(b.time||'')));
 function upcoming(n){const td=today(),lim=addDays(td,n);return S.events.map(e=>({e,d:occ(e,td)})).filter(x=>x.d&&x.d>=td&&x.d<=lim&&!evDone(x.e,x.d)).sort((a,b)=>a.d.localeCompare(b.d)||String(a.e.time||'').localeCompare(String(b.e.time||'')))}
-const activeShop=()=>S.shop.filter(s=>s.list!=='bought');
+const activeShop=()=>S.shop.filter(s=>s.list!=='bought'&&!ssArchivedList(s));
 function parseIngs(t){return String(t||'').split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const m=l.match(/^(.+?)\s*(?:—|–|:|\s-\s)\s*(.+)$/);return m?{name:m[1].trim(),qty:m[2].trim()}:{name:l,qty:''}})}
 const ingText=r=>(r.ingredients||[]).map(i=>i.qty?`${i.name} — ${i.qty}`:i.name).join('\n');
 function scaleQty(q,f){q=String(q||'');if(!q||Math.abs(f-1)<1e-9)return q;return q.replace(/(\d+)\s*\/\s*(\d+)|\d+(?:[.,]\d+)?/,m=>{const fr=m.match(/(\d+)\s*\/\s*(\d+)/);const v=fr?+fr[1]/+fr[2]:parseFloat(m.replace(',','.'));return fmtNum(v*f)})}
@@ -1296,12 +1296,12 @@ ${sev.length||sts.length||mealsForDay.length?`${mealsForDay.length?'<p class="gr
 <section class="card"><div class="ch"><h2>Найближчі 14 днів</h2></div>${up.length?`<ul class="list nlist">${up.slice(0,10).map(x=>`<li class="row" data-act="goday" data-d="${x.d}"><div class="dbadge" style="--c:${x.cls==='t-work'?'#A47AF5':x.cls==='t'?'#70D4AB':ECOL[x.cls.slice(2)]||'#7DD6F5'};width:46px"><b style="font-size:17px">${+x.d.slice(8)}</b><small>${esc(fmtD(x.d,{month:'short'}))}</small></div><div class="rb"><div class="rt">${esc(x.t)}</div><div class="sub">${esc(relLabel(x.d))}${x.time?', '+esc(x.time):''}</div></div></li>`).join('')}</ul>`:empty('Два тижні вільні','Найближчим часом нічого не заплановано.')}</section></div></div>`};
 
 /* ========== shop ========== */
-V.shop=()=>{const c={all:0,trip:0,bought:0};S.shop.forEach(s=>{c[s.list in c?s.list:'all']++});const tab=U.shopTab,view=S.prefs.sview,td=today();
+V.shop=()=>{const c={all:0,trip:0,bought:0};S.shop.filter(s=>s.list==='bought'||!ssArchivedList(s)).forEach(s=>{c[s.list in c?s.list:'all']++});const tab=U.shopTab,view=S.prefs.sview,td=today();
  const T=[['all',LISTN.all,c.all],['trip',LISTN.trip,c.trip],['bought',LISTN.bought,c.bought],['stock','Запаси вдома',S.stock.length]];
  const head=pageHead('Списки й запаси','Покупки','',`${tab!=='stock'&&tab!=='bought'?segBtns('sview',view,[['list','Список','list'],['cards','Картки','grid']]):''}<button class="btn pri" data-act="qa" data-v="shop">${I.plus}Детальна форма</button>`)+
  `<div class="seg" role="group" aria-label="Списки покупок" style="margin-bottom:18px">${T.map(([k,l,n])=>`<button data-act="stab" data-v="${k}" aria-pressed="${tab===k}">${l} <b style="opacity:.6;font-family:'Space Grotesk'">${n}</b></button>`).join('')}</div>`;
  if(tab==='stock')return head+stockView();
- const items=S.shop.filter(s=>(s.list in c?s.list:'all')===tab),inCat=U.shopCat?items.filter(s=>catOf(s)===U.shopCat):items;
+ const items=S.shop.filter(s=>(s.list in c?s.list:'all')===tab&&(tab==='bought'||!ssArchivedList(s))),inCat=U.shopCat?items.filter(s=>catOf(s)===U.shopCat):items;
  const bt=S.shop.filter(s=>s.list==='bought'&&s.boughtAt&&ymd(new Date(s.boughtAt))===td),act=tab==='bought'?[]:items,sum=act.reduce((a,s)=>a+(+s.price||0),0),pr=act.length+bt.length;
  const stats=tab==='bought'?`<div class="sstats"><div class="sstat acc" style="--wc:#FFE36B"><b>${c.bought}</b><span>в архіві</span></div><div class="sstat"><b>${esc(fmtMoney(S.log.filter(l=>l.k==='buy'&&l.d.slice(0,7)===td.slice(0,7)).reduce((a,l)=>a+(+l.price||0),0)))}</b><span>за цей місяць</span></div><div class="sstat"><b>${bt.length}</b><span>куплено сьогодні</span></div></div>`
  :`<div class="sstats"><div class="sstat acc" style="--wc:#FFE36B"><b>${act.length}</b><span>${pl(act.length,['позиція','позиції','позицій'])}</span></div><div class="sstat"><b>${sum?esc(fmtMoney(sum)):'—'}</b><span>сума списку</span></div><div class="sstat"><b>${bt.length}<span style="font-size:.5em;color:var(--mute)">/${pr}</span></b><span>куплено сьогодні</span><div class="pbar" style="margin-top:8px"><i style="width:${pr?bt.length/pr*100:0}%"></i></div></div></div>`;
@@ -2596,7 +2596,7 @@ ACT.homeadd=()=>openModal('Запис дому',`<form class="fgrid" data-form="
 FORMS.homeadd=fd=>{S.homeItems.push({id:uid(),title:String(fd.get('title')).trim(),cat:fd.get('cat'),due:fd.get('due'),note:fd.get('note')});return 1};
 ACT.hometask=(b,id)=>{const x=find(S.homeItems,id);if(!x)return;if(S.tasks.some(t=>t.homeId===id&&!t.done)){toast('Справа вже існує');return}S.tasks.push({id:uid(),title:x.title,cat:'home',due:x.due,prio:'mid',who:'',note:x.note,subs:[],done:false,homeId:id,created:Date.now()});save();render();toast('Спільну справу створено')};
 ACT.homedel=(b,id)=>{const x=find(S.homeItems,id);if(x)removeUndo('homeItems',x,'Запис видалено')};
-const storageKeys=['tasks','events','shop','recipes','wish','notes','homeItems'];
+const storageKeys=['templates','tasks','events','shop','recipes','wish','notes','homeItems'];
 const oldRemove=removeUndo;removeUndo=function(k,x,msg){if(!storageKeys.includes(k))return oldRemove(k,x,msg);const entry={id:uid(),kind:k,item:JSON.parse(JSON.stringify(x)),at:Date.now()};S.trashItems.push(entry);S[k]=S[k].filter(y=>y.id!==x.id);save();render();toast(msg,'',()=>restoreStored('trashItems',entry.id),'Відновити')};
 function restoreStored(k,id){const e=find(S[k],id);if(!e||!storageKeys.includes(e.kind))return;if(find(S[e.kind],e.item.id)){toast('Запис уже існує','err');return}S[e.kind].push(e.item);S[k]=S[k].filter(x=>x.id!==id);save();render()}
 V.storage=()=>`<h2>Архів і кошик</h2><p class="sub">Особисте сховище. Записи не видаляються автоматично.</p><button class="btn" data-act="archiveDone">Архівувати завершені справи</button>${['archiveItems','trashItems'].map(k=>`<h3>${k==='archiveItems'?'Архів':'Кошик'}</h3>${S[k].map(e=>`<div class="card" style="padding:12px;margin:8px 0"><b>${esc(e.item.title||e.item.name||'Запис')}</b><div class="actions"><button class="btn sm" data-act="restoreStored" data-v="${k}" data-id="${esc(e.id)}">Відновити</button><button class="btn sm" data-act="purgeStored" data-v="${k}" data-id="${esc(e.id)}">Видалити назавжди</button></div></div>`).join('')||'<p class="sub">Порожньо</p>'}`).join('')}`;
@@ -3186,6 +3186,8 @@ FORMS['task-library']=fd=>{
  const kind=fd.get('kind'),title=String(fd.get('title')||'').trim();
  if(!libraryGroups[kind]||!title)return;
  const rows=workPrefs()[kind],old=find(rows,fd.get('id'));
+ const target=find(ssLists(),fd.get('listId'));
+ if(fd.get('listId')&&(!target||target.shoppingList.archived))return;
  const lines=String(fd.get('lines')||'').split('\n').map(line=>line.trim()).filter(Boolean).slice(0,50);
  if(kind==='templates'&&!lines.length){toast('Додайте хоча б одну справу','err');return}
  const item={id:old?.id||uid(),title,color:fd.get('color'),icon:fd.get('icon'),description:fd.get('description')||'',due:fd.get('due')||'',lines,archived:!!old?.archived};
@@ -4099,15 +4101,16 @@ function publicBackupData(){
  delete copy.prefs.renovationContractors;
  copy.homeItems=copy.homeItems.filter(row=>!row.renovation&&!row.utility&&!row.pet&&!row.plant&&!row.inventory&&!row.cook&&!row.recipeFeedback);
  delete copy.prefs.recipeFavorites;
+ delete copy.prefs.shoppingStores;
  delete copy.prefs.shoppingRules;
  delete copy.prefs.shoppingTemplates;
  delete copy.prefs.shoppingStore;
  delete copy.prefs.mealTypes;
  delete copy.prefs.mealPlanning;
  copy.menu=copy.menu.filter(row=>!row.mealPlan);
- copy.templates=copy.templates.filter(row=>!row.mealTemplate);
- copy.shop=copy.shop.filter(row=>!row.mealDemand&&!row.shoppingReceiptId);
- for(const row of copy.shop){delete row.shoppingMeta;delete row.shoppingEvents;delete row.shoppingSources}
+ copy.templates=copy.templates.filter(row=>!row.mealTemplate&&!row.shoppingList);
+ copy.shop=copy.shop.filter(row=>!row.mealDemand&&!row.shoppingReceiptId&&!row.shoppingPurchase&&!row.shoppingListId);
+ for(const row of copy.shop){delete row.shoppingMeta;delete row.shoppingEvents;delete row.shoppingSources;delete row.shoppingAssignments;delete row.shoppingBuyer;delete row.shoppingCreator}
  copy.tasks=copy.tasks.filter(row=>!row.mealPlanId);
  delete copy.prefs.recipeImportSources;
  for(const recipe of copy.recipes){if(recipe.book){delete recipe.book;delete recipe.photo}}
@@ -4232,6 +4235,7 @@ function restoreDailyBackup(data){
   if(Array.isArray(data.prefs.renovationContractors))S.prefs.renovationContractors=backupEntries(renovationContractors(),data.prefs.renovationContractors);
  if(data.prefs.recipeImportSources&&typeof data.prefs.recipeImportSources==='object'&&!Array.isArray(data.prefs.recipeImportSources))
   S.prefs.recipeImportSources={...data.prefs.recipeImportSources,...S.prefs.recipeImportSources};
+ if(Array.isArray(data.prefs.shoppingStores))S.prefs.shoppingStores=backupEntries(S.prefs.shoppingStores||[],data.prefs.shoppingStores.filter(row=>typeof row?.id==='string'&&typeof row.name==='string'));
  if(Array.isArray(data.prefs.shoppingRules))S.prefs.shoppingRules=backupEntries(S.prefs.shoppingRules||[],
   data.prefs.shoppingRules.filter(row=>typeof row?.id==='string'&&typeof row.title==='string'&&Daily.dateValid(row.next)));
  if(Array.isArray(data.prefs.shoppingTemplates))S.prefs.shoppingTemplates=backupEntries(S.prefs.shoppingTemplates||[],
@@ -7112,9 +7116,9 @@ function shoppingTransaction(item){
 }
 function shoppingFinance(items){
  if(!items.length)return;
- if(items.some(item=>item.shoppingReceiptId))return homeFail('Відкрийте збережений чек у розділі «Чеки»');
+ if(items.some(item=>!ssReceiptEligible(item)&&!shoppingTransaction(item)))return homeFail('Відкрийте збережений чек у розділі «Чеки»');
  if(items.some(item=>item.private)){toast('Для особистої покупки запишіть витрату з картки речі','err');return}
- const rows=items.filter(item=>item.list==='bought'&&!shoppingTransaction(item));
+ const rows=items.filter(ssReceiptEligible);
  if(!rows.length){const tx=shoppingTransaction(items[0]);if(tx)ACT.txedit(null,tx.id);return}
  if(!isFin()){finOnboard();return}
  const lineAmount=item=>base()==='UAH'?(debtAmount(String(item.price||0),'UAH')||0):0;
@@ -9714,6 +9718,7 @@ const documentMessage=error=>homeFail(({size:'Файл має бути до 8 М
  (error?.name==='QuotaExceededError'?'Бракує місця. Попередні записи збережено.':error?.name==='OperationError'?'Пароль неправильний або зашифровані дані пошкоджено.':'Сховище недоступне або запис не завершено.'));
 function documentLinkOptions(){
  const choices=invRows().map(row=>({kind:'inventory',id:row.id,title:row.title,action:'inv-open',row}));
+ for(const row of ssReceipts())choices.push({kind:'shoppingReceipt',id:row.id,title:'Чек · '+row.shoppingReceipt.store+' · '+row.shoppingReceipt.date,action:'ss-receipt-open',row});
  for(const row of rcSessions().filter(session=>session.cook.completedAt))
   choices.push({kind:'cook',id:row.id,title:row.title+' · '+row.cook.date,action:'rc-history',row});
  for(const row of rcRows()){
@@ -9750,7 +9755,7 @@ const documentLinkData=value=>{const [kind,id,part]=deviceRecordKey(value);retur
 function documentLinksAllowed(doc){
  const choices=documentLinkOptions(),house=doc.spaceId&&homeRow(doc.spaceId),room=doc.roomId&&homeRow(doc.roomId);
  if(doc.spaceId&&(!house||!doc.private&&house.private)||doc.roomId&&(!room||room.spaceId!==doc.spaceId||!doc.private&&room.private))return false;
- const allowed=new Set(choices.filter(choice=>doc.private||!Cloud.isPriv(choice.kind==='finTx'?'finTx':'homeItems',choice.row)).map(documentLinkKey));
+ const allowed=new Set(choices.filter(choice=>doc.private||!Cloud.isPriv(choice.kind==='finTx'?'finTx':choice.kind==='shoppingReceipt'?'shop':'homeItems',choice.row)).map(documentLinkKey));
  return doc.links.every(link=>allowed.has(documentLinkKey(link)));
 }
 function documentRelated(kind,id,part=''){
@@ -11226,7 +11231,7 @@ function invEvents(row){
  }
  return choices;
 }
-function invMovement(row,kind,inbox='',preselect='',shopId=''){
+function invMovement(row,kind,inbox='',preselect='',shopId='',substitution=null){
  const item=row.inventory,state=inventory.project(item),receipt=['receive','opening','return'].includes(kind);
  const lotOptions=[...state.lots.values()].map(lot=>[lot.id,invPlace(lot.place)+' · '+invShow(row,lot.actual)+' · '+(lot.expiry||lot.date)]);
  const options=invLocation(row).map(place=>[place.id,invPlace(place.id)]);
@@ -11237,6 +11242,7 @@ function invMovement(row,kind,inbox='',preselect='',shopId=''){
  const supported=[...new Set([item.unit,...Object.keys(inventory.units).filter(unit=>inventory.convert('1',unit,item)!==null),...(item.pack?['упак.']:[]),...(item.equivalentUnit?[item.equivalentUnit]:[])])];
  openModal(invActions[kind]+' · '+row.title,utilityForm('inv-move',renovationHidden('id',row.id)+renovationHidden('kind',kind)+
  renovationHidden('key',inbox?'inv-inbox-'+inbox:uid())+renovationHidden('inbox',inbox)+
+ (substitution?renovationHidden('subCover',substitution.cover)+renovationHidden('subSource',substitution.source):'')+
  '<p class="f-wide">Фактично '+esc(invShow(row,state.actual))+' · доступно '+esc(invShow(row,state.available))+'</p>'+
  (!receipt?homeSelect('Партія','lot',lotOptions,preselect,['use','reserve'].includes(kind)?'За найближчим терміном':'Оберіть партію'):'')+
  (kind==='use'?homeSelect('Пов’язана подія','event',events,'','Ручне використання'):'')+
@@ -11307,11 +11313,14 @@ FORMS['inv-move']=async fd=>{
   return homeFail(error.message==='shortage'?'Доступно '+invShow(row,available)+' · запитано '+invShow(row,amount)+' · бракує '+invShow(row,amount>available?amount-available:0n):
    'Перевірте партію, місце і резерв');
  }
- if(shop?.inventoryId&&shop.inventoryId!==row.id)return homeFail('Покупку вже пов’язано з іншою позицією');
+ const alternate=shop&&get('subSource')&&invRow(get('subSource'));
+ const cover=alternate?BigInt(/^\d{1,21}$/.test(get('subCover'))?get('subCover'):0):amount;
  const shopQty=shop&&(shop.inventoryNeed||invShopQuantity(shop.qty,item));
  const planned=shopQty?BigInt(shopQty):null;
- if(shop&&(planned===null||amount>planned||shop.list==='bought'))return homeFail('Перевірте залишок і одиницю позиції у покупках');
- if(shop?.shoppingReceiptId)return homeFail('Ця покупка входить у збережений чек');
+ if(shop?.inventoryId&&shop.inventoryId!==row.id&&(!alternate||alternate.id!==shop.inventoryId||!cover||alternate.inventory.group==='pets'||item.group==='pets'||!!row.private!==!!shop.private))
+  return homeFail('Підтвердьте заміну для цієї потреби');
+ if(shop&&(kind!=='receive'||planned===null||cover>planned||shop.list==='bought'))return homeFail('Перевірте залишок і одиницю позиції у покупках');
+ if(shop?.shoppingReceiptId||ssArchivedList(shop))return homeFail('Позиція недоступна для надходження');
  const version=row.updated,shopVersion=shop&&JSON.stringify(shop),profile=profileIdentity();
  if(kind==='use'&&item.group==='food'&&from){
   const due=food.deadline(from);
@@ -11323,10 +11332,12 @@ FORMS['inv-move']=async fd=>{
  const before=structuredClone(S);
  row.inventory=next;row.updated=Date.now();
  if(shop){
-  const remaining=planned-amount;
+  const remaining=planned-cover;
+  if(ssEnabled()&&!shop.shoppingPlanned)shop.shoppingPlanned=String(planned);
   if(ssEnabled()&&!!shop.private===!!row.private)shop.shoppingEvents=[...(shop.shoppingEvents||[]),{...ssFields(shop,inventory.format(amount),item.unit),id:key,productId:row.id}];
-  if(!!shop.private===!!row.private){shop.inventoryId=row.id;shop.inventoryNeed=String(remaining)}
-  shop.qty=invShow(row,remaining);
+  if(ssEnabled()&&!!shop.private===!!row.private)ssPurchaseChild(shop,row,amount,cover,record);
+  if(!!shop.private===!!row.private){shop.inventoryId=alternate?.id||row.id;shop.inventoryNeed=String(remaining)}
+  shop.qty=invShow(alternate||row,remaining);
   if(!remaining){shop.prev=shop.list;shop.list='bought';shop.boughtAt=Date.now();
    if(!shop.private)logEv({k:'buy',sid:shop.id,name:shop.name,cat:catOf(shop),price:+shop.price||0});
   }
@@ -13806,28 +13817,31 @@ V.shop=()=>{
  if(!ssEnabled())return ssLegacy();
  const screen=U.smartShopping;
  const tabs='<nav class="actions ss-tabs" aria-label="Розумні покупки">'+
-  [['','Списки'],['store','У магазині'],['receipts','Чеки']].map(([value,title])=>homeButton('ss-tab',title,'',value)).join('')+
-  homeButton('ss-bulk','Додати кілька')+homeButton('ss-templates','Шаблони')+homeButton('ss-rules','Регулярні')+'</nav>';
+  [['','Списки'],['store','У магазині'],['receipts','Чеки'],['lists','Іменовані списки']].map(([value,title])=>homeButton('ss-tab',title,'',value)).join('')+
+  homeButton('ss-bulk','Додати кілька')+homeButton('ss-templates','Шаблони')+homeButton('ss-rules','Регулярні')+homeButton('ss-low','Поповнити')+'</nav>';
  if(!screen)return tabs+ssLegacy();
+ if(screen==='lists')return tabs+ssListScreen();
  if(screen==='receipts'){
   const receipts=ssReceipts().slice().sort((a,b)=>b.shoppingReceipt.date.localeCompare(a.shoppingReceipt.date));
-  return tabs+pageHead('Покупки','Чеки','',homeButton('ss-receipt-new','Новий чек'))+
+  return tabs+pageHead('Покупки','Чеки','',homeButton('ss-receipt-new','Новий чек')+homeButton('ss-import','Імпортувати чек'))+
    (receipts.map(row=>{
     const rec=row.shoppingReceipt,tx=shoppingTransaction(row);
-    return '<section class="card ss-card"><h2>'+esc(rec.store||'Чек')+'</h2><p>'+esc(rec.date)+' · '+esc(money(rec.total,rec.currency))+
+    return '<section class="card ss-card" id="receipt-'+esc(row.id)+'"><h2>'+esc(rec.store||'Чек')+'</h2><p>'+esc(rec.date)+' · '+esc(money(rec.total,rec.currency))+
      ' · '+esc(rec.payment||'')+'</p><ul class="list">'+rec.lines.map(line=>'<li>'+esc(line.name)+' · '+esc(money(line.net,rec.currency))+
       (line.discount?' · знижка '+esc(money(line.discount,rec.currency)):'')+'</li>').join('')+'</ul>'+
-     (rec.note?'<p>'+esc(rec.note)+'</p>':'')+
+     (rec.number||rec.note?'<p>'+esc([rec.number,rec.note].filter(Boolean).join(' · '))+'</p>':'')+
+     rec.lines.filter(line=>line.purchaseId).map(line=>homeButton('ss-return','Повернення · '+line.name,line.id)).join('')+
+     homeButton('ss-receipt-vault',documentCurrent()?'Вкладення чека':'Відкрити сейф',row.id)+
      (!row.private?homeButton('ss-finance',tx?'Відкрити витрату':'Передати у фінанси',row.id):'')+'</section>';
    }).join('')||'<p>Збережених чеків немає.</p>');
  }
- const prefs=S.prefs.shoppingStore||{},configured=smartShopping.aisleOrder(prefs.aisles);
+ const prefs=S.prefs.shoppingStore||{},configured=smartShopping.aisleOrder(ssStores().find(row=>row.name===U.smartStore)?.aisles||prefs.aisles);
  const stores=[...new Set(ssRows().map(row=>row.shoppingMeta?.store).filter(Boolean))];
  const store=U.smartStore||'';
- const available=ssRows().filter(row=>row.list!=='bought'&&(!store||row.shoppingMeta?.store===store));
+ const available=ssRows().filter(row=>row.list!=='bought'&&!ssArchivedList(row)&&(!store||row.shoppingMeta?.store===store));
  const aisle=row=>row.shoppingMeta?.aisle||'Без відділу';
  const aisles=[...new Set([...configured,...available.map(aisle)])];
- return tabs+pageHead('Покупки','У магазині','',homeButton('ss-preferences','Порядок відділів'))+
+ return tabs+pageHead('Покупки','У магазині','',homeButton('ss-stores','Каталог магазинів')+homeButton('ss-preferences','Порядок відділів'))+
   '<div class="actions ss-tabs">'+[['','Усі магазини'],...stores.map(name=>[name,name])].map(([value,title])=>homeButton('ss-store',title,'',value)).join('')+'</div>'+
   (!navigator.onLine?'<p class="card">Офлайн. Позначки інших учасників можуть ще не відображатися.</p>':'')+
   (aisles.map(name=>{
@@ -13859,12 +13873,13 @@ ACT['ss-details']=(_button,id)=>{
  const meta=row.shoppingMeta||{};
  openModal(row.name,utilityForm('ss-details',renovationHidden('id',id)+homeInput('Магазин','store',meta.store||'')+
   homeInput('Відділ','aisle',meta.aisle||'')+homeInput('Коментар','note',meta.note||'')+
+  homeSelect('Іменований список','listId',ssLists().filter(list=>!!list.private===!!row.private&&(!list.shoppingList.archived||list.id===row.shoppingListId)).map(list=>[list.id,list.name]),row.shoppingListId||'','Основний список')+
   homeSelect('Позиція запасу','inventoryId',invRows().filter(item=>!item.inventory.archived&&!!item.private===!!row.private)
    .map(item=>[item.id,item.title+' · '+item.inventory.unit]),row.inventoryId||'','Без прив’язки')+
   (row.inventoryId?'<div class="f-wide"><h3>Історія цін</h3>'+
    (ssReceipts().flatMap(anchor=>anchor.shoppingReceipt.lines.filter(line=>line.productId===row.inventoryId).map(line=>
     '<p>'+esc(anchor.shoppingReceipt.date+' · '+anchor.shoppingReceipt.store+' · '+money(line.net,anchor.shoppingReceipt.currency))+'</p>')).slice(-8).join('')||
-    '<p class="sub">У чеках ще немає цін цієї позиції.</p>')+'</div>':'')));
+    '<p class="sub">У чеках ще немає цін цієї позиції.</p>')+'</div>':''))+(row.shoppingPurchase?homeButton('ss-return','Повернення',row.id):row.inventoryId&&row.list!=='bought'&&invRow(row.inventoryId)?.inventory.group!=='pets'?homeButton('ss-substitute','Куплено інший товар',row.id):''));
 };
 FORMS['ss-details']=fd=>{
  const row=find(ssRows(),fd.get('id')),product=invRow(fd.get('inventoryId'));
@@ -13873,7 +13888,11 @@ FORMS['ss-details']=fd=>{
  const amount=product&&invShopQuantity(row.qty,product.inventory);
  if(change&&(row.list==='bought'||row.shoppingEvents?.length||row.mealDemand||row.shoppingSources||
   fd.get('inventoryId')&&(!product||!!product.private!==!!row.private||amount===null||amount<=0n)))return homeFail('Перевірте кількість, одиницю й зв’язок із запасом');
+ const target=find(ssLists(),fd.get('listId'));
+ if(fd.get('listId')&&(!target||!!target.private!==!!row.private||target.shoppingList.archived&&target.id!==row.shoppingListId))
+  return homeFail('Список недоступний');
  const before=structuredClone(S);
+ if(!row.shoppingPurchase&&!row.shoppingReceiptId)row.shoppingListId=target?.id||'';
  row.shoppingMeta=Object.fromEntries(['store','aisle','note'].map(key=>[key,String(fd.get(key)||'').trim().slice(0,120)]));
  if(change&&product){row.inventoryId=product.id;row.inventoryNeed=String(amount)}
  if(change&&!product){delete row.inventoryId;delete row.inventoryNeed}
@@ -13884,16 +13903,25 @@ ACT.sedit=(button,id)=>{
  ssEdit(button,id);
  if(ssEnabled()&&find(ssRows(),id))document.querySelector('#mb form[data-form="shop-edit"]')?.insertAdjacentHTML('afterbegin',homeButton('ss-details','Магазин і запас',id));
 };
-ACT['ss-bulk']=()=>openModal('Додати кілька покупок',utilityForm('ss-bulk',
+ACT['ss-bulk']=(_button,id)=>openModal('Додати кілька покупок',utilityForm('ss-bulk',renovationHidden('listId',id||'')+
  '<label class="f f-wide"><span>Одна покупка на рядок</span><textarea name="lines" rows="8" required maxlength="3000" placeholder="молоко 2 л"></textarea></label>','Перевірити'));
 FORMS['ss-bulk']=async fd=>{
  if(fd.get('profile')!==profileIdentity())return;
+ const target=find(ssLists(),fd.get('listId'));
+ if(fd.get('listId')&&(!target||target.shoppingList.archived))return;
  const lines=String(fd.get('lines')||'').split(/\n/).map(line=>line.trim()).filter(Boolean).slice(0,30);
- if(!lines.length||!await ask(lines.join(' · '),'Додати позиції')||fd.get('profile')!==profileIdentity())return;
+ if(!lines.length||!await ask(lines.join(' · '),'Додати позиції')||fd.get('profile')!==profileIdentity()||
+  target&&(find(ssLists(),target.id)!==target||target.shoppingList.archived))return;
  const before=structuredClone(S);
  for(const line of lines){
   const parsed=parseSmart('купити '+line);
-  if(parsed.title)addShopItem({name:parsed.title,qty:parsed.qty,price:parsed.price,prio:parsed.prio,list:U.shopTab==='trip'?'trip':'all'},true);
+  if(!parsed.title)continue;
+  if(target){
+   if(ssListRows(target.id).some(row=>row.list!=='bought'&&norm(row.name)===norm(parsed.title)))continue;
+   S.shop.push({id:uid(),name:parsed.title,qty:parsed.qty,price:parsed.price,prio:parsed.prio||'mid',cat:'food',list:'all',
+    private:!!target.private,shoppingListId:target.id,shoppingCreator:ssBuyer(),shoppingBuyer:target.shoppingList.buyer||'',
+    shoppingMeta:{store:target.shoppingList.store||''}});
+  }else addShopItem({name:parsed.title,qty:parsed.qty,price:parsed.price,prio:parsed.prio,list:U.shopTab==='trip'?'trip':'all'},true);
  }
  if(homePersist(before)){closeModal();render()}
 };
@@ -13909,6 +13937,7 @@ ACT['ss-rule-edit']=(_button,id)=>{
   homeInput('Магазин','store',rule.store||'')+homeInput('Наступна дата','date',rule.next||today(),'date','required')+
   homeSelect('Графік','period',Object.entries({week:'Щотижня',fortnight:'Кожні два тижні',month:'Щомісяця',custom:'Власний інтервал'}),rule.period||'week')+
   homeInput('Днів для власного інтервалу','days',rule.days||7,'number','min="1" max="365"')+
+  homeSelect('Пріоритет','priority',Object.entries(PRIO),rule.priority||'mid')+
   '<label class="cb f-wide"><input type="checkbox" name="paused" '+(rule.paused?'checked':'')+'> Пауза</label>'));
 };
 FORMS['ss-rule']=fd=>{
@@ -13919,7 +13948,8 @@ FORMS['ss-rule']=fd=>{
   !Number.isSafeInteger(days)||days<1||days>365||id&&!previous)return homeFail('Перевірте назву та інтервал');
  const before=structuredClone(S);
  const rule={...previous,id:id||uid(),title,next,period,days,paused:fd.has('paused'),
-  qty:String(fd.get('qty')||'').slice(0,40),store:String(fd.get('store')||'').slice(0,120)};
+  qty:String(fd.get('qty')||'').slice(0,40),store:String(fd.get('store')||'').slice(0,120),
+  priority:Object.hasOwn(PRIO,fd.get('priority'))?fd.get('priority'):'mid'};
  S.prefs.shoppingRules=[...ssRules().filter(item=>item.id!==rule.id),rule];
  if(homePersist(before))ACT['ss-rules']();
 };
@@ -13932,7 +13962,7 @@ ACT['ss-rule-run']=async(button,id)=>{
  const before=structuredClone(S);
  let outcome=skip?'skipped':'existing';
  if(!skip&&!find(S.shop,rowId)){
-  const row=addShopItem({name:rule.title,qty:rule.qty,list:'all'},true);
+  const row=addShopItem({name:rule.title,qty:rule.qty,prio:rule.priority,list:'all'},true);
   if(row){row.id=rowId;row.shoppingMeta={store:rule.store};outcome='added'}
  }
  const interval={week:7,fortnight:14,custom:rule.days};
@@ -13966,31 +13996,38 @@ ACT['ss-template-open']=(_button,id)=>{
   '<label class="f f-wide"><span>Перевірте позиції перед додаванням</span><textarea name="lines" rows="8" required maxlength="3000">'+
   esc(row.lines)+'</textarea></label>','Перевірити'));
 };
+function ssReceiptPrice(row){
+ const purchase=row.shoppingPurchase;
+ if(purchase?.cost&&purchase.currency===base())return purchase.cost;
+ return base()==='UAH'&&Number.isFinite(+row.price)&&+row.price>0?financeLedger.input(Math.round(+row.price*100),'UAH'):'';
+}
 ACT['ss-receipt-new']=()=>{
- const rows=ssRows().filter(row=>row.list==='bought'&&!row.shoppingReceiptId&&!shoppingTransaction(row));
+ const rows=ssRows().filter(ssReceiptEligible);
  openModal('Новий чек',utilityForm('ss-receipt',homeInput('Магазин','store','','text','required')+
   homeInput('Дата','date',today(),'date','required')+homeInput('Валюта','currency',base())+
-  homeInput('Спосіб оплати','payment')+homeInput('Коментар','note')+
+  homeInput('Спосіб оплати','payment')+homeInput('Коментар','note')+homeInput('Номер чека','number')+
+  homeInput('Підсумок з чека','expected','','text','inputmode="decimal"')+
   homeInput('Знижка на весь чек','discount','0','text','inputmode="decimal"')+
   rows.map(row=>'<div class="f-wide ss-line"><label><input type="checkbox" name="rows" value="'+esc(row.id)+'"> '+esc(row.name)+
-   (row.private?' · особиста':'')+'</label>'+homeInput('Ціна до знижки','gross:'+row.id,Number.isFinite(+row.price)&&+row.price>0?financeLedger.input(Math.round(+row.price*100),'UAH'):'','text','inputmode="decimal"')+'</div>').join(''),'Перевірити чек'));
+   (row.private?' · особиста':'')+'</label>'+homeInput('Ціна до знижки','gross:'+row.id,ssReceiptPrice(row),'text','inputmode="decimal"')+'</div>').join(''),'Перевірити чек'));
 };
 FORMS['ss-receipt']=async fd=>{
  const profile=fd.get('profile'),rows=fd.getAll('rows').map(id=>find(ssRows(),id));
  const currency=String(fd.get('currency')||'').trim().toUpperCase();
  const store=String(fd.get('store')||'').trim().slice(0,120),date=String(fd.get('date')||'');
  const valid=()=>profile===profileIdentity()&&rows.length&&rows.every(row=>row&&find(ssRows(),row.id)===row&&row.list==='bought'&&
-  !row.shoppingReceiptId&&!shoppingTransaction(row)&&!!row.private===!!rows[0].private);
+  ssReceiptEligible(row)&&!!row.private===!!rows[0].private);
  if(!valid()||!/^[A-Z]{3}$/.test(currency)||!store||!Daily.dateValid(date))return homeFail('Перевірте дату, валюту та видимість позицій');
  let receipt;
  try{
-  receipt=smartShopping.receipt(rows.map(row=>({id:row.id,name:row.name,productId:row.inventoryId||'',gross:financeLedger.parse(fd.get('gross:'+row.id),currency)})),
+  receipt=smartShopping.receipt(rows.map(row=>({id:row.id,name:row.name,productId:row.inventoryId||'',purchaseId:row.shoppingPurchase?.id||'',quantity:row.shoppingPurchase?.quantity||'',unit:row.shoppingPurchase?.unit||'',gross:financeLedger.parse(fd.get('gross:'+row.id),currency)})),
    financeLedger.parse(fd.get('discount'),currency));
  }catch(_){return homeFail('Перевірте ціни та загальну знижку')}
+ if(fd.get('expected')&&financeLedger.parse(fd.get('expected'),currency)!==receipt.total)return homeFail('Підсумок чека не збігається із сумою рядків');
  if(!await ask('Разом '+money(receipt.total,currency)+' · '+rows.length+' поз.','Зберегти чек')||!valid())return;
  const before=structuredClone(S),anchor=rows[0];
  anchor.shoppingReceipt={...receipt,id:anchor.id,currency,date,store,payment:String(fd.get('payment')||'').slice(0,65),
-  note:String(fd.get('note')||'').slice(0,250)};
+  number:String(fd.get('number')||'').slice(0,80),note:String(fd.get('note')||'').slice(0,250)};
  for(const row of rows)row.shoppingReceiptId=anchor.id;
  if(homePersist(before)){closeModal();render()}
 };
@@ -14031,8 +14068,9 @@ FORMS['ss-finance-link']=fd=>{
 const ssBuy=ACT.sbuy;
 ACT.sbuy=async(button,id)=>{
  const row=find(ssRows(),id);
- if(row?.shoppingReceiptId)return homeFail('Ця покупка входить у збережений чек');
- if(!ssEnabled()||U.smartShopping!=='store'||!row||row.inventoryId||row.list==='bought')return ssBuy(button,id);
+ if(ssArchivedList(row))return homeFail('Спершу відновіть список');
+ if(row?.shoppingPurchase||row?.shoppingReceiptId||row?.shoppingEvents?.length&&row.list==='bought')return homeFail('Ця покупка має підтверджену історію');
+ if(!ssEnabled()||!['store','lists'].includes(U.smartShopping)||!row||row.inventoryId||row.list==='bought')return ssBuy(button,id);
  const profile=profileIdentity(),stamp=JSON.stringify(row);
  if(!await ask('Підтвердити покупку «'+row.name+'»?','Куплено'))return;
  if(profile!==profileIdentity()||JSON.stringify(find(ssRows(),id))!==stamp)return homeFail('Позицію вже змінено');
@@ -14042,10 +14080,365 @@ ACT.sbuy=async(button,id)=>{
  if(homePersist(before))render();
 };
 const ssDelete=ACT.sdel;
-ACT.sdel=(button,id)=>find(S.shop,id)?.shoppingReceiptId||find(S.shop,id)?.shoppingEvents?.length?homeFail('Позиція має історію покупок'):ssDelete(button,id);
+ACT.sdel=(button,id)=>find(S.shop,id)?.shoppingPurchase||find(S.shop,id)?.shoppingReceiptId||find(S.shop,id)?.shoppingEvents?.length?homeFail('Позиція має історію покупок'):ssDelete(button,id);
 const ssClear=ACT.sclear;
-ACT.sclear=()=>S.shop.some(row=>row.list==='bought'&&(row.shoppingReceiptId||row.shoppingEvents?.length))?
+ACT.sclear=()=>S.shop.some(row=>row.list==='bought'&&(row.shoppingPurchase||row.shoppingReceiptId||row.shoppingEvents?.length))?
  homeFail('Архів містить збережені чеки'):ssClear();
+
+const ssLists=()=>S.templates.filter(row=>row.shoppingList&&searchable('templates',row));
+function ssArchivedList(row){return !!row?.shoppingListId&&!!S?.templates?.find(list=>list.id===row.shoppingListId)?.shoppingList?.archived}
+const ssListRows=id=>ssRows().filter(row=>row.shoppingListId===id);
+const ssPeople=()=>S.people.filter(row=>searchable('people',row));
+const ssBuyer=()=>signedMember()||(!Cloud.hh?ssPeople()[0]?.id:'');
+const ssAssigned=row=>row.shoppingBuyer||'';
+ACT['ss-list-open']=(_button,id)=>{U.ssList=id;U.smartShopping='lists';go('shop');render()};
+ACT['ss-list-filter']=button=>{U.ssFilter=button.dataset.v;render()};
+function ssListScreen(){
+ const list=find(ssLists(),U.ssList);
+ const tabs=ssLists().map(row=>homeButton('ss-list-open',row.name+(row.shoppingList.archived?' · архів':''),row.id)).join('');
+ const all=ssListRows(list?.id),me=ssBuyer(),filter=U.ssFilter||'all';
+ const items=all.filter(row=>filter==='all'||filter==='mine'&&row.shoppingCreator===me||filter==='assigned'&&ssAssigned(row)===me||
+  filter==='others'&&ssAssigned(row)&&ssAssigned(row)!==me||filter==='none'&&!ssAssigned(row));
+ const labels=[['all','Усі'],['mine','Мої'],['assigned','Призначені мені'],['others','Призначені іншим'],['none','Без відповідального']];
+ const head=pageHead('Покупки','Іменовані списки','',homeButton('ss-list-edit','Новий список'));
+ if(!list)return head+'<div class="actions ss-tabs">'+tabs+'</div>';
+ return head+'<div class="actions ss-tabs">'+tabs+'</div><section class="card ss-card"><h2>'+esc(list.name)+'</h2><p>'+
+  esc([list.shoppingList.purpose,list.shoppingList.date,list.shoppingList.store,list.private?'Особистий':'Сімейний'].filter(Boolean).join(' · '))+'</p>'+
+  '<div class="actions ss-tabs">'+homeButton('ss-list-edit','Редагувати',list.id)+homeButton('ss-list-copy','Копіювати',list.id)+
+  homeButton('ss-list-archive',list.shoppingList.archived?'Відновити':'В архів',list.id)+homeButton('ss-list-delete','У кошик',list.id)+
+  (!list.shoppingList.archived?homeButton('ss-bulk','Додати позиції',list.id):'')+'</div>'+
+  '<div class="actions ss-tabs">'+labels.map(([key,label])=>homeButton('ss-list-filter',label,'',key)).join('')+'</div>'+
+  ssBudget(list,all)+items.map(row=>'<div class="ss-line"><div><strong>'+esc(row.name)+'</strong><br><span class="sub">'+
+  esc([row.qty,find(ssPeople(),ssAssigned(row))?.name,row.list==='bought'?'Куплено':''].filter(Boolean).join(' · '))+'</span></div>'+
+  (!list.shoppingList.archived&&row.list!=='bought'?homeButton('sbuy','Куплено',row.id)+homeButton('ss-assign','Призначити / передати',row.id)+
+   (me&&!ssAssigned(row)?homeButton('ss-take','Взяти на себе',row.id):''):'')+homeButton('ss-details','Деталі',row.id)+'</div>').join('')+'</section>';
+}
+function ssBudget(list,rows){
+ const currency=list.shoppingList.currency||'UAH',limit=list.shoppingList.limit;
+ const open=currency==='UAH'?rows.filter(row=>row.list!=='bought').reduce((sum,row)=>{
+  const estimate=Math.round((+row.price||0)*100);
+  return sum+(row.shoppingPlanned&&row.inventoryNeed?Number(BigInt(estimate)*BigInt(row.inventoryNeed)/BigInt(row.shoppingPlanned)):estimate);
+ },0):null;
+ const ids=new Set(rows.map(row=>row.id));
+ const receipts=ssReceipts().map(row=>row.shoppingReceipt).filter(rec=>rec.currency===currency);
+ const actual=receipts.reduce((sum,rec)=>sum+rec.lines.filter(line=>ids.has(line.id)).reduce((subtotal,line)=>subtotal+line.net,0),0);
+ const spent=receipts.filter(rec=>shoppingTransaction(find(S.shop,rec.id))).reduce((sum,rec)=>
+  sum+rec.lines.filter(line=>ids.has(line.id)).reduce((subtotal,line)=>subtotal+line.net,0),0);
+ return '<p>'+esc('Чеки '+money(actual,currency)+' · проведено '+money(spent,currency)+
+  (open===null?' · прогноз у валюті списку відсутній':' · відкриті позиції ≈ '+money(open,currency))+
+  (limit?' · ліміт '+money(limit,currency):'')+(limit&&open!==null&&actual+open>limit?' · можливе перевищення':''))+'</p>'+
+  (list.shoppingList.budgetId&&find(ssBudgetOptions(!!list.private),list.shoppingList.budgetId)?homeButton('ss-budget-finance','Фінансовий бюджет',list.shoppingList.budgetId):'');
+}
+function ssBudgetOptions(personal){
+ return S.finBudgets.filter(row=>searchable('finBudgets',row)&&!!Cloud.isPriv('finBudgets',row)===personal);
+}
+ACT['ss-budget-finance']=(_button,id)=>{
+ const row=find(S.finBudgets,id);
+ if(row&&searchable('finBudgets',row))ACT['plan-edit'](null,id,'budget');
+};
+ACT['ss-list-edit']=(_button,id)=>{
+ const row=find(ssLists(),id),list=row?.shoppingList||{};
+ openModal(row?'Редагувати список':'Новий список',utilityForm('ss-list',
+  renovationHidden('id',row?.id||'')+homeInput('Назва','name',row?.name||'','text','required')+
+  homeInput('Призначення','purpose',list.purpose||'')+homeInput('Дата покупки','date',list.date||'','date')+
+  homeSelect('Магазин','store',ssStores().filter(store=>!store.archived||store.id===list.storeId).map(store=>[store.id,store.name]),list.storeId||'','Без магазину')+
+  homeSelect('Відповідальний','buyer',ssPeople().map(person=>[person.id,person.name]),list.buyer||'','Без відповідального')+
+  homeInput('Валюта','currency',list.currency||'UAH')+
+  homeSelect('Фінансовий бюджет','budget',ssBudgetOptions(!!row?.private).map(budget=>[budget.id,budget.title]),list.budgetId||'','Без зв’язку')+
+  homeInput('Ліміт','limit',list.limit?financeLedger.input(list.limit,list.currency):'','text','inputmode="decimal"')+
+  (!row?'<label class="cb f-wide"><input type="checkbox" name="private"> Особистий список</label>':'')));
+};
+FORMS['ss-list']=fd=>{
+ const row=find(ssLists(),fd.get('id')),name=String(fd.get('name')||'').trim().slice(0,120),currency=String(fd.get('currency')||'').toUpperCase();
+ const limit=fd.get('limit')?financeLedger.parse(fd.get('limit'),currency):0;
+ if(fd.get('profile')!==profileIdentity()||!name||fd.get('id')&&!row||!/^[A-Z]{3}$/.test(currency)||!Number.isSafeInteger(limit)||limit<0||
+  fd.get('date')&&!Daily.dateValid(fd.get('date'))||fd.get('buyer')&&!find(ssPeople(),fd.get('buyer'))||fd.get('store')&&!find(ssStores(),fd.get('store')))
+  return homeFail('Перевірте назву, відповідального та бюджет');
+ const before=structuredClone(S);
+ const target=row||{id:uid(),private:fd.has('private'),name,items:[]};
+ target.name=name;
+ const store=find(ssStores(),fd.get('store'));
+ target.shoppingList={...target.shoppingList,owner:target.shoppingList?.owner||ssBuyer(),updated:Date.now(),
+  purpose:String(fd.get('purpose')||'').slice(0,120),date:fd.get('date'),storeId:store?.id||'',store:store?.name||'',
+  buyer:fd.get('buyer'),currency,limit,budgetId:find(ssBudgetOptions(!!target.private),fd.get('budget'))?.id||''};
+ if(!row)S.templates.push(target);
+ if(homePersist(before)){closeModal();ACT['ss-list-open'](null,target.id)}
+};
+ACT['ss-list-copy']=async(_button,id)=>{
+ const list=find(ssLists(),id),profile=profileIdentity();
+ if(!list||!await ask('Скопіювати відкриті позиції?','Копіювати')||profile!==profileIdentity()||find(ssLists(),id)!==list)return;
+ const before=structuredClone(S),copy={...structuredClone(list),id:uid(),name:list.name+' · копія'};
+ copy.shoppingList={...copy.shoppingList,archived:false,owner:ssBuyer(),updated:Date.now()};
+ S.templates.push(copy);
+ for(const row of ssListRows(id).filter(row=>row.list!=='bought')){
+  S.shop.push({id:uid(),name:row.name,qty:row.qty,price:row.price,prio:row.prio,cat:row.cat,sub:row.sub,list:'all',private:copy.private,
+   shoppingListId:copy.id,shoppingCreator:ssBuyer(),inventoryId:row.inventoryId,inventoryNeed:row.inventoryNeed,shoppingMeta:structuredClone(row.shoppingMeta)});
+ }
+ if(homePersist(before))ACT['ss-list-open'](null,copy.id);
+};
+ACT['ss-list-archive']=(_button,id)=>{
+ const row=find(ssLists(),id);if(!row)return;
+ const before=structuredClone(S);row.shoppingList.archived=!row.shoppingList.archived;
+ if(homePersist(before))render();
+};
+ACT['ss-list-delete']=(_button,id)=>{
+ const row=find(ssLists(),id);
+ if(!row)return;
+ if(ssListRows(id).length)return homeFail('Перемістіть позиції або архівуйте список, щоб зберегти історію');
+ removeUndo('templates',row,'Список у кошику');
+};
+ACT['ss-assign']=(_button,id)=>{
+ const row=find(ssRows(),id);if(!row||row.list==='bought')return;
+ openModal(row.name,utilityForm('ss-assign',renovationHidden('id',id)+
+  renovationHidden('revision',String(row.shoppingAssignments?.length||0))+
+  homeSelect('Відповідальний','buyer',ssPeople().map(person=>[person.id,person.name]),ssAssigned(row),'Без відповідального')));
+};
+function ssAssign(row,buyer){
+ if(!row||row.list==='bought'||buyer&&!find(ssPeople(),buyer))return;
+ const before=structuredClone(S);
+ row.shoppingBuyer=buyer;
+ row.shoppingAssignments=[...(row.shoppingAssignments||[]),{id:uid(),buyer,actor:ssBuyer(),date:Date.now()}];
+ if(homePersist(before)){closeModal();render()}
+}
+FORMS['ss-assign']=fd=>{
+ const row=find(ssRows(),fd.get('id'));
+ if(fd.get('profile')===profileIdentity()&&row&&Number(fd.get('revision'))===(row.shoppingAssignments?.length||0))
+  ssAssign(row,fd.get('buyer'));
+};
+ACT['ss-take']=(_button,id)=>{
+ const row=find(ssRows(),id);
+ if(row&&!ssAssigned(row)&&ssBuyer())ssAssign(row,ssBuyer());
+};
+const ssStores=()=>S.prefs.shoppingStores||[];
+ACT['ss-stores']=()=>openModal('Магазини',homeButton('ss-store-edit','Новий магазин')+
+ ssStores().slice().sort((a,b)=>Number(b.favorite)-Number(a.favorite)||b.priority-a.priority).map(store=>
+  '<p>'+homeButton('ss-store-edit',store.name+(store.archived?' · архів':''),store.id)+'</p>').join(''));
+ACT['ss-store-edit']=(_button,id)=>{
+ const store=find(ssStores(),id)||{};
+ openModal('Магазин',utilityForm('ss-store',renovationHidden('id',store.id||'')+
+  homeInput('Назва','name',store.name||'','text','required')+homeInput('Тип','type',store.type||'')+
+  homeInput('Адреса','address',store.address||'')+homeInput('Категорії','categories',store.categories||'')+
+  homeInput('Коментар','note',store.note||'')+homeInput('Пріоритет','priority',store.priority||0,'number','min="0" max="9"')+
+  '<label class="f f-wide"><span>Відділи в порядку обходу</span><textarea name="aisles" rows="6">'+esc(store.aisles||'')+'</textarea></label>'+
+  '<label class="cb"><input type="checkbox" name="favorite" '+(store.favorite?'checked':'')+'> Обраний</label>'+
+  '<label class="cb"><input type="checkbox" name="archived" '+(store.archived?'checked':'')+'> В архіві</label>')+
+  (store.id?ssReceipts().filter(row=>row.shoppingReceipt.store===store.name).map(row=>'<p>'+esc(row.shoppingReceipt.date+' · '+
+   money(row.shoppingReceipt.total,row.shoppingReceipt.currency))+'</p>').join(''):''));
+};
+FORMS['ss-store']=fd=>{
+ const name=String(fd.get('name')||'').trim().slice(0,120),id=fd.get('id'),prior=find(ssStores(),id);
+ if(fd.get('profile')!==profileIdentity()||!name||id&&!prior)return;
+ const before=structuredClone(S);
+ const row={id:id||uid(),name,priority:Math.min(9,Math.max(0,Number(fd.get('priority'))||0)),favorite:fd.has('favorite'),
+  archived:fd.has('archived'),aisles:smartShopping.aisleOrder(fd.get('aisles')).join('\n')};
+ for(const key of ['type','address','categories','note'])row[key]=String(fd.get(key)||'').slice(0,120);
+ S.prefs.shoppingStores=[...ssStores().filter(item=>item.id!==id),row];
+ if(homePersist(before))ACT['ss-stores']();
+};
+
+function ssReceiptEligible(row){
+ return row.list==='bought'&&!row.shoppingReceiptId&&!shoppingTransaction(row)&&
+  !S.shop.some(child=>child.shoppingPurchase?.sourceId===row.id);
+}
+function ssPurchaseChild(shop,product,amount,cover,move){
+ const now=Date.now(),key='shopping-event:'+move.id;
+ if(find(S.shop,key))return;
+ const child={id:key,name:product.title,qty:invShow(product,amount),list:'bought',prev:shop.list,
+  cat:catOf(shop),sub:shop.sub,prio:shop.prio,private:!!shop.private,shoppingListId:shop.shoppingListId,
+  shoppingMeta:shop.shoppingMeta,shoppingCreator:ssBuyer(),shoppingBuyer:shop.shoppingBuyer,inventoryId:product.id,
+  boughtAt:now,shoppingPurchase:{...ssFields(shop,inventory.format(amount),product.inventory.unit,now),id:move.id,
+   sourceId:shop.id,cover:String(cover),quantity:String(amount),lot:move.lot,dateLocal:move.date,
+   currency:move.meta?.currency||'',cost:move.meta?.cost||'',input:move.meta?.input,pack:move.meta?.pack}};
+ S.shop.push(child);
+}
+ACT['ss-substitute']=(_button,id)=>{
+ const shop=find(ssRows(),id),source=invRow(shop?.inventoryId);
+ if(!shop||!source||shop.list==='bought'||source.inventory.group==='pets')return;
+ openModal('Куплено інший товар',utilityForm('ss-substitute',renovationHidden('id',id)+
+  homeSelect('Фактичний товар','product',invRows().filter(row=>row.id!==source.id&&row.inventory.group!=='pets'&&
+   !row.inventory.archived&&!!row.private===!!shop.private).map(row=>[row.id,row.title+' · '+row.inventory.unit]),'','Оберіть товар')+
+  homeInput('Закрити потребу ('+source.inventory.unit+')','cover','','text','required inputmode="decimal"')));
+};
+FORMS['ss-substitute']=fd=>{
+ const shop=find(ssRows(),fd.get('id')),source=invRow(shop?.inventoryId),product=invRow(fd.get('product'));
+ const cover=inventory.quantity(fd.get('cover'));
+ if(fd.get('profile')!==profileIdentity()||!shop||!source||!product||product===source||shop.list==='bought'||
+  source.inventory.group==='pets'||product.inventory.group==='pets'||!!shop.private!==!!product.private||!cover||
+  cover>BigInt(shop.inventoryNeed||0))return homeFail('Перевірте обидва товари та кількість');
+ invMovement(product,'receive','','',shop.id,{cover:String(cover),source:source.id});
+};
+ACT['ss-return']=(_button,id)=>{
+ const row=find(ssRows(),id),purchase=row?.shoppingPurchase;
+ if(!purchase)return;
+ const returns=row.shoppingReturns||[];
+ const remaining=smartShopping.returnable(purchase.quantity,returns);
+ const tx=shoppingTransaction(row);
+ openModal('Повернення · '+row.name,utilityForm('ss-return',renovationHidden('id',id)+renovationHidden('event',uid())+
+  homeInput('Повернено ('+purchase.unit+')','qty',inventory.format(remaining),'text','required inputmode="decimal"')+
+  homeInput('Дата','date',today(),'date','required')+homeInput('Коментар','note')+
+  '<p class="f-wide">Зменшиться тільки залишок початкової партії. Грошове відшкодування підтверджується окремо.</p>','Перевірити')+
+  returns.map(entry=>'<p>'+esc(entry.date+' · '+inventory.format(BigInt(entry.quantity))+' '+purchase.unit)+'</p>').join('')+
+  (tx?homeButton('ss-refund','Відкрити форму відшкодування',row.id):''));
+};
+FORMS['ss-return']=async fd=>{
+ const row=find(ssRows(),fd.get('id')),purchase=row?.shoppingPurchase,product=invRow(row?.inventoryId);
+ const profile=fd.get('profile'),key=fd.get('event'),qty=inventory.quantity(fd.get('qty')),date=fd.get('date');
+ const returns=row?.shoppingReturns||[];
+ if(profile!==profileIdentity()||!purchase||!product||!key||!qty||!Daily.dateValid(date)||returns.some(entry=>entry.id===key)||
+  qty>smartShopping.returnable(purchase.quantity,returns))return homeFail('Кількість перевищує доступне повернення');
+ const inv=product.inventory,stamp=JSON.stringify(row),note=String(fd.get('note')||'').slice(0,250);
+ let next;
+ try{next=inventory.append(inv,{id:'shopping-return:'+key,lot:purchase.lot,kind:'decrease',qty:String(qty),date,
+  actor:Cloud.user?.id||'',source:'shopping-return',note})}
+ catch(_){return homeFail('У початковій партії бракує вільного залишку. Перевірте рухи запасу.')}
+ if(!await ask('Фізично повернено '+inventory.format(qty)+' '+purchase.unit+'?','Підтвердити')||
+  profile!==profileIdentity()||JSON.stringify(find(ssRows(),row.id))!==stamp||invRow(product.id)?.inventory!==inv)return;
+ const before=structuredClone(S);
+ product.inventory=next;product.updated=Date.now();
+ row.shoppingReturns=[...returns,{id:key,quantity:String(qty),date,note,actor:ssBuyer(),move:'shopping-return:'+key}];
+ if(homePersist(before)){render();ACT['ss-return'](null,row.id)}
+};
+ACT['ss-refund']=(_button,id)=>{
+ const row=find(ssRows(),id),tx=row&&shoppingTransaction(row);
+ if(tx&&!row.private&&row.shoppingReturns?.length)
+  openTx({type:'refund',refundOf:tx.id,accId:tx.accId,cur:tx.cur,date:today()},'Підтвердити грошове відшкодування');
+};
+
+ACT['ss-receipt-vault']=(_button,id)=>{
+ const row=find(ssReceipts(),id),rec=row?.shoppingReceipt;
+ if(!rec)return;
+ if(!documentCurrent()){ACT['home41-tab']({dataset:{v:'documents'}});return go('home')}
+ const linked=documentOpenRows().find(doc=>doc.links.some(link=>link.kind==='shoppingReceipt'&&link.id===id));
+ if(linked)return documentDetail(linked);
+ documentEditor({title:'Чек · '+rec.store,folder:'Покупки',private:true,date:rec.date,number:rec.number,organization:rec.store,
+  links:[{kind:'shoppingReceipt',id}]});
+};
+ACT['ss-receipt-open']=(_button,id)=>{U.smartShopping='receipts';go('shop');render();document.getElementById('receipt-'+id)?.scrollIntoView()};
+ACT['ss-import']=()=>openModal('Імпортувати чек',utilityForm('ss-import',
+ '<label class="f f-wide"><span>Текст чека</span><textarea name="raw" maxlength="16000" rows="8"></textarea></label>'+
+ '<label class="f f-wide"><span>Текстовий файл або фото</span><input type="file" name="file" accept=".txt,.png,.jpg,.jpeg,.webp"></label>',
+ 'Відкрити чернетку'));
+FORMS['ss-import']=async(fd,form)=>{
+ if(form.dataset.busy||fd.get('profile')!==profileIdentity())return;
+ form.dataset.busy='1';
+ let raw=String(fd.get('raw')||'').slice(0,16000);
+ const file=fd.get('file');
+ try{
+  if(file?.size){
+   if(file.size>8*1024*1024)throw Error('file');
+   if(file.type==='text/plain'||/\.txt$/i.test(file.name))raw=(await file.text()).slice(0,16000);
+   else{
+    if(!['image/png','image/jpeg','image/webp'].includes(file.type)||!await riOCR.available())throw Error('file');
+    await riOCR.recognize([()=>file],'ukr+eng',{onPage:(_index,text)=>{raw=String(text||'').slice(0,16000)}});
+   }
+  }
+  if(!form.isConnected||fd.get('profile')!==profileIdentity())return;
+  const lines=smartShopping.ocrLines(raw).map(line=>line.name+' | '+line.price).join('\n');
+  openModal('Звірити чернетку чека',utilityForm('ss-import-confirm',
+   '<label class="f f-wide"><span>Вихідний текст (для звірки)</span><textarea rows="5" readonly>'+esc(raw)+'</textarea></label>'+
+   '<label class="f f-wide"><span>Назва | сума рядка або назва | кількість | одиниця | сума. Перевірте знижки, податки та невпізнані рядки</span>'+
+   '<textarea name="lines" rows="8" required maxlength="10000">'+esc(lines)+'</textarea></label>'+
+   homeInput('Магазин','store','','text','required')+homeInput('Номер чека','number')+homeInput('Дата','date',today(),'date','required')+
+   homeInput('Валюта','currency','UAH')+homeInput('Знижка','discount','0')+homeInput('Звірений підсумок','total','','text','required')+
+   '<label class="cb f-wide"><input type="checkbox" name="private" checked> Особистий чек</label>','Звірити'));
+ }catch(_){homeFail('Виберіть текст або підтримуване фото до 8 МіБ. Для фото спершу підготуйте OCR у розділі імпорту рецептів.')}
+ finally{delete form.dataset.busy}
+};
+FORMS['ss-import-confirm']=async fd=>{
+ const profile=fd.get('profile'),currency=String(fd.get('currency')||'').trim().toUpperCase(),date=fd.get('date');
+ const store=String(fd.get('store')||'').trim().slice(0,120);
+ const lines=String(fd.get('lines')||'').split('\n').map(line=>line.trim()).filter(Boolean);
+ if(profile!==profileIdentity()||!/^[A-Z]{3}$/.test(currency)||!store||!Daily.dateValid(date)||!lines.length||lines.length>100)
+  return homeFail('Перевірте рядки, дату, магазин і валюту');
+ const parsed=lines.map(line=>line.split('|').map(part=>part.trim()));
+ if(parsed.some(parts=>![2,4].includes(parts.length)||!parts[0]||parts[0].length>120||
+  parts.length===4&&(!inventory.quantity(parts[1])||!parts[2]||parts[2].length>24))||new Set(lines).size!==lines.length)
+  return homeFail('Уточніть неоднозначні або повторені рядки');
+ let rec;
+ try{rec=smartShopping.receipt(parsed.map(parts=>({id:uid(),name:parts[0],
+  ...(parts.length===4?{quantity:String(inventory.quantity(parts[1])),unit:parts[2]}:{}),gross:financeLedger.parse(parts.at(-1),currency)})),
+  financeLedger.parse(fd.get('discount'),currency))}
+ catch(_){return homeFail('Перевірте ціни та знижку')}
+ if(financeLedger.parse(fd.get('total'),currency)!==rec.total)return homeFail('Підсумок чека не збігається із сумою рядків');
+ if(!await ask('Зберегти '+lines.length+' рядків · '+money(rec.total,currency)+'?','Зберегти чек')||profile!==profileIdentity())return;
+ const before=structuredClone(S),id=rec.lines[0].id;
+ const rows=rec.lines.map(line=>({id:line.id,name:line.name,list:'bought',cat:'other',private:fd.has('private'),boughtAt:Date.now(),shoppingReceiptId:id}));
+ rows[0].shoppingReceipt={...rec,id,date,store,currency,number:String(fd.get('number')||'').slice(0,80),payment:'',note:''};
+ S.shop.push(...rows);
+ if(homePersist(before)){closeModal();U.smartShopping='receipts';render()}
+};
+ACT['ss-low']=()=>{
+ const options=invRows().filter(row=>!row.inventory.archived&&smartShopping.refill(row.inventory)>0n);
+ openModal('Поповнити запаси',options.map(row=>homeButton('ss-low-pick',row.title+' · '+invShow(row,smartShopping.refill(row.inventory)),row.id)).join('')||
+  '<p>Немає запасів із залишком нижче порогу.</p>');
+};
+ACT['ss-low-pick']=async(_button,id)=>{
+ const row=invRow(id),profile=profileIdentity();
+ if(!row)return;
+ const qty=smartShopping.refill(row.inventory);
+ if(!qty||!await ask('Додати '+row.title+' · '+invShow(row,qty)+'?','Додати')||profile!==profileIdentity()||
+  row!==invRow(id)||smartShopping.refill(row.inventory)!==qty)return;
+ if(ssRows().some(item=>item.list!=='bought'&&item.inventoryId===id&&!!item.private===!!row.private))
+  return homeFail('Цей запас уже є у відкритих покупках');
+ const before=structuredClone(S);
+ S.shop.push({id:uid(),name:row.title,qty:invShow(row,qty),inventoryId:id,inventoryNeed:String(qty),
+  cat:row.inventory.group==='food'?'food':'home',prio:'mid',list:'all',private:!!row.private,
+  shoppingSources:{['refill:'+id]:{kind:'refill',productId:id,amount:String(qty)}}});
+ if(homePersist(before)){closeModal();render()}
+};
+for(const [id,title] of Object.entries({ssToday:'Покупки на сьогодні',ssMine:'Мій список',ssUrgent:'Термінові покупки',
+ ssMenu:'Потрібно для меню',ssRecurring:'Регулярні покупки',ssThreshold:'Закінчуються запаси',ssLimit:'Бюджет закупів',ssRecent:'Останні покупки'})){
+ WDEF[id]=title;WLINK[id]='#shop';
+ DEF_DASH.push({id,size:'M',color:'#f6e3ab',hidden:true});
+ if(!S.prefs.dash.some(widget=>widget.id===id))S.prefs.dash.push({...DEF_DASH.at(-1)});
+ WR[id]=()=>{
+  if(!ssEnabled())return wempty('Увімкніть перевірену синхронізацію покупок.');
+  if(id==='ssRecurring')return homeButton('ss-rules','Відкрити правила');
+  if(id==='ssThreshold')return homeButton('ss-low','Перевірити залишки');
+  if(id==='ssLimit')return ssLists().filter(row=>!row.private&&!row.shoppingList.archived&&row.shoppingList.limit).slice(0,4)
+   .map(row=>homeButton('ss-list-open',row.name,row.id)).join('')||wempty('Ліміти не задані.');
+  const rows=ssRows().filter(row=>(id==='ssMine'||!row.private)&&(id==='ssRecent'?row.list==='bought':
+   row.list!=='bought'&&(id==='ssToday'?find(ssLists(),row.shoppingListId)?.shoppingList.date===today():
+    id==='ssMine'?ssBuyer()&&ssAssigned(row)===ssBuyer():id==='ssUrgent'?row.prio==='high':!!row.mealDemand)));
+  return rows.slice(-4).reverse().map(row=>homeButton('ss-details',row.name,row.id)).join('')||wempty('Немає позицій.');
+ };
+}
+
+Object.assign(quickTitles,{ssInboxList:'Створити список покупок',ssInboxItems:'Розібрати кілька покупок'});
+Object.assign(conversions,{ssInboxList:'ssInboxList',ssInboxItems:'ssInboxItems'});
+const ssPrevInbox=ACT.inboxtarget;
+ACT.inboxtarget=(button,id)=>{
+ const action=button.dataset.v;
+ if(!['ssInboxList','ssInboxItems'].includes(action))return ssPrevInbox(button,id);
+ const {entry}=deviceInboxEntry(id);
+ if(!entry||!ssEnabled())return;
+ openModal('Покупки з вхідних',utilityForm('ss-inbox',renovationHidden('id',id)+
+  (action==='ssInboxList'?homeInput('Назва списку','listName','','text','required'):'')+
+  '<label class="f f-wide"><span>Одна позиція на рядок</span><textarea name="lines" rows="8" required>'+esc(entry.text||'')+'</textarea></label>','Перевірити'));
+};
+FORMS['ss-inbox']=async fd=>{
+ const id=fd.get('id'),profile=fd.get('profile'),{entry}=deviceInboxEntry(id);
+ const name=String(fd.get('listName')||'').trim().slice(0,120);
+ const parsed=String(fd.get('lines')||'').split('\n').map(line=>line.trim()).filter(Boolean).slice(0,30)
+  .map(line=>parseSmart('купити '+line)).filter(row=>row.title);
+ if(!entry||profile!==profileIdentity()||!parsed.length||!await ask(parsed.map(row=>row.title).join(' · '),'Додати')||profile!==profileIdentity())return;
+ const current=deviceInboxEntry(id);
+ if(!current.entry)return;
+ const before=structuredClone(S),listId=name?'shopping-inbox:'+id:'';
+ if(listId&&!find(S.templates,listId))S.templates.push({id:listId,name,private:true,items:[],
+  shoppingList:{owner:ssBuyer(),updated:Date.now(),currency:'UAH'}});
+ let first='';
+ for(const [index,item] of parsed.entries()){
+  const key='shopping-inbox:'+id+':'+index;
+  if(!find(S.shop,key))S.shop.push({id:key,name:item.title,qty:item.qty,price:item.price,cat:'food',prio:item.prio||'mid',
+   list:'all',private:true,shoppingListId:listId,shoppingCreator:ssBuyer()});
+  first ||= key;
+ }
+ if(homePersist(before)){
+  current.entry.status='processed';current.entry.target={kind:'shop',id:first,store:Cloud.profile||KEY,committed:true};
+  writeInbox(profile,current.rows);closeModal();render();
+ }
+};
 
 V.plants=plantScreen;
 V.pets=petScreen;

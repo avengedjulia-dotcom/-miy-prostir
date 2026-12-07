@@ -1,7 +1,10 @@
 (global=>{
  'use strict';
- const inventory=global.MPInventory||(typeof require==='function'?require('./home-inventory.js'):null);
- const food=global.MPFood||(typeof require==='function'?require('./home-food.js'):null);
+ if(typeof require==='function'){
+  if(!global.MPInventory)require('./home-inventory.js');
+  if(!global.MPFood)require('./home-food.js');
+ }
+ const inventory=global.MPInventory,food=global.MPFood;
  function attach(row,source){
   if(row.inventoryId!==source.productId||!source.key||BigInt(source.amount)<=0n)throw Error('invalid demand');
   const sources=row.shoppingSources||{};
@@ -42,7 +45,21 @@
    return {...requirement,...(result||{review:true})};
   });
  }
- const api={attach,receipt,aisleOrder,availability};
+ function returnable(quantity,returns=[]){
+  return BigInt(quantity)-returns.reduce((total,entry)=>total+BigInt(entry.quantity),0n);
+ }
+ function refill(item){
+  const threshold=inventory.quantity(item.minimum),desired=inventory.quantity(item.desired),actual=inventory.project(item).actual;
+  return threshold!==null&&actual<threshold?(desired!==null&&desired>threshold?desired:threshold)-actual:0n;
+ }
+ function ocrLines(raw){
+  return String(raw||'').split(/\r?\n/).flatMap(line=>{
+   if(/сума|разом|підсумок|знижка|готів|решта|податок|total|tax|discount/i.test(line))return [];
+   const match=/^(.+?)\s+(\d+[.,]\d{2})\s*$/.exec(line.trim());
+   return match&&/\p{L}/u.test(match[1])?[{name:match[1].replaceAll('|',' '),price:match[2]}]:[];
+  }).slice(0,100);
+ }
+ const api={attach,receipt,aisleOrder,availability,returnable,refill,ocrLines};
  global.MPSmartShopping=api;
  if(typeof module==='object')module.exports=api;
 })(globalThis);

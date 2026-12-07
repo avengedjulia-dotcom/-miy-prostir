@@ -14,8 +14,9 @@ try{
   localStorage.setItem('miy-prostir-test-v1',JSON.stringify({shop:[
    ...names.map((name,index)=>({id:'done-'+index,name,list:'bought',prio:'mid',cat:'food',price:(70.01+index/100).toFixed(2)})),
    {id:'legacy',name:'Кефір',cat:'food',list:'trip',qty:'2 л',prio:'high',shoppingMeta:{store:'Крамниця',aisle:'Молочні'}},
+   {id:'demand',name:'Серветки',cat:'home',list:'trip',qty:'4 шт',inventoryId:'paper',inventoryNeed:'4000000'},
    {id:'produce',name:'Капуста',cat:'food',list:'trip',qty:'1 шт',shoppingMeta:{store:'Крамниця',aisle:'Овочі'}}
-  ],prefs:{shoppingStore:{aisles:'Овочі\nМолочні'}}}));
+  ],homeItems:[{id:'paper',title:'Серветки',private:false,inventory:{unit:'шт',group:'house',pack:'1',moves:[]}}],prefs:{shoppingStore:{aisles:'Овочі\nМолочні'}}}));
  });
  const page=await context.newPage(),errors=[];
  page.on('pageerror',error=>errors.push(error.message));
@@ -26,7 +27,7 @@ try{
  const snapshot=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('miy-prostir-test-v1')));
  await page.goto(base+'#shop');
  await act('ss-tab','store').click();
- assert.deepEqual(await page.locator('.ss-card h2').allTextContents(),['Овочі','Молочні']);
+ assert.deepEqual(await page.locator('.ss-card h2').allTextContents(),['Овочі','Молочні','Без відділу']);
  if(shots)await page.screenshot({path:shots+'/desktop-shopping.png',fullPage:true});
  await act('ss-tab','receipts').click();
  await act('ss-receipt-new').click();
@@ -52,6 +53,103 @@ try{
  assert.equal((await snapshot()).shop.filter(row=>row.name==='Щотижнева кава').length,1);
  assert.equal(await page.locator('[data-act="ss-rule-run"]').count(),0);
  await page.keyboard.press('Escape');
+ await act('ss-tab','lists').click();
+ await act('ss-list-edit').click();
+ await field('ss-list','name').fill('Сімейний список');
+ await field('ss-list','limit').fill('600');
+ await submit('ss-list');
+ await page.locator('.ss-card h2').filter({hasText:'Сімейний список'}).waitFor();
+ for(const name of ['Для дому','Для квітів']){
+  await act('ss-list-edit').click();
+  await field('ss-list','name').fill(name);
+  await submit('ss-list');
+  await page.locator('.ss-card h2').filter({hasText:name}).waitFor();
+ }
+ await page.getByRole('button',{name:'Сімейний список',exact:true}).click();
+ await page.getByRole('button',{name:'Додати позиції'}).click();
+ await field('ss-bulk','lines').fill('Олія 1 л');
+ await submit('ss-bulk');await page.locator('#askYes').click();
+ await page.getByRole('button',{name:'Взяти на себе'}).click();
+ assert.ok((await snapshot()).shop.find(row=>row.name==='Олія').shoppingAssignments.length);
+ await page.setViewportSize({width:1350,height:950});
+ if(shots)await page.screenshot({path:shots+'/desktop-lists.png',fullPage:true});
+ await page.setViewportSize({width:390,height:844});
+ await act('ss-tab','store').click();
+ await page.locator('.ss-line').filter({hasText:'Серветки'}).locator('[data-act="sbuy"]').click();
+ await field('inv-move','qty').fill('2');
+ await field('inv-move','unit').selectOption('упак.');
+ await field('inv-move','cost').fill('40');
+ await submit('inv-move');await page.locator('#askYes').click();
+ const afterPartial=await snapshot();
+ const child=afterPartial.shop.find(row=>row.shoppingPurchase?.sourceId==='demand');
+ assert.equal(afterPartial.shop.find(row=>row.id==='demand').inventoryNeed,'2000000');
+ assert.equal(child.shoppingPurchase.quantity,'2000000');
+ assert.equal(afterPartial.homeItems.find(row=>row.id==='paper').inventory.moves.length,1);
+ await act('ss-tab','receipts').click();
+ await act('ss-receipt-new').click();
+ await page.locator('[data-form="ss-receipt"] input[name="rows"]').last().check();
+ await field('ss-receipt','store').fill('Чек часткової покупки');
+ await field('ss-receipt','gross:'+child.id).fill('40');
+ await field('ss-receipt','expected').fill('39');
+ await submit('ss-receipt');
+ assert.equal((await snapshot()).shop.find(row=>row.id===child.id).shoppingReceipt,undefined);
+ await field('ss-receipt','expected').fill('40');
+ await submit('ss-receipt');await page.locator('#askYes').click();
+ assert.equal((await snapshot()).shop.find(row=>row.id===child.id).shoppingReceipt.lines[0].purchaseId,child.shoppingPurchase.id);
+ await page.locator('[data-act="ss-return"][data-id="'+child.id+'"]').click();
+ await field('ss-return','qty').fill('1');
+ await submit('ss-return');await page.locator('#askYes').click();
+ assert.equal((await snapshot()).shop.find(row=>row.id===child.id).shoppingReturns[0].quantity,'1000000');
+ await page.keyboard.press('Escape');
+ if(shots)await page.screenshot({path:shots+'/mobile-partial-receipt.png',fullPage:true});
+ await act('ss-import').click();
+ await field('ss-import','raw').fill('Масло 42,50\nРазом 42,50');
+ await submit('ss-import');
+ assert.equal(await field('ss-import-confirm','lines').inputValue(),'Масло | 42,50');
+ await field('ss-import-confirm','store').fill('Імпортований чек');
+ await field('ss-import-confirm','total').fill('42,50');
+ await submit('ss-import-confirm');await page.locator('#askYes').click();
+ assert.ok((await snapshot()).shop.some(row=>row.shoppingReceipt?.total===4250&&row.private));
+ const imported=(await snapshot()).shop.find(row=>row.shoppingReceipt?.total===4250);
+ await page.locator('[data-act="ss-receipt-vault"][data-id="'+imported.id+'"]').click();
+ await field('document-unlock','password').fill('fixture-shopping-vault');
+ await submit('document-unlock');
+ await act('document-new').waitFor();
+ await page.goto(base+'#shop');
+ await act('ss-tab','receipts').click();
+ await page.locator('[data-act="ss-receipt-vault"][data-id="'+imported.id+'"]').click();
+ await field('document-save','files').setInputFiles({name:'fixture-receipt.pdf',mimeType:'application/pdf',
+  buffer:Buffer.from('%PDF-1.4\n%%EOF')});
+ await submit('document-save');
+ await page.getByText('Версія 1',{exact:false}).waitFor();
+ assert.ok(!JSON.stringify(await snapshot()).includes('fixture-receipt.pdf'));
+ await page.keyboard.press('Escape');
+ await page.locator('[data-act="ss-receipt-vault"][data-id="'+imported.id+'"]').click();
+ await page.getByText('Версія 1',{exact:false}).waitFor();
+ await page.keyboard.press('Escape');
+ await page.evaluate(()=>{location.hash='home'});
+ await page.locator('[data-act="home41-tab"][data-v="documents"]').click();
+ await act('document-lock').click();
+ await field('document-unlock','password').waitFor();
+ await page.goto(base+'#shop');
+ await act('ss-tab','receipts').click();
+ assert.equal(await page.locator('[data-act="ss-receipt-vault"][data-id="'+imported.id+'"]').innerText(),'Відкрити сейф');
+ if(process.env.MP_RECEIPT_OCR==='1'){
+  await page.evaluate(()=>MPRecipeOCR.install());
+  const png=await page.evaluate(()=>{
+   const canvas=document.createElement('canvas');canvas.width=850;canvas.height=300;
+   const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,850,300);
+   ctx.fillStyle='black';ctx.font='bold 58px sans-serif';
+   ctx.fillText('MILK 42.50',42,96);ctx.fillText('TOTAL 42.50',42,202);
+   return canvas.toDataURL().split(',')[1];
+  });
+  await act('ss-import').click();
+  await field('ss-import','file').setInputFiles({name:'receipt.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  await submit('ss-import');
+  await page.waitForFunction(()=>document.querySelector('[data-form="ss-import-confirm"] textarea[name="lines"]')?.value.includes('42.50'),{},{timeout:30000});
+  assert.match(await field('ss-import-confirm','lines').inputValue(),/MILK/i);
+  await page.keyboard.press('Escape');
+ }
  await page.evaluate(()=>navigator.serviceWorker.ready);
  await context.setOffline(true);
  await act('ss-tab','store').click();
@@ -85,6 +183,9 @@ try{
  const restoredState=await restored.evaluate(()=>JSON.parse(localStorage.getItem('miy-prostir-test-v1')));
  assert.equal(restoredState.shop.find(row=>row.id==='legacy').shoppingEvents.length,1);
  assert.equal(restoredState.prefs.shoppingRules[0].history[0].outcome,'added');
+ assert.equal(restoredState.shop.find(row=>row.id===child.id).shoppingReturns[0].quantity,'1000000');
+ assert.ok(restoredState.templates.some(row=>row.name==='Сімейний список'));
  assert.deepEqual(errors,[]);
- console.log('Chromium 5.6: aisle order, five-line receipt, exact discount, preserved legacy ID and priority, templates, recurring needs, offline restart and encrypted restoration');
+ if(process.env.MP_RECEIPT_OCR==='1')console.log('Chromium receipt OCR: real local Tesseract recognizes a PNG receipt and excludes the total from draft lines');
+ console.log('Chromium 5.6: aisle order, five-line receipt, exact discount, preserved legacy ID and priority, templates, recurring needs, named list and assignment, partial package purchase and receipt, return, text import, vault lock, offline restart and encrypted restoration');
 }finally{await browser.close()}
