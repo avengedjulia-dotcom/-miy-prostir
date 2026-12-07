@@ -75,7 +75,7 @@
   return Math.max(0,timer.until==null?timer.remaining:timer.until-now);
  }
  function complete(session,requests,output,rows,date,actor){
-  if(session.completedAt)return new Map();
+  if(session.completedAt)return {updated:new Map(),activity:[]};
   const updated=new Map(),activity=[];
   const current=id=>updated.get(id)||rows.find(row=>row.id===id)?.inventory;
   const add=(productId,move)=>{
