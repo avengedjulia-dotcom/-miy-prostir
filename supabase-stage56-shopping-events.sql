@@ -93,6 +93,51 @@ begin
      join public.items payment on payment.household_id=r.household_id and payment.id='finTx:'||e.value and not payment.deleted))
  ) then raise exception 'Invalid shopping refund link' using errcode='23514'; end if;
 
+ if exists(
+  select from public.items r
+  left join public.items stock on stock.household_id=r.household_id and stock.id='homeItems:'||(r.data->>'inventoryId') and not stock.deleted
+  cross join lateral jsonb_array_elements(coalesce(r.data->'shoppingReturns','[]')||coalesce(r.data->'shoppingLegacyReturns','[]')) ev
+  where r.household_id=p_household and r.kind='shop' and not r.deleted and ev ? 'parts'
+   and (stock.id is null or stock.private<>r.private or r.private and stock.owner_id<>r.owner_id
+    or coalesce(ev->>'id','')='' or coalesce(ev->>'quantity','') !~ '^[1-9][0-9]{0,20}$'
+    or jsonb_typeof(ev->'parts') is distinct from 'array'
+    or (select count(*)=0 or count(*)<>count(distinct part->>'lot')
+         or coalesce(sum((part->>'quantity')::numeric),0)<>(ev->>'quantity')::numeric
+        from jsonb_array_elements(ev->'parts') as allocation(part))
+    or exists(
+      select from jsonb_array_elements(ev->'parts') with ordinality as allocation(part,n)
+      where coalesce(part->>'quantity','') !~ '^[1-9][0-9]{0,20}$'
+       or part->>'move' is distinct from 'shopping-return:'||(ev->>'id')||':'||(n-1)
+       or not exists(
+        select from jsonb_array_elements(coalesce(stock.data->'inventory'->'moves','[]')) m
+         where m->>'id'=part->>'move' and m->>'lot'=part->>'lot'
+          and m->>'kind'='decrease' and m->>'qty'=part->>'quantity')
+       or not (
+        coalesce(part->>'lot'=r.data->'shoppingPurchase'->>'lot',false)
+        or coalesce(r.data->'shoppingReceipts','[]') @> jsonb_build_array(jsonb_build_object('lot',part->>'lot'))
+        or not r.data ? 'shoppingPurchase' and exists(
+         select from jsonb_array_elements(coalesce(stock.data->'inventory'->'moves','[]')) m
+          where m->>'lot'=part->>'lot' and m->>'kind'='receive' and m->'meta'->>'shop'=r.data->>'id')
+       )
+    )
+    or (select count(*)>1 from jsonb_array_elements(coalesce(r.data->'shoppingReturns','[]')||coalesce(r.data->'shoppingLegacyReturns','[]')) other
+          where other->>'id'=ev->>'id')
+   )
+ ) then raise exception 'Return allocation does not match source lots' using errcode='23514'; end if;
+
+ if exists(
+  select from public.items r
+  left join public.items tx on tx.household_id=r.household_id and tx.id='finTx:'||(r.data->'shoppingExchange'->>'paymentId') and not tx.deleted
+  where r.household_id=p_household and r.kind='shop' and not r.deleted and nullif(r.data->'shoppingExchange'->>'paymentId','') is not null
+   and (tx.id is null or tx.private<>r.private or r.private and tx.owner_id<>r.owner_id
+    or tx.data->>'type' is distinct from 'expense' or coalesce(tx.data->>'status','posted')<>'posted'
+    or tx.data->>'amount' is distinct from r.data->'shoppingExchange'->>'adjustment'
+    or tx.data->>'cur' is distinct from r.data->'shoppingExchange'->>'currency'
+    or coalesce(tx.data->'shopIds','[]')<>'[]' or tx.data ? 'shoppingPrivateReceipt'
+    or exists(select from public.items other where other.household_id=r.household_id and other.kind='shop'
+      and other.id<>r.id and not other.deleted and other.data->'shoppingExchange'->>'paymentId'=tx.data->>'id'))
+ ) then raise exception 'Invalid exchange payment' using errcode='23514'; end if;
+
 end $$;
 revoke all on function public.mp_sync_items(uuid,jsonb) from public,anon;
 grant execute on function public.mp_sync_items(uuid,jsonb) to authenticated;

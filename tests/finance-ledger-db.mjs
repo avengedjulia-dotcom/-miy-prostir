@@ -644,6 +644,39 @@ try {
  await assert.rejects(write(receivedStock),{code:'23514'});
  const receivedDeferred=await write(receivedPurchase,receivedStock);
  assert.deepEqual(ordered((await write(receivedPurchase,receivedStock)).rows),ordered(receivedDeferred.rows));
+
+ const receiptMove2={...receiptMove,id:'deferred-receipt-two',lot:'deferred-receipt-two'};
+ const receivedRevision=id=>receivedDeferred.rows.find(row=>row.id===id).revision;
+ const completePurchase={...receivedPurchase,expected:receivedRevision(deferPurchase.id),data:{...receivedPurchase.data,
+  shoppingReceipts:[...receivedPurchase.data.shoppingReceipts,{id:receiptMove2.id,lot:receiptMove2.lot,quantity:receiptMove2.qty}]}};
+ const completeStock={...receivedStock,expected:receivedRevision(deferStock.id),data:{...receivedStock.data,
+  inventory:{...receivedStock.data.inventory,moves:[receiptMove,receiptMove2]}}};
+ const complete=await write(completePurchase,completeStock);
+ const debits=[receiptMove,receiptMove2].map((move,index)=>({id:'shopping-return:split-return:'+index,
+  lot:move.lot,qty:'1000000',kind:'decrease',date,actor:users[0]}));
+ const distributedReturn={...completePurchase,expected:complete.rows.find(row=>row.id===deferPurchase.id).revision,
+  data:{...completePurchase.data,shoppingReturns:[{id:'split-return',quantity:'2000000',parts:debits.map(move=>
+   ({lot:move.lot,quantity:move.qty,move:move.id}))}]}};
+ const distributedStock={...completeStock,expected:complete.rows.find(row=>row.id===deferStock.id).revision,
+  data:{...completeStock.data,inventory:{...completeStock.data.inventory,moves:[receiptMove,receiptMove2,...debits]}}};
+ await assert.rejects(write(distributedReturn),{code:'23514'});
+ const distributed=await write(distributedReturn,distributedStock);
+ assert.deepEqual(ordered((await write(distributedReturn,distributedStock)).rows),ordered(distributed.rows));
+ console.log('Shopping return SQL: two source lots, atomic rejection and replay');
+ const exchangeReceiptRecord=item('shop','exchange-receipt',{list:'bought',shoppingReceiptId:'exchange-receipt',
+  shoppingReceipt:{currency:'UAH',total:80000,lines:[{id:'exchange-receipt',net:80000}]}});
+ const exchangeBill=item('finTx','exchange-original',{type:'expense',date,cur:'UAH',accId:'common',amount:80000,
+  shopIds:['exchange-receipt']});
+ const exchangeFee=item('finTx','exchange-fee',{type:'expense',date,cur:'UAH',accId:'common',amount:15000});
+ const exchangeFigures=await write(exchangeReceiptRecord,exchangeBill,exchangeFee);
+ const exchangePatch={...exchangeReceiptRecord,expected:exchangeFigures.rows.find(row=>row.id===exchangeReceiptRecord.id).revision,
+  data:{...exchangeReceiptRecord.data,shoppingExchange:{paymentId:'exchange-fee',currency:'UAH',adjustment:15000}}};
+ const exchangeBound=await write(exchangePatch);
+ assert.deepEqual((await write(exchangePatch)).rows,exchangeBound.rows);
+ await assert.rejects(write({...exchangeFee,expected:exchangeFigures.rows.find(row=>row.id===exchangeFee.id).revision,
+  data:{...exchangeFee.data,amount:95000}}),{code:'23514'});
+ console.log('Shopping exchange SQL: original 800 and delta 150, immutable matching amount and replay');
+
  const personalReceipt=item('shop','private-receipt',{list:'bought',shoppingReceiptId:'private-receipt',
   shoppingReceipt:{currency:'USD',total:2500,lines:[{id:'private-receipt',net:2500}]}},{private:true});
  await write(personalReceipt);

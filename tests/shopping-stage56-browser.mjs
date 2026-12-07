@@ -91,6 +91,8 @@ try{
  await page.locator('[data-form="ss-receipt"] input[name="rows"]').last().check();
  await field('ss-receipt','store').fill('Чек часткової покупки');
  await field('ss-receipt','gross:'+child.id).fill('40');
+ await field('ss-receipt','tax:'+child.id).fill('3');
+ await field('ss-receipt','rate:'+child.id).fill('7%');
  await field('ss-receipt','expected').fill('39');
  await submit('ss-receipt');
  assert.equal((await snapshot()).shop.find(row=>row.id===child.id).shoppingReceipt,undefined);
@@ -98,15 +100,17 @@ try{
  await submit('ss-receipt');await page.locator('#askYes').click();
  assert.equal((await snapshot()).shop.find(row=>row.id===child.id).shoppingReceipt.lines[0].purchaseId,child.shoppingPurchase.id);
  await page.locator('[data-act="ss-return"][data-id="'+child.id+'"]').click();
- await field('ss-return','qty').fill('1');
+ await field('ss-return','lot:'+child.shoppingPurchase.lot).fill('1');
  await submit('ss-return');await page.locator('#askYes').click();
  assert.equal((await snapshot()).shop.find(row=>row.id===child.id).shoppingReturns[0].quantity,'1000000');
  await page.keyboard.press('Escape');
  if(shots)await page.screenshot({path:shots+'/mobile-partial-receipt.png',fullPage:true});
  await act('ss-import').click();
- await field('ss-import','raw').fill('Масло 42,50\nРазом 42,50');
+ await field('ss-import','raw').fill('Масло 42,50\nРядок ???\nРазом 42,50');
  await submit('ss-import');
  assert.equal(await field('ss-import-confirm','lines').inputValue(),'Масло | 42,50');
+ assert.ok(await field('ss-import-confirm','reviewed').count());
+ await field('ss-import-confirm','reviewed').check();
  await field('ss-import-confirm','store').fill('Імпортований чек');
  await field('ss-import-confirm','total').fill('42,50');
  await submit('ss-import-confirm');await page.locator('#askYes').click();
@@ -180,6 +184,16 @@ try{
  }
  assert.equal(await receive().count(),0);
  assert.equal((await snapshot()).homeItems.find(row=>row.id==='cups').inventory.moves.length,2);
+ const delivered=(await snapshot()).shop.find(row=>row.id===pending.id);
+ await page.locator('[data-act="ss-return"][data-id="'+pending.id+'"]').click();
+ for(const part of delivered.shoppingReceipts)await field('ss-return','lot:'+part.lot).fill('1');
+ await submit('ss-return');await page.locator('#askYes').click();
+ const returned=(await snapshot()).shop.find(row=>row.id===pending.id);
+ assert.equal(returned.shoppingReturns[0].parts.length,2);
+ assert.equal(returned.shoppingReturns[0].quantity,'2000000');
+ if(shots)await page.screenshot({path:shots+'/mobile-return-split.png',fullPage:true});
+ await page.keyboard.press('Escape');
+
  await page.evaluate(()=>navigator.serviceWorker.ready);
  await context.setOffline(true);
  await act('ss-tab','store').click();
@@ -214,6 +228,7 @@ try{
  assert.equal(restoredState.shop.find(row=>row.id==='legacy').shoppingEvents.length,1);
  assert.equal(restoredState.prefs.shoppingRules[0].history.at(-1).outcome,'added');
  assert.equal(restoredState.shop.find(row=>row.id===child.id).shoppingReturns[0].quantity,'1000000');
+ assert.equal(restoredState.shop.find(row=>row.id===pending.id).shoppingReturns[0].parts.length,2);
  assert.ok(restoredState.templates.some(row=>row.name==='Сімейний список'));
  assert.deepEqual(errors,[]);
  if(process.env.MP_RECEIPT_OCR==='1')console.log('Chromium receipt OCR: real local Tesseract recognizes a PNG receipt and excludes the total from draft lines');

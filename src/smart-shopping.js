@@ -33,26 +33,28 @@
    ...line,discount:Number(shares[index].parts),net:line.gross-Number(shares[index].parts)
   }))};
  }
- function taxedReceipt(lines,discount,taxMode,receiptTax=0){
-  if(!['included','added'].includes(taxMode)||!Number.isSafeInteger(receiptTax)||receiptTax<0)throw Error('invalid tax');
+ function taxedReceipt(lines,discount,taxMode,receiptTax=0,discountTiming='after'){
+  if(!['before','after'].includes(discountTiming)||!['included','added'].includes(taxMode)||!Number.isSafeInteger(receiptTax)||receiptTax<0)throw Error('invalid tax');
   let lineTax=0n;
   const adapted=lines.map(line=>{
    const tax=line.tax??0;
    if(!Number.isSafeInteger(tax)||tax<0||!Number.isSafeInteger(line.gross)||line.gross<0)throw Error('invalid line tax');
    lineTax+=BigInt(tax);
-   const gross=taxMode==='added'?line.gross+tax:line.gross;
-   if(taxMode==='included'&&tax>gross)throw Error('invalid included tax');
-   return {...line,sourceGross:line.gross,tax,gross};
+   const taxedGross=taxMode==='added'?line.gross+tax:line.gross;
+   if(!Number.isSafeInteger(taxedGross)||tax>taxedGross)throw Error('invalid included tax');
+   return {...line,sourceGross:line.gross,tax,taxedGross,gross:discountTiming==='before'?taxedGross-tax:taxedGross};
   });
   if(receiptTax&&lineTax)throw Error('choose line or receipt tax');
   const ledger=receipt(adapted,discount);
-  const total=BigInt(ledger.total)+(taxMode==='added'?BigInt(receiptTax):0n);
+  const restoreLineTax=discountTiming==='before'?lineTax:0n;
+  const total=BigInt(ledger.total)+restoreLineTax+(taxMode==='added'?BigInt(receiptTax):0n);
+  if(discountTiming==='before')ledger.lines=ledger.lines.map(line=>({...line,net:line.net+line.tax}));
   const tax=lineTax+BigInt(receiptTax);
   if(total>BigInt(Number.MAX_SAFE_INTEGER)||tax>total)throw Error('invalid tax total');
   // Whole-receipt added tax follows the same deterministic proportional allocation as discounts.
   if(receiptTax&&taxMode==='added'){
    if(ledger.total<=0)throw Error('invalid taxable base');
-   const sum=BigInt(ledger.total);
+   const sum=ledger.lines.reduce((result,line)=>result+BigInt(line.net),0n);
    const parts=ledger.lines.map(line=>({id:line.id,value:BigInt(line.net)*BigInt(receiptTax)/sum,
     remainder:BigInt(line.net)*BigInt(receiptTax)%sum}));
    let left=BigInt(receiptTax)-parts.reduce((a,b)=>a+b.value,0n);
@@ -62,7 +64,7 @@
    }
    ledger.lines=ledger.lines.map((line,i)=>({...line,net:line.net+Number(parts[i].value),allocatedTax:Number(parts[i].value)}));
   }
-  return {...ledger,taxMode,receiptTax,tax:Number(tax),beforeTax:Number(total-tax),total:Number(total)};
+  return {...ledger,taxMode,discountTiming,receiptTax,tax:Number(tax),beforeTax:Number(total-tax),total:Number(total)};
  }
  function aisleOrder(value){
   return [...new Set(String(value||'').split(/\n/).map(line=>line.trim()).filter(Boolean))].slice(0,40);
@@ -90,7 +92,37 @@
    return match&&/\p{L}/u.test(match[1])?[{name:match[1].replaceAll('|',' '),price:match[2]}]:[];
   }).slice(0,100);
  }
- const api={attach,receipt,taxedReceipt,aisleOrder,availability,returnable,pending:returnable,refill,ocrLines};
+ function allocateReturn(lots,inputs,limit){
+  const parts=[];let total=0n;
+  for(const lot of lots){
+   const input=inputs.get(lot.id);
+   if(input==null||String(input).trim()==='')continue;
+   const quantity=inventory.quantity(input);
+   if(quantity===null||quantity>lot.actual-lot.reserved)throw Error('shortage');
+   if(quantity){parts.push({lot:lot.id,quantity:String(quantity)});total+=quantity;}
+  }
+  if(!total||limit!==null&&total>limit)throw Error('return quantity');
+  return {parts,total};
+ }
+ function inspectReceipt(raw){
+  const lines=[],review=[];
+  for(const text of String(raw||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean).slice(0,150)){
+   const complex=/^([^|]+?)\s*\|\s*(\d+(?:[.,]\d+)?)\s*\|\s*([^|]+?)\s*\|\s*(\d+[.,]\d{2})$/.exec(text);
+   const multiplied=/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*[×xх*]\s*(\d+[.,]\d{2})\s*=\s*(\d+[.,]\d{2})$/iu.exec(text);
+   if(complex){
+    lines.push(complex.slice(1).join(' | '));
+   }else if(multiplied){
+    lines.push([multiplied[1],multiplied[2],'шт',multiplied[4]].join(' | '));
+    review.push(text);
+   }else if(!/^(?:разом|підсумок|total)\s*[:=]?\s*\d+[.,]\d{2}$/iu.test(text)){
+    const simple=ocrLines(text)[0];
+    if(simple&&!/[-−]\s*\d|повернен|refund|пдв|vat|знижк|discount/iu.test(text))lines.push(simple.name+' | '+simple.price);
+    else review.push(text);
+   }
+  }
+  return {lines:lines.slice(0,100),review};
+ }
+ const api={attach,receipt,taxedReceipt,aisleOrder,availability,returnable,pending:returnable,allocateReturn,refill,ocrLines,inspectReceipt};
  global.MPSmartShopping=api;
  if(typeof module==='object')module.exports=api;
 })(globalThis);

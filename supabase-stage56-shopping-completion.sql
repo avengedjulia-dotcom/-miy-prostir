@@ -52,10 +52,10 @@ begin
       where m->>'id'=q.p->>'id' and m->>'lot'=q.p->>'lot' and m->>'qty'=q.p->>'quantity'
        and m->'meta'->>'shop'=source.data->>'id' and m->>'kind'='receive'))
     or exists(select from jsonb_array_elements(coalesce(r.data->'shoppingReturns','[]')) x
-      where coalesce(x->>'quantity','') !~ '^[1-9][0-9]{0,20}$' or not exists(
+      where coalesce(x->>'quantity','') !~ '^[1-9][0-9]{0,20}$' or (not x ? 'parts' and not exists(
        select from jsonb_array_elements(coalesce(stock.data->'inventory'->'moves','[]')) m
         where m->>'id'='shopping-return:'||(x->>'id') and m->>'lot'=q.p->>'lot'
-          and m->>'kind'='decrease' and m->>'qty'=x->>'quantity'))
+          and m->>'kind'='decrease' and m->>'qty'=x->>'quantity')))
     or (select count(*)<>count(distinct x->>'id') or coalesce(sum((x->>'quantity')::numeric),0)>(q.p->>'quantity')::numeric
       from jsonb_array_elements(coalesce(r.data->'shoppingReturns','[]')) x))
  ) then raise exception 'Invalid shopping purchase or return' using errcode='23514'; end if;

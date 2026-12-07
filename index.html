@@ -4103,6 +4103,8 @@ function publicBackupData(){
  delete copy.prefs.renovationContractors;
  copy.homeItems=copy.homeItems.filter(row=>!row.renovation&&!row.utility&&!row.pet&&!row.plant&&!row.inventory&&!row.cook&&!row.recipeFeedback);
  delete copy.prefs.recipeFavorites;
+ delete copy.prefs.shoppingImportSources;
+ delete copy.prefs.shoppingAssignmentDrafts;
  delete copy.prefs.shoppingRefillModes;
  delete copy.prefs.shoppingDrafts;
  delete copy.prefs.shoppingStores;
@@ -4239,6 +4241,8 @@ function restoreDailyBackup(data){
   if(Array.isArray(data.prefs.renovationContractors))S.prefs.renovationContractors=backupEntries(renovationContractors(),data.prefs.renovationContractors);
  if(data.prefs.recipeImportSources&&typeof data.prefs.recipeImportSources==='object'&&!Array.isArray(data.prefs.recipeImportSources))
   S.prefs.recipeImportSources={...data.prefs.recipeImportSources,...S.prefs.recipeImportSources};
+ if(data.prefs.shoppingImportSources&&typeof data.prefs.shoppingImportSources==='object'&&!Array.isArray(data.prefs.shoppingImportSources))
+  S.prefs.shoppingImportSources={...data.prefs.shoppingImportSources,...S.prefs.shoppingImportSources};
  if(data.prefs.shoppingRefillModes&&typeof data.prefs.shoppingRefillModes==='object'&&!Array.isArray(data.prefs.shoppingRefillModes))
   S.prefs.shoppingRefillModes={...data.prefs.shoppingRefillModes,...S.prefs.shoppingRefillModes};
  if(Array.isArray(data.prefs.shoppingDrafts))S.prefs.shoppingDrafts=backupEntries(S.prefs.shoppingDrafts||[],data.prefs.shoppingDrafts.filter(row=>
@@ -13847,12 +13851,12 @@ V.shop=()=>{
      (rec.tax?'<p>'+esc('Податок '+money(rec.tax,rec.currency)+' · після знижки без податку '+money(rec.beforeTax,rec.currency))+'</p>':'')+
      rec.lines.map(line=>{
       const item=find(ssRows(),line.id);
-      return (item?.shoppingPurchase?.lot?homeButton('ss-return','Повернення · '+line.name,line.id):
+      return ((item?.shoppingPurchase?.lot||item?.shoppingReceipts?.length)?homeButton('ss-return','Повернення · '+line.name,line.id):
        !item?.shoppingPurchase?homeButton('ss-legacy-return','Звірка · '+line.name,line.id):'')+
        homeButton('ss-refund-review','Відшкодування · '+line.name,line.id)+homeButton('ss-exchange','Обмін · '+line.name,line.id)+
        (item&&ssPendingReceipt(item)>0n?homeButton('ss-stock-receive','Оприбуткувати · '+line.name,line.id):'');
      }).join('')+
-     homeButton('ss-receipt-vault',documentCurrent()?'Вкладення чека':'Відкрити сейф',row.id)+
+     homeButton('ss-tax-export','Експорт чека',row.id)+homeButton('ss-receipt-vault',documentCurrent()?'Вкладення чека':'Відкрити сейф',row.id)+
      homeButton('ss-finance',tx?'Відкрити витрату':'Передати у фінанси',row.id)+'</section>';
    }).join('')||'<p>Збережених чеків немає.</p>');
  }
@@ -13900,7 +13904,7 @@ ACT['ss-details']=(_button,id)=>{
   (row.inventoryId?'<div class="f-wide"><h3>Історія цін</h3>'+
    (ssReceipts().flatMap(anchor=>anchor.shoppingReceipt.lines.filter(line=>line.productId===row.inventoryId).map(line=>
     '<p>'+esc(anchor.shoppingReceipt.date+' · '+anchor.shoppingReceipt.store+' · '+money(line.net,anchor.shoppingReceipt.currency))+'</p>')).slice(-8).join('')||
-    '<p class="sub">У чеках ще немає цін цієї позиції.</p>')+'</div>':''))+(row.shoppingPurchase?(row.shoppingPurchase.lot?homeButton('ss-return','Повернення',row.id):'')+
+    '<p class="sub">У чеках ще немає цін цієї позиції.</p>')+'</div>':''))+(row.shoppingPurchase?((row.shoppingPurchase.lot||row.shoppingReceipts?.length)?homeButton('ss-return','Повернення',row.id):'')+
    (ssPendingReceipt(row)>0n?homeButton('ss-stock-receive','Оприбуткувати',row.id):''):
    row.inventoryId&&row.list!=='bought'?homeButton('ss-acquire','Придбано без оприбуткування',row.id)+
    (invRow(row.inventoryId)?.inventory.group!=='pets'?homeButton('ss-substitute','Куплено інший товар',row.id):''):''));
@@ -14052,6 +14056,10 @@ function ssReceiptPrice(row){
  if(purchase?.cost&&purchase.currency===base())return purchase.cost;
  return base()==='UAH'&&Number.isFinite(+row.price)&&+row.price>0?financeLedger.input(Math.round(+row.price*100),'UAH'):'';
 }
+ACT['ss-tax-export']=(_button,id)=>{
+ const row=find(ssReceipts(),id);
+ if(row)saveFile('chek-'+row.shoppingReceipt.date+'.json',JSON.stringify(row.shoppingReceipt,null,2),'application/json');
+};
 ACT['ss-receipt-new']=()=>{
  const rows=ssRows().filter(ssReceiptEligible);
  openModal('Новий чек',utilityForm('ss-receipt',homeInput('Магазин','store','','text','required')+
@@ -14061,8 +14069,9 @@ ACT['ss-receipt-new']=()=>{
   homeInput('Знижка на весь чек','discount','0','text','inputmode="decimal"')+
   homeSelect('Податок','taxMode',[['included','Включений у ціни'],['added','Додається до цін']],'included')+
   homeInput('Податок на весь чек','receiptTax','','text','inputmode="decimal"')+
+  homeSelect('Розподіл знижки','discountTiming',[['after','Після податку'],['before','До податку']],'after')+
   rows.map(row=>'<div class="f-wide ss-line"><label><input type="checkbox" name="rows" value="'+esc(row.id)+'"> '+esc(row.name)+
-   (row.private?' · особиста':'')+'</label>'+homeInput('Ціна до знижки','gross:'+row.id,ssReceiptPrice(row),'text','inputmode="decimal"')+homeInput('Податок рядка','tax:'+row.id,'','text','inputmode="decimal"')+'</div>').join(''),'Перевірити чек'));
+   (row.private?' · особиста':'')+'</label>'+homeInput('Ціна до знижки','gross:'+row.id,ssReceiptPrice(row),'text','inputmode="decimal"')+homeInput('Податок рядка','tax:'+row.id,'','text','inputmode="decimal"')+homeInput('Ставка або код податку','rate:'+row.id,'')+'</div>').join(''),'Перевірити чек'));
 };
 FORMS['ss-receipt']=async fd=>{
  const profile=fd.get('profile'),rows=fd.getAll('rows').map(id=>find(ssRows(),id));
@@ -14074,8 +14083,8 @@ FORMS['ss-receipt']=async fd=>{
  let receipt;
  try{
   receipt=smartShopping.taxedReceipt(rows.map(row=>({id:row.id,name:row.name,productId:row.inventoryId||'',purchaseId:row.shoppingPurchase?.id||'',quantity:row.shoppingPurchase?.quantity||'',unit:row.shoppingPurchase?.unit||'',gross:financeLedger.parse(fd.get('gross:'+row.id),currency),
-   tax:fd.get('tax:'+row.id)?financeLedger.parse(fd.get('tax:'+row.id),currency):0})),
-   financeLedger.parse(fd.get('discount'),currency),fd.get('taxMode'),fd.get('receiptTax')?financeLedger.parse(fd.get('receiptTax'),currency):0);
+   tax:fd.get('tax:'+row.id)?financeLedger.parse(fd.get('tax:'+row.id),currency):0,taxRate:String(fd.get('rate:'+row.id)||'').trim().slice(0,40)})),
+   financeLedger.parse(fd.get('discount'),currency),fd.get('taxMode'),fd.get('receiptTax')?financeLedger.parse(fd.get('receiptTax'),currency):0,fd.get('discountTiming')||'after');
  }catch(_){return homeFail('Перевірте ціни та загальну знижку')}
  if(fd.get('expected')&&financeLedger.parse(fd.get('expected'),currency)!==receipt.total)return homeFail('Підсумок чека не збігається із сумою рядків');
  if(!await ask('Разом '+money(receipt.total,currency)+' · '+rows.length+' поз.','Зберегти чек')||!valid())return;
@@ -14343,36 +14352,54 @@ FORMS['ss-substitute']=fd=>{
   cover>BigInt(shop.inventoryNeed||0))return homeFail('Перевірте обидва товари та кількість');
  invMovement(product,'receive','','',shop.id,{cover:String(cover),source:source.id});
 };
+function ssReturnLots(row){
+ const product=invRow(row?.inventoryId);
+ if(!product||!!product.private!==!!row.private)return null;
+ const purchase=row.shoppingPurchase,inv=product.inventory,state=inventory.project(inv);
+ const ids=purchase?(purchase.deferred?(row.shoppingReceipts||[]).map(event=>event.lot):[purchase.lot]):
+  inv.moves.filter(move=>move.kind==='receive'&&move.meta?.shop===row.id).map(move=>move.lot);
+ const lots=[...new Set(ids)].map(id=>state.lots.get(id)).filter(Boolean);
+ return {product,inv,lots};
+}
+function ssReturnFields(context){
+ return context?.lots.map(lot=>homeInput('Партія '+lot.id+' · '+(lot.date||'')+' · вільно '+
+  invShow(context.product,lot.actual-lot.reserved),'lot:'+lot.id,'','text','inputmode="decimal"')).join('')||'';
+}
 ACT['ss-return']=(_button,id)=>{
- const row=find(ssRows(),id),purchase=row?.shoppingPurchase;
- if(!purchase)return;
+ const row=find(ssRows(),id),purchase=row?.shoppingPurchase,context=ssReturnLots(row);
+ if(!purchase||!context)return;
  const returns=row.shoppingReturns||[];
  const remaining=smartShopping.returnable(purchase.quantity,returns);
- const tx=shoppingTransaction(row);
  openModal('Повернення · '+row.name,utilityForm('ss-return',renovationHidden('id',id)+renovationHidden('event',uid())+
-  homeInput('Повернено ('+purchase.unit+')','qty',inventory.format(remaining),'text','required inputmode="decimal"')+
-  homeInput('Дата','date',today(),'date','required')+homeInput('Коментар','note')+
-  '<p class="f-wide">Зменшиться тільки залишок початкової партії. Грошове відшкодування підтверджується окремо.</p>','Перевірити')+
+  '<p class="f-wide">Доступно для повернення за покупкою '+esc(invShow(context.product,remaining))+'. Вкажіть кількість для кожної партії.</p>'+
+  ssReturnFields(context)+homeInput('Дата','date',today(),'date','required')+homeInput('Коментар','note'),'Перевірити')+
   returns.map(entry=>'<p>'+esc(entry.date+' · '+inventory.format(BigInt(entry.quantity))+' '+purchase.unit)+'</p>').join('')+
-  (tx?homeButton('ss-refund','Відкрити форму відшкодування',row.id):''));
+  homeButton('ss-refund-review','Грошове відшкодування',row.id));
 };
 FORMS['ss-return']=async fd=>{
- const row=find(ssRows(),fd.get('id')),purchase=row?.shoppingPurchase,product=invRow(row?.inventoryId);
- const profile=fd.get('profile'),key=fd.get('event'),qty=inventory.quantity(fd.get('qty')),date=fd.get('date');
- const returns=row?.shoppingReturns||[];
- if(profile!==profileIdentity()||!purchase||!product||!key||!qty||!Daily.dateValid(date)||returns.some(entry=>entry.id===key)||
-  qty>smartShopping.returnable(purchase.quantity,returns))return homeFail('Кількість перевищує доступне повернення');
- const inv=product.inventory,stamp=JSON.stringify(row),note=String(fd.get('note')||'').slice(0,250);
- let next;
- try{next=inventory.append(inv,{id:'shopping-return:'+key,lot:purchase.lot,kind:'decrease',qty:String(qty),date,
-  actor:Cloud.user?.id||'',source:'shopping-return',note})}
- catch(_){return homeFail('У початковій партії бракує вільного залишку. Перевірте рухи запасу.')}
- if(!await ask('Фізично повернено '+inventory.format(qty)+' '+purchase.unit+'?','Підтвердити')||
-  profile!==profileIdentity()||JSON.stringify(find(ssRows(),row.id))!==stamp||invRow(product.id)?.inventory!==inv)return;
+ const row=find(ssRows(),fd.get('id')),context=ssReturnLots(row);
+ const profile=fd.get('profile'),key=fd.get('event'),date=fd.get('date'),note=String(fd.get('note')||'').slice(0,250);
+ if(profile!==profileIdentity()||!row||!context||!key||!Daily.dateValid(date))return;
+ const {product,inv,lots}=context,returns=row.shoppingReturns||[],legacy=row.shoppingLegacyReturns||[];
+ if([...returns,...legacy].some(entry=>entry.id===key))return;
+ let plan,next;
+ try{
+  plan=smartShopping.allocateReturn(lots,new Map(lots.map(lot=>[lot.id,fd.get('lot:'+lot.id)])),
+   row.shoppingPurchase?smartShopping.returnable(row.shoppingPurchase.quantity,returns):null);
+  next=plan.parts.reduce((state,part,index)=>inventory.append(state,{id:'shopping-return:'+key+':'+index,
+   lot:part.lot,qty:part.quantity,kind:'decrease',date,actor:Cloud.user?.id||'',source:'shopping-return',note}),inv);
+ }catch(_){return homeFail('Перевірте кількість і вільний залишок кожної вихідної партії')}
+ const stamp=JSON.stringify(row);
+ const summary=plan.parts.map(part=>part.lot+' · '+invShow(product,BigInt(part.quantity))).join(' / ');
+ if(!await ask(summary,'Підтвердити повернення')||profile!==profileIdentity()||
+  JSON.stringify(find(ssRows(),row.id))!==stamp||invRow(product.id)?.inventory!==inv)return;
  const before=structuredClone(S);
  product.inventory=next;product.updated=Date.now();
- row.shoppingReturns=[...returns,{id:key,quantity:String(qty),date,note,actor:ssBuyer(),move:'shopping-return:'+key}];
- if(homePersist(before)){render();ACT['ss-return'](null,row.id)}
+ const event={id:key,quantity:String(plan.total),date,note,actor:ssBuyer(),
+  parts:plan.parts.map((part,index)=>({...part,move:'shopping-return:'+key+':'+index}))};
+ if(row.shoppingPurchase)row.shoppingReturns=[...returns,event];
+ else row.shoppingLegacyReturns=[...legacy,{...event,qty:invShow(product,plan.total),reason:note||'Зі складської партії'}];
+ if(homePersist(before)){render();(row.shoppingPurchase?ACT['ss-return']:ACT['ss-legacy-return'])(null,row.id)}
 };
 ACT['ss-refund']=(_button,id)=>{
  const row=find(ssRows(),id),tx=row&&shoppingTransaction(row);
@@ -14414,8 +14441,11 @@ FORMS['ss-import']=async(fd,form)=>{
  finally{delete form.dataset.busy}
 };
 function ssTextReceipt(raw,draftId=''){
-  const lines=smartShopping.ocrLines(raw).map(line=>line.name+' | '+line.price).join('\n');
-  openModal('Звірити чернетку чека',utilityForm('ss-import-confirm',renovationHidden('draftId',draftId)+
+  const inspection=smartShopping.inspectReceipt(raw),lines=inspection.lines.join('\n');
+  openModal('Звірити чернетку чека',utilityForm('ss-import-confirm',renovationHidden('draftId',draftId)+renovationHidden('review',inspection.review.length?'yes':'')+
+   renovationHidden('sourceText',raw)+
+   (inspection.review.length?'<div class="f-wide"><p>Рядки для ручної перевірки</p><ul>'+inspection.review.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul>'+
+    '<label class="cb"><input type="checkbox" name="reviewed" required> Я звірив ці рядки з оригіналом</label></div>':'')+
    '<label class="f f-wide"><span>Вихідний текст (для звірки)</span><textarea rows="5" readonly>'+esc(raw)+'</textarea></label>'+
    '<label class="f f-wide"><span>Назва | сума рядка або назва | кількість | одиниця | сума. Перевірте знижки, податки та невпізнані рядки</span>'+
    '<textarea name="lines" rows="8" required maxlength="10000">'+esc(lines)+'</textarea></label>'+
@@ -14425,6 +14455,7 @@ function ssTextReceipt(raw,draftId=''){
 }
 FORMS['ss-import-confirm']=async fd=>{
  const profile=fd.get('profile'),currency=String(fd.get('currency')||'').trim().toUpperCase(),date=fd.get('date');
+ if(fd.get('review')&&!fd.has('reviewed'))return homeFail('Підтвердьте ручну звірку');
  const store=String(fd.get('store')||'').trim().slice(0,120);
  const lines=String(fd.get('lines')||'').split('\n').map(line=>line.trim()).filter(Boolean);
  if(profile!==profileIdentity()||!/^[A-Z]{3}$/.test(currency)||!store||!Daily.dateValid(date)||!lines.length||lines.length>100)
@@ -14444,6 +14475,7 @@ FORMS['ss-import-confirm']=async fd=>{
  const rows=rec.lines.map(line=>({id:line.id,name:line.name,list:'bought',cat:'other',private:fd.has('private'),boughtAt:Date.now(),shoppingReceiptId:id}));
  rows[0].shoppingReceipt={...rec,id,date,store,currency,number:String(fd.get('number')||'').slice(0,80),payment:'',note:''};
  S.shop.push(...rows);
+ S.prefs.shoppingImportSources={...S.prefs.shoppingImportSources,[id]:String(fd.get('sourceText')||'').slice(0,16000)};
  ssConsumeDraft(fd.get('draftId'));
  if(homePersist(before)){closeModal();U.smartShopping='receipts';render()}
 };
@@ -14602,7 +14634,9 @@ ACT['ss-conflicts']=()=>{
   const local=find(S[row.kind],row.id.slice(row.kind.length+1));
   return '<section class="card ss-card"><p>'+esc('На пристрої · '+description(local))+'</p><p>'+
    esc('У родині · '+description(row.data,row.deleted)+' · редакція '+row.revision)+'</p>'+
-   '<p class="sub">Вибір хмарної версії стосується всіх конфліктних записів поточної синхронізації. Перевірте пов’язані рухи й витрати у копії.</p></section>';
+   (ssAssignmentConflict(row.id)?homeButton('ss-resolve-assignment','Прийняти й перепризначити',row.id,'server')+
+    homeButton('ss-resolve-assignment','Повторити лише призначення',row.id,'retry')+homeButton('ss-resolve-assignment','Зберегти чернетку призначення',row.id,'draft'):
+    '<p class="sub">Пов’язані зміни звіряються разом. Окреме повторення недоступне.</p>')+'</section>';
  }).join('')+homeButton('syncbackup','Зберегти зашифровану копію')+homeButton('syncaccept','Прийняти хмарну версію'));
 };
 const ssRefillModes=()=>S.prefs.shoppingRefillModes||{};
@@ -14646,7 +14680,11 @@ ACT['ss-legacy-return']=(_button,id)=>{
   homeInput('Дата','date',today(),'date','required')+homeInput('Причина','reason','','text','required')+
   '<p class="f-wide">Запис підтверджує повернення без складського руху. Для списання зі складу спочатку перевірте партію в журналі запасів.</p>')+
   (row.shoppingLegacyReturns||[]).map(event=>'<p>'+esc(event.date+' · '+event.qty+' · '+event.reason)+'</p>').join('')+
-  homeButton('ss-refund-review','Грошове відшкодування',id));
+  homeButton('ss-refund-review','Грошове відшкодування',id)+
+  (ssReturnLots(row)?.lots.length?utilityForm('ss-return',renovationHidden('id',id)+renovationHidden('event',uid())+
+   '<p class="f-wide">Партії з історичним посиланням на цю покупку</p>'+ssReturnFields(ssReturnLots(row))+
+   homeInput('Дата руху','date',today(),'date','required')+homeInput('Підстава','note','','text','required'),'Звірити партії'):
+   '<p>Партії з підтвердженим походженням не знайдено.</p>'));
 };
 FORMS['ss-legacy-return']=async fd=>{
  const row=find(ssRows(),fd.get('id')),key=fd.get('key'),profile=fd.get('profile'),date=fd.get('date');
@@ -14728,7 +14766,8 @@ ACT['ss-exchange']=(_button,id)=>{
    '<p>'+esc([draft.name,draft.date,money(draft.adjustment,rec.currency)].join(' · '))+'</p>'+
    (received?(ssPendingReceipt(received)>0n?homeButton('ss-stock-receive','Оприбуткувати заміну',received.id):'<p>Заміну оприбутковано.</p>'):
     homeButton('ss-exchange-collect','Підтвердити отримання заміни',id))+
-   (draft.adjustment<0?homeButton('ss-refund-review','Звірити відшкодування',id):''));
+   (draft.adjustment<0?homeButton('ss-refund-review','Звірити відшкодування',id):
+    draft.adjustment>0?homeButton('ss-exchange-payment',draft.paymentId?'Відкрити доплату':'Підтвердити доплату',id):''));
  }
  openModal('Обмін товару',utilityForm('ss-exchange',renovationHidden('id',id)+homeSelect('Новий товар','product',
   invRows().filter(item=>!item.inventory.archived&&item.inventory.group!=='pets'&&!!item.private===!!row.private)
@@ -14760,6 +14799,79 @@ ACT['ss-exchange-collect']=async(_button,id)=>{
  ssPurchaseChild(row,product,qty,qty,{id:draft.id,date:today(),lot:'',deferred:true,meta:{currency:draft.currency}});
  row.shoppingEvents=[...(row.shoppingEvents||[]),{...ssFields(row,inventory.format(qty),draft.unit),id:draft.id,productId:draft.productId}];
  if(homePersist(before)){render();ACT['ss-exchange'](null,id)}
+};
+
+function ssAssignmentConflict(id){
+ const remote=Cloud.conflicts.find(row=>row.id===id&&row.kind==='shop'&&!row.deleted);
+ if(!remote||Cloud.running)return null;
+ const local=find(ssRows(),id.slice(5)),server={...remote.data,id:id.slice(5)};
+ const pending=Cloud.diff();
+ if(!local||local.list==='bought'||server.list==='bought'||Cloud.conflicts.length!==1||pending.length!==1||pending[0].id!==id)return null;
+ const comparable=row=>{
+  const {shoppingBuyer,shoppingAssignments,...data}=row;
+  return recordFingerprint(data,!!row.private);
+ };
+ return comparable(local)===comparable(server)?{remote,local}:null;
+}
+ACT['ss-resolve-assignment']=async(button,id)=>{
+ const conflict=ssAssignmentConflict(id),mode=button.dataset.v,profile=profileIdentity();
+ if(!conflict||!['server','retry','draft'].includes(mode))return homeFail('Пов’язані зміни потребують звірки всього пакета');
+ const buyer=ssAssigned(conflict.local);
+ if(mode==='retry'&&buyer&&!find(ssPeople(),buyer))return homeFail('Учасник більше не доступний');
+ if(!await ask('Застосувати обраний варіант призначення?','Підтвердити')||profile!==profileIdentity()||
+  ssAssignmentConflict(id)?.remote!==conflict.remote)return;
+ const previous=structuredClone(S),snap=structuredClone(Cloud.snap);
+ Cloud.applyRow(conflict.remote);
+ const row=find(S.shop,id.slice(5));
+ if(mode==='retry'){
+  row.shoppingBuyer=buyer;
+  row.shoppingAssignments=[...(row.shoppingAssignments||[]),{id:uid(),buyer,actor:ssBuyer(),date:Date.now()}];
+ }else if(mode==='draft'){
+  S.prefs.shoppingAssignmentDrafts=[...(S.prefs.shoppingAssignmentDrafts||[]),
+   {id:uid(),row:row.id,buyer,date:Date.now(),revision:conflict.remote.revision}];
+ }
+ if(!homePersist(previous)){Cloud.snap=snap;return}
+ Cloud.conflicts=[];
+ closeModal();render();
+ if(mode==='server'||mode==='draft')ACT['ss-assign'](null,row.id);
+};
+
+function ssExchangeExpenses(row){
+ const exchange=row.shoppingExchange;
+ return S.finTx.filter(tx=>searchable('finTx',tx)&&financeLedger.posted(tx)&&tx.type==='expense'&&
+  !!Cloud.isPriv('finTx',tx)===!!row.private&&tx.cur===exchange.currency&&tx.amount===exchange.adjustment&&
+  !tx.shopIds?.length&&!tx.shoppingPrivateReceipt&&!tx.debtId&&!tx.wishId&&!tx.payId&&!tx.sharedId&&!tx.seriesId&&
+  !ssRows().some(item=>item.shoppingExchange?.paymentId===tx.id));
+}
+ACT['ss-exchange-payment']=(_button,id)=>{
+ const {row}=ssRefundContext(id),exchange=row?.shoppingExchange;
+ if(!exchange||exchange.adjustment<=0)return;
+ if(exchange.paymentId){
+  const existing=find(S.finTx,exchange.paymentId);
+  if(existing&&searchable('finTx',existing))ACT.txedit(null,existing.id);
+  return;
+ }
+ openModal('Доплата за обмін',utilityForm('ss-exchange-payment',renovationHidden('id',id)+
+  '<p class="f-wide">'+esc('Доплата '+money(exchange.adjustment,exchange.currency))+'</p>'+
+  homeSelect('Проведена доплата','tx',ssExchangeExpenses(row).map(tx=>[tx.id,tx.date+' · '+(tx.payee||money(tx.amount,tx.cur))]),
+   '','Оберіть окрему витрату'),'Пов’язати')+homeButton('ss-exchange-expense','Відкрити форму витрати',id));
+};
+ACT['ss-exchange-expense']=(_button,id)=>{
+ const {row}=ssRefundContext(id),exchange=row?.shoppingExchange;
+ if(!exchange||exchange.adjustment<=0||exchange.paymentId)return;
+ const account=visAccs().find(acc=>acc.cur===exchange.currency&&!!Cloud.isPriv('finAccounts',acc)===!!row.private);
+ if(!account)return homeFail('Потрібен доступний рахунок у валюті чека');
+ openTx({type:'expense',amount:exchange.adjustment,cur:exchange.currency,accId:account.id,
+  scope:row.private?'personal':'family',payee:'Доплата за обмін · '+exchange.name},'Підтвердити доплату');
+};
+FORMS['ss-exchange-payment']=fd=>{
+ const {row}=ssRefundContext(fd.get('id'));
+ if(fd.get('profile')!==profileIdentity()||!row?.shoppingExchange||row.shoppingExchange.paymentId)return;
+ const tx=find(ssExchangeExpenses(row),fd.get('tx'));
+ if(!tx)return homeFail('Виберіть проведену доплату з точною сумою та валютою');
+ const before=structuredClone(S);
+ row.shoppingExchange={...row.shoppingExchange,paymentId:tx.id,paymentDate:tx.date};
+ if(homePersist(before))ACT['ss-exchange'](null,row.id);
 };
 
 V.plants=plantScreen;
