@@ -518,6 +518,38 @@ try {
  await as(2);
  assert.equal((await db.query('select id from public.items where id in ($1,$2)',[milk.id,personalFood.id])).rows.length,0);
  console.log('Food SQL: replay, immutable label provenance, split balance and duplicate, signed quantities, private calendar link and household isolation');
+ await db.exec('reset role');
+ await load('supabase-stage53-recipes.sql');
+ await load('supabase-stage53-recipes.sql');
+ await as(0);
+ const recipeFixture=item('recipes','test-recipe',{title:'Test recipe',book:{version:1,ingredients:[{productId:'food-milk'}],steps:[]}});
+ const privateRecipeFixture=item('recipes','private-recipe',{title:'Private recipe',private:true,book:{version:1,ingredients:[{productId:'food-personal'}],steps:[]}},{private:true});
+ await write(recipeFixture,privateRecipeFixture);
+ await assert.rejects(write({...recipeFixture,expected:1,data:{...recipeFixture.data,book:{...recipeFixture.data.book,description:'overwrite'}}}),{code:'23514'});
+ const updatedFixture={...recipeFixture,expected:1,data:{...recipeFixture.data,book:{...recipeFixture.data.book,version:2,versions:[recipeFixture.data.book]}}};
+ await write(updatedFixture);
+ await assert.rejects(write(item('menu','private-menu-leak',{title:'Wrong scope',recipeId:'private-recipe'})),{code:'23514'});
+
+ await assert.rejects(write(item('recipes','leak-recipe',{title:'Wrong scope',book:{version:1,ingredients:[{productId:'food-personal'}],steps:[]}})),{code:'23514'});
+ await as(1);
+ assert.equal((await db.query('select id from public.items where id=$1',[recipeFixture.id])).rows.length,1);
+ assert.equal((await db.query('select id from public.items where id=$1',[privateRecipeFixture.id])).rows.length,0);
+ await as(0);
+ const session=item('homeItems','test-session',{title:'Cook',private:true,cook:{recipeId:'test-recipe',snapshot:{version:1},completedAt:1,
+  activity:[{productId:'food-milk',id:'test-session:input:0',lot:'milk-sealed',qty:'280000000'}]}},{private:true});
+ const debit={id:'test-session:input:0',lot:'milk-sealed',kind:'use',qty:'280000000',date,actor:users[0],source:'cooking',event:'test-session'};
+ const batch=updateMilk([milkReceipt,openedMilk,corrected,debit],3);
+ await assert.rejects(write(session),{code:'23514'});
+ await assert.rejects(write(batch),{code:'23514'});
+ const acceptedCook=await write(session,batch);
+ assert.deepEqual((await write(session,batch)).rows.sort((a,b)=>a.id.localeCompare(b.id)),acceptedCook.rows.sort((a,b)=>a.id.localeCompare(b.id)));
+ await assert.rejects(write({...session,expected:1,data:{...session.data,cook:{...session.data.cook,note:'Changed history'}}}),{code:'23514'});
+ await as(1);
+ assert.equal((await db.query('select id from public.items where id=$1',[session.id])).rows.length,0);
+ await assert.rejects(write({...batch,data:{...batch.data,title:'Conflict'}}),{code:'40001'});
+ await as(2);
+ assert.equal((await db.query('select id from public.items where id in ($1,$2)',[recipeFixture.id,session.id])).rows.length,0);
+ console.log('Recipes SQL: migration replay, visibility, private-link denial, atomic session and movement, duplicate delivery and immutable history');
  console.log('Documents SQL: pending/ready gate, family and private metadata and paths, spoofed upload, outsider and anonymous denied');
  console.log('Utilities SQL: migration replay, duplicate reading and over-allocation rejection, family and outsider access');
  console.log('Renovation SQL: idempotent migration, cycle rejection, private nested link rejection and family/outsider access');
