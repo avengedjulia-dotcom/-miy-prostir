@@ -66,3 +66,11 @@
 .rc-cooking .actions, .rc-book .actions { flex-wrap: wrap; }
 .rc-cooking [data-recipe-thumb] img, .rc-book [data-recipe-thumb] img { max-height: 18rem; object-fit: cover; }
 .rc-timer { margin-block: .6rem; }
+
+.recipe-import { display: grid; gap: 1rem; }
+.recipe-import .actions { flex-wrap: wrap; }
+.ri-pages { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap: .65rem; }
+.ri-page { overflow: hidden; padding: .85rem; }
+.ri-page img, .ri-crop-image { display: block; max-width: 100%; height: 8rem; object-fit: contain; margin: .4rem auto; }
+.ri-crop-image { height: min(35vh,15rem); }
+.recipe-import pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 13rem; overflow: auto; }

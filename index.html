@@ -629,6 +629,8 @@ details.more summary{cursor:pointer;font-weight:700;padding:8px 0;color:var(--in
 <script src="src/home-inventory.js"></script>
 <script src="src/home-food.js"></script>
 <script src="src/recipe-book.js"></script>
+<script src="src/recipe-import.js"></script>
+<script src="src/recipe-ocr.js"></script>
 <script>
 {
 const KEY='miy-prostir-test-v1';
@@ -2231,7 +2233,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   key=key||(this.user?KEY+':account:'+CFG.url+':'+this.user.id:null);
   if(key===this.profile)return;
   documentLock();
-  U.cookbook=null;U.kitchen=null;U.inventory=null;U.plants=null;U.pets=null;U.documents=null;U.utilities=null;U.utilityImport=null;U.renovation=null;U.appliances=null;U.chores=null;U.home41=null;U.snapshot=null;U.stageResults=[];U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
+  riRelease();U.recipeImport=null;U.cookbook=null;U.kitchen=null;U.inventory=null;U.plants=null;U.pets=null;U.documents=null;U.utilities=null;U.utilityImport=null;U.renovation=null;U.appliances=null;U.chores=null;U.home41=null;U.snapshot=null;U.stageResults=[];U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
   $('#q').value='';$('#sres').hidden=true;$('#sres').replaceChildren();
   this.profile=key;
   const stored=key?lsGet(key,null):null;
@@ -4087,6 +4089,7 @@ function publicBackupData(){
  delete copy.prefs.renovationContractors;
  copy.homeItems=copy.homeItems.filter(row=>!row.renovation&&!row.utility&&!row.pet&&!row.plant&&!row.inventory&&!row.cook&&!row.recipeFeedback);
  delete copy.prefs.recipeFavorites;
+ delete copy.prefs.recipeImportSources;
  for(const recipe of copy.recipes){if(recipe.book){delete recipe.book;delete recipe.photo}}
  delete copy.prefs.financeScenarios;
  delete copy.prefs.financeImportBatches;
@@ -4207,6 +4210,8 @@ function restoreDailyBackup(data){
   if(data.prefs.financeLocalLinks&&typeof data.prefs.financeLocalLinks==='object'&&!Array.isArray(data.prefs.financeLocalLinks))
    S.prefs.financeLocalLinks={...data.prefs.financeLocalLinks,...S.prefs.financeLocalLinks};
   if(Array.isArray(data.prefs.renovationContractors))S.prefs.renovationContractors=backupEntries(renovationContractors(),data.prefs.renovationContractors);
+ if(data.prefs.recipeImportSources&&typeof data.prefs.recipeImportSources==='object'&&!Array.isArray(data.prefs.recipeImportSources))
+  S.prefs.recipeImportSources={...data.prefs.recipeImportSources,...S.prefs.recipeImportSources};
  if(data.prefs.recipeFavorites&&typeof data.prefs.recipeFavorites==='object')S.prefs.recipeFavorites={...data.prefs.recipeFavorites,...S.prefs.recipeFavorites};
  if(data.prefs.kitchen&&typeof data.prefs.kitchen==='object')S.prefs.kitchen={...foodPrefs(),...data.prefs.kitchen};
  if(Array.isArray(data.prefs.plantTemplates))S.prefs.plantTemplates=backupEntries(plantTemplates(),data.prefs.plantTemplates);
@@ -9654,7 +9659,7 @@ function documentRelease(){
  documentUrls.clear();
 }
 function documentLock(){
- ++documentEpoch;documentSession=null;documentRelease();clearTimeout(documentIdle);documentIdle=0;
+ ++documentEpoch;documentSession=null;riLockImages();documentRelease();clearTimeout(documentIdle);documentIdle=0;
  const search=$('#sres');if(search){search.replaceChildren();search.hidden=true}
  U.stageResults=[];
 }
@@ -11989,7 +11994,7 @@ const rcSession=id=>find(rcSessions(),id);
 const rcText=row=>[row.title,...row.tags||[],...rb.decode(row).categories||[],...rb.decode(row).ingredients.map(line=>line.name)].join(' ');
 const rcDraftKey=id=>'mp-cook-draft:'+encodeURIComponent(profileIdentity())+':'+id;
 const rcMeta={description:'Опис',author:'Автор',source:'Джерело',url:'Посилання на оригінал',yield:'Вихід страви',prep:'Підготовка, хв',
- cook:'Приготування, хв',temperature:'Температура та режим',equipment:'Обладнання',pan:'Форма та розміри',note:'Нотатки'};
+ cook:'Приготування, хв',total:'Загальний час, хв',temperature:'Температура та режим',equipment:'Обладнання',pan:'Форма та розміри',note:'Нотатки'};
 const rcKinds=['Легко','Середньо','Складно'];
 const rcFields=(id,part)=>JSON.stringify([id,part]);
 const rcCanSee=(recipe,product)=>!!product&&homeLinkVisible('homeItems',product,recipe);
@@ -12038,7 +12043,7 @@ function rcStash(form){
  try{localStorage.setItem(rcDraftKey(data.draftKey),JSON.stringify(data))}catch(_){toast('Бракує місця для чернетки','err')}
 }
 function rcEditor(row={},options={}){
- const id=options.variation?'':row.id||'',draftKey=options.inbox?'inbox-'+options.inbox:id||'new';
+ const id=options.variation?'':row.id||'',draftKey=options.importKey||(options.inbox?'inbox-'+options.inbox:id||'new');
  const draft=options.variation?null:lsGet(rcDraftKey(draftKey),null);
  const source=draft||{title:row.title,tags:row.tags,serves:row.serves||4,private:options.variation||row.private!==false,book:rb.decode(row)};
  const book=source.book;
@@ -12046,6 +12051,7 @@ function rcEditor(row={},options={}){
   renovationHidden('id',id)+renovationHidden('draftKey',draftKey)+renovationHidden('inbox',options.inbox)+
   renovationHidden('base',draft?.base??(id?(row.book?.version||1):0))+
   (draft?'<p class="sub">Чернетку відновлено.</p>':'')+
+  (options.importKey?homeButton('ri-open','Повернутися до джерела імпорту'):'')+
   homeInput('Назва','title',source.title,'text','required maxlength="120"')+
   homeInput('Базова кількість порцій','serves',source.serves,'number','required min="1" max="200" step="1"')+
   homeInput('Категорії через кому','categories',(book.categories||[]).join(', '),'text','list="rc-categories"')+
@@ -12053,7 +12059,7 @@ function rcEditor(row={},options={}){
   homeInput('Колекції через кому','collections',(book.collections||[]).join(', '))+
   homeInput('Теги через кому','tags',(source.tags||[]).join(', '))+homeSelect('Складність','difficulty',rcKinds,book.difficulty,'Не вказано')+
   '<details class="f-wide"><summary>Опис, автор і обладнання</summary><div class="fgrid">'+
-  Object.entries(rcMeta).map(([key,label])=>homeInput(label,key,book[key],['prep','cook'].includes(key)?'number':'text')).join('')+'</div></details>'+
+  Object.entries(rcMeta).map(([key,label])=>homeInput(label,key,book[key],['prep','cook','total'].includes(key)?'number':'text')).join('')+'</div></details>'+
   '<datalist id="recipe-units">'+['г','кг','мл','л','шт','упак.','ч. л.','ст. л.','склянка','дрібка','за смаком','порція'].map(value=>'<option value="'+esc(value)+'">').join('')+'</datalist>'+
   '<div class="fgrid f-wide" data-rc-ingredients>'+((book.ingredients||[]).length?book.ingredients:[{}]).map((line,index)=>rcIngredientFields(index,line,{...row,private:source.private})).join('')+'</div>'+
   homeButton('rc-add-field','+ Інгредієнт','','ingredient')+
@@ -12085,9 +12091,9 @@ ACT['rc-save-draft']=button=>{rcStash(button.closest('form'));closeModal();toast
 ACT['rc-preview']=button=>{
  const form=button.closest('form'),data=rcRead(form);
  rcStash(form);
- openModal('Попередній перегляд',rcReadable(data,data.book,data.serves)+homeButton('rc-preview-back','Повернутися',data.recipeId,data.inbox));
+ openModal('Попередній перегляд',rcReadable(data,data.book,data.serves)+homeButton('rc-preview-back','Повернутися',data.recipeId,data.draftKey.startsWith('import-')?'@'+data.draftKey:data.inbox));
 };
-ACT['rc-preview-back']=(button,id)=>rcEditor(rcRow(id)||{},{inbox:button.dataset.v});
+ACT['rc-preview-back']=(button,id)=>rcEditor(rcRow(id)||{},button.dataset.v.startsWith('@')?{importKey:button.dataset.v.slice(1)}:{inbox:button.dataset.v});
 FORMS['rc-editor']=(fd,form)=>{
  if(fd.get('profile')!==profileIdentity())return;
  const data=rcRead(form),existing=rcRow(data.recipeId),serves=Number(data.serves),{rows,entry}=deviceInboxEntry(data.inbox);
@@ -12100,12 +12106,15 @@ FORMS['rc-editor']=(fd,form)=>{
  const prior=existing?structuredClone(rb.decode(row)):null,before=structuredClone(S);
  const versions=prior?[...(row.book?.versions||[]),{...prior,versions:undefined,title:row.title,serves:row.serves}].slice(-30):[];
  const book={...data.book,version:prior?prior.version+1:1,versions,editor:Cloud.user?.id||'',editedAt:Date.now()};
+ const imported=riSourceOnSave(data,row,book);
  Object.assign(row,{title:data.title,serves,tags:data.tags,book,updated:Date.now(),
   ingredients:book.ingredients.map(line=>({name:line.name,qty:[line.quantity,line.unit].filter(Boolean).join(' ')||line.raw})),
   steps:book.steps.map(step=>step.text)});
  if(!existing)S.recipes.push(row);
  if(homePersist(before)){
-  localStorage.removeItem(rcDraftKey(data.draftKey));invInboxDone(data.inbox,rows,entry,row);
+  localStorage.removeItem(rcDraftKey(data.draftKey));
+  if(imported){localStorage.removeItem(riDraftKey());U.recipeImport=null}
+  invInboxDone(data.inbox,rows,entry,row);
   if(entry){entry.target.kind='recipes';writeInbox(profileIdentity(),rows)}
   closeModal();ACT['rc-open'](null,row.id);
  }
@@ -12115,7 +12124,7 @@ const rcPlan=(row,book,serves,date,choices={})=>rb.plan(book,rcServes(row),serve
 function rcReadable(row,book,serves){
  const groups=[...new Set((book.ingredients||[]).map(line=>line.group||''))];
  return '<h3>'+esc(row.title||'Без назви')+'</h3><p>'+esc([serves+' порцій',book.difficulty,book.prep?book.prep+' хв підготовки':'',
-  book.cook?book.cook+' хв приготування':'',book.yield].filter(Boolean).join(' · '))+'</p>'+
+  book.cook?book.cook+' хв приготування':'',book.total?book.total+' хв разом':'',book.yield].filter(Boolean).join(' · '))+'</p>'+
   [book.description,book.author,book.source,book.temperature,book.equipment,book.pan,book.note].filter(Boolean).map(text=>'<p>'+esc(text)+'</p>').join('')+
   (safeUrl(book.url)?'<a href="'+esc(safeUrl(book.url))+'" rel="noopener noreferrer" target="_blank">Джерело рецепта</a>':'')+
   groups.map(group=>'<h4>'+esc(group||'Інгредієнти')+'</h4><ul>'+book.ingredients.filter(line=>(line.group||'')===group).map(line=>
@@ -12175,7 +12184,7 @@ function rcBookScreen(){
  const state=rcState(),row=rcRow(state.id),session=rcSession(state.session);
  if(session&&!session.cook.completedAt)return rcCooking(session);
  const rows=rcRows(),tabs=Object.entries(rcTabs).map(([id,label])=>homeButton('rc-tab',label,'',id)).join('');
- const heading='<section class="card home-hero rc-hero"><h2>Кулінарна книга</h2><div class="actions">'+homeButton('rc-new','+ Рецепт')+
+ const heading='<section class="card home-hero rc-hero"><h2>Кулінарна книга</h2><div class="actions">'+homeButton('rc-new','+ Рецепт')+homeButton('ri-open','Імпорт рецепта')+
   homeButton('rc-area','Площа форми')+'</div></section><nav class="actions">'+tabs+'</nav>';
  if(state.tab==='menu'){
   const menuOnly=rcLegacyScreen().split('<div class="ch"><h2 style="font-size:20px;text-transform:uppercase">Рецепти ')[0];
@@ -12237,7 +12246,7 @@ function rcDetail(row){
   homeButton('rc-favorite',stateFavorite(row)?'★ Улюблений':'☆ В улюблені',row.id)+homeButton('rc-flag',row.want?'Прибрати з бажаних':'Хочу приготувати',row.id,'want')+
   homeButton('rc-flag',row.archived?'Відновити':'Архівувати',row.id,'archived')+homeButton('rc-photo','Додати фото',rcFields(row.id,''))+
   homeButton('rc-export','Експорт',row.id)+homeButton('rc-feedback','Оцінити',row.id)+'</div>'+
-  rcFeedbackSummary(row)+
+  rcFeedbackSummary(row)+riSourceActions(row)+
   utilityForm('rc-portions',homeInput('Порцій','serves',serves,'number','min="1" max="200" required')+
    homeInput('Дата приготування','date',date,'date','required'),'Перерахувати')+
   rcReadable(row,book,serves)+documentRelated('recipes',row.id)+
@@ -12625,6 +12634,448 @@ DEF_DASH.push({id:'rcPending',size:'M',color:'#ecd4a8',hidden:true});
 if(!S.prefs.dash.some(widget=>widget.id==='rcPending'))S.prefs.dash.push({...DEF_DASH.at(-1)});
 const rcLegacyScreen=V.recipes;
 V.recipes=rcBookScreen;
+
+const ri=window.MPRecipeImport;
+const riOCR=window.MPRecipeOCR;
+const riDraftKey=()=>rcDraftKey('import-stage54');
+const riStatuses={waiting:'Очікує',working:'Обробляється',done:'Розпізнано',review:'Потребує перевірки',
+ partial:'Частково розпізнано',failed:'Не вдалося розпізнати',manual:'Ручне введення'};
+let riMemory=null,riTask=null;
+function riState(){
+ return U.recipeImport||=(lsGet(riDraftKey(),null)||{id:uid(),mode:'text',language:'ukr+eng',raw:'',original:'',pages:[],status:'manual'});
+}
+function riImages(){
+ const scope=profileIdentity();
+ if(riMemory?.scope!==scope){riRelease();riMemory={scope,files:new Map()}}
+ return riMemory.files;
+}
+function riLockImages(){
+ for(const [id,entry] of riMemory?.files||[]){
+  if(!entry.vault)continue;
+  riTask?.abort();URL.revokeObjectURL(entry.url);riMemory.files.delete(id);
+ }
+}
+function riRelease(){
+ riTask?.abort();riTask=null;
+ for(const entry of riMemory?.files.values()||[])URL.revokeObjectURL(entry.url);
+ riMemory=null;
+}
+function riPersist(draft){
+ try{localStorage.setItem(riDraftKey(),JSON.stringify({...draft,network:undefined}));return true}
+ catch(_){return homeFail('Бракує місця для чернетки імпорту')}
+}
+function riReset(){
+ riRelease();U.recipeImport={id:uid(),mode:'text',language:'ukr+eng',raw:'',original:'',pages:[],status:'manual'};
+}
+function riUpdateEditor(){
+ const draft=riState();
+ if(!draft.editor)return false;
+ const row=draft.editor.target?rcRow(draft.editor.target):{};
+ if(!row)return homeFail('Початковий рецепт недоступний');
+ rcEditor(row,{importKey:draft.editor.key});return true;
+}
+function riShow(message=''){
+ const d=riState(),images=riImages(),profile=profileIdentity();
+ const tabs=[['text','Текст'],['image','Скриншот або фото'],['url','Посилання'],['file','TXT, JSON або JSON-LD']];
+ const nav='<div class="actions">'+tabs.map(([value,label])=>homeButton('ri-mode',label,'',value)).join('')+'</div>';
+ const frame=d.mode==='image'?riImagesPanel(d,images):d.mode==='url'?
+  utilityForm('ri-url',homeInput('Адреса рецепта','url',d.url,'url','required')+
+   '<p class="sub f-wide">Запит іде напряму до сайту без cookies. Сайти з обмеженнями CORS або перенаправленням можуть бути недоступні.</p>','Отримати сторінку'):
+ d.mode==='file'?'<label class="f"><span>Файл до 512 КіБ</span><input type="file" data-ri-files accept=".txt,.json,.jsonld,application/ld+json"></label>':'';
+ const raw='<form class="fgrid" data-form="ri-text">'+renovationHidden('profile',profile)+
+  '<label class="f f-wide"><span>Текст для розбору</span><textarea name="raw" rows="9" maxlength="'+ri.maxText+'">'+esc(d.raw||'')+'</textarea></label>'+
+  '<div class="actions f-wide">'+homeButton('ri-mark','Виділене: назва','','title')+homeButton('ri-mark','Виділене: інгредієнти','','ingredients')+
+  homeButton('ri-mark','Виділене: кроки','','steps')+'</div><button class="btn pri f-wide">Розібрати текст</button></form>';
+ const choices=d.results?.length?riReview(d):'';
+ openModal('Імпорт рецепта','<section class="recipe-import">'+nav+
+  (message?'<p class="alert w" role="status">'+esc(message)+'</p>':'')+frame+raw+
+  (d.original?'<details><summary>Початковий текст</summary><pre class="document-text">'+esc(d.original)+'</pre></details>':'')+
+  choices+'<div class="actions">'+(d.editor?homeButton('ri-resume','Продовжити в редакторі'):'')+
+  homeButton('ri-reset','Новий імпорт')+'</div></section>','ri-sheet');
+}
+function riImagesPanel(d,images){
+ return '<p class="sub">До 6 кадрів, 8 МіБ на файл, разом до 32 МіБ. Розпізнавання відбувається на пристрої. '+
+  'Файли в цьому перегляді тимчасові. Оригінали можна окремо додати до сейфа.</p>'+
+  '<label class="f"><span>Вибрати кадри одного рецепта</span><input type="file" multiple accept="image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif" data-ri-images></label>'+
+  '<label class="f"><span>Зняти фото</span><input type="file" accept="image/*" capture="environment" data-ri-images></label>'+
+  '<div class="ri-pages">'+d.pages.map((page,index)=>{
+   const file=images.get(page.id);
+   return '<article class="card ri-page">'+(file?'<img alt="Кадр '+(index+1)+'" src="'+esc(file.url)+'" style="transform:rotate('+
+    Number(page.rotate||0)+'deg)">':'')+'<h4>Кадр '+(index+1)+' · '+esc(page.name)+'</h4>'+
+    '<p>'+esc(riStatuses[page.status]||riStatuses.waiting)+'</p>'+
+    (file?homeButton('ri-page','Повернути',page.id,'rotate')+homeButton('ri-crop','Обрізати',page.id)+homeButton('ri-run','Розпізнати кадр',page.id):
+     '<p class="sub">Оригінал потрібно вибрати знову. Текст збережено.</p>')+
+    homeButton('ri-page','Вище',page.id,'up')+homeButton('ri-page','Нижче',page.id,'down')+homeButton('ri-page','Видалити',page.id,'remove')+
+    (page.text?'<details><summary>Текст кадру</summary><pre class="document-text">'+esc(page.text)+'</pre></details>':'')+'</article>';
+  }).join('')+'</div><label class="f"><span>Мова зображення</span><select data-ri-language>'+
+  [['ukr+eng','Українська + англійська'],['ukr','Українська'],['rus','Російська'],['eng','Англійська'],['ukr+rus+eng','Змішаний текст']].map(([id,label])=>
+   '<option value="'+id+'" '+(id===d.language?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
+  '<p data-ri-ocr-status aria-live="polite">'+esc(d.ocrMessage||riStatuses[d.status]||'')+'</p>'+
+  (d.overlap?'<p class="alert w">Можливе перекриття кадрів. Перевірте повторені рядки.</p>':'')+
+  (d.combined&&d.combined!==d.raw?homeButton('ri-insert-ocr','Вставити об’єднаний текст кадрів'):'')+
+  '<div class="actions">'+homeButton('ri-install','Підготувати OCR для офлайн')+homeButton('ri-run','Розпізнати всі кадри')+
+  homeButton('ri-cancel','Скасувати обробку')+
+  (d.pages.some(page=>images.has(page.id)&&!page.vaultId)?homeButton('ri-vault-draft','Зберегти оригінали чернетки в сейфі'):'')+
+  (d.pages.some(page=>page.vaultId&&!images.has(page.id))?homeButton('ri-vault-restore','Повернути кадри із сейфа'):'')+'</div>';
+}
+function riReview(d){
+ const results=d.results||[],value=results[d.choice||0]||results[0];
+ if(!value)return '';
+ const rows=rcRows().filter(row=>!row.archived);
+ const localSources=S.prefs.recipeImportSources||{};
+ const candidates=ri.duplicates({title:value.title,ingredients:value.ingredients,source:d.url?'':value.meta.source,url:d.url,hash:d.hash},
+  rows.map(row=>({...row,book:{...rb.decode(row),import:localSources[row.id]?.at(-1)}})));
+ return '<section class="card home-panel"><h3>Перевірити рецепт</h3>'+
+  (results.length>1?'<div class="actions">'+results.map((item,index)=>homeButton('ri-choice',item.title||('Рецепт '+(index+1)),'',String(index))).join('')+'</div>':'')+
+  '<p class="sub">'+esc(d.url||d.file||({image:'Локальні кадри',inbox:'Вхідні',text:'Введений текст'}[d.kind]||'Введений текст'))+'</p>'+
+  '<p><strong>'+esc(value.title||'Без назви')+'</strong> · '+esc(value.serves?value.serves+' порцій':'Порції потребують підтвердження')+'</p>'+
+  '<p>'+esc([value.meta.prep?'Підготовка '+value.meta.prep+' хв':'',value.meta.cook?'Приготування '+value.meta.cook+' хв':'',
+   value.meta.total?'Разом '+value.meta.total+' хв':'',value.meta.pan,value.meta.yield].filter(Boolean).join(' · '))+'</p>'+
+  (value.meta.equipment?'<p>'+esc('Обладнання · '+value.meta.equipment)+'</p>':'')+
+  (value.meta.categories?.length?'<p>'+esc(value.meta.categories.join(' · '))+'</p>':'')+
+  (value.meta.image?'<p class="sub">Сторінка містить обкладинку. Для збереження виберіть файл окремо в сейфі.</p>':'')+
+  value.warnings.map(note=>'<p class="alert w">'+esc(note)+'</p>').join('')+
+  '<ul>'+value.ingredients.map(line=>{
+   const ids=food.matchProducts(line.name,foodRows().map(row=>({id:row.id,name:row.title,aliases:row.inventory.food?.aliases})));
+   const matches=foodRows().filter(row=>ids.includes(row.id));
+   return '<li>'+esc(line.raw||line.name)+(line.group?' · '+esc(line.group):'')+
+    (line.uncertain?.length?'<strong> · '+esc(line.uncertain.join(', '))+'</strong>':'')+
+    (matches.length?'<p class="sub">Можливі збіги · '+esc(matches.map(row=>row.title).join(', '))+'</p>':'')+'</li>';
+  }).join('')+'</ul><ol>'+value.steps.map(step=>'<li>'+esc(step.text)+'</li>').join('')+'</ol>'+
+  utilityForm('ri-review',
+   (candidates.length?'<p class="alert w">Можливі збіги · '+esc(candidates.map(row=>row.title).join(', '))+'</p>':'')+
+   homeSelect('Дія','choice',[['new','Створити новий рецепт'],['update','Оновити вибраний рецепт'],['variant','Створити власну версію']],'new')+
+   homeSelect('Вибрати існуючий рецепт','target',candidates.map(row=>[row.id,row.title]),'','Оберіть рецепт')+
+   '<label class="cb"><input type="checkbox" name="reviewed" required> Перевірю кількості й поля перед збереженням</label>'+
+   homeButton('close','Скасувати'),'Відкрити чернетку в редакторі')+'</section>';
+}
+ACT['ri-open']=()=>riShow();
+ACT['ri-mode']=button=>{const d=riState();d.mode=button.dataset.v;riPersist(d);riShow()};
+ACT['ri-choice']=button=>{const d=riState();d.choice=Number(button.dataset.v);riPersist(d);riShow()};
+ACT['ri-resume']=()=>riUpdateEditor();
+ACT['ri-reset']=async()=>{
+ if(!await ask('Почати новий імпорт і прибрати поточну чернетку?','Підтвердити'))return;
+ const old=riState();
+ if(old.editor)localStorage.removeItem(rcDraftKey(old.editor.key));
+ localStorage.removeItem(riDraftKey());riReset();riShow();
+};
+ACT['ri-mark']=button=>{
+ const field=$('#mb [data-form="ri-text"] textarea');
+ if(!field||field.selectionStart===field.selectionEnd)return homeFail('Виділіть потрібні рядки');
+ const d=riState(),text=field.value.slice(field.selectionStart,field.selectionEnd).trim();
+ d.selections||={};d.selections[button.dataset.v]=text;riPersist(d);
+ toast('Виділені рядки буде враховано під час розбору');
+};
+document.addEventListener('input',event=>{
+ if(!event.target.matches('[data-form="ri-text"] [name="raw"]'))return;
+ const d=riState();d.raw=event.target.value;riPersist(d);
+});
+async function riSetResults(d,results,source){
+ const profile=profileIdentity(),hash=await ri.hash(source);
+ if(profile!==profileIdentity()||riState()!==d)return;
+ d.hash=hash;d.results=results;d.choice=0;
+ riPersist(d);riShow();
+}
+FORMS['ri-text']=async fd=>{
+ const d=riState(),raw=String(fd.get('raw')||'').trim();
+ if(fd.get('profile')!==profileIdentity()||!raw)return homeFail('Додайте текст рецепта');
+ try{
+  d.raw=raw;d.original||=raw;d.kind=d.pages.some(page=>page.text)?'image':d.kind||'text';
+  const parsed=ri.parse(raw),selected=d.selections||{};
+  if(selected.title)parsed.title=selected.title.split('\n')[0];
+  if(selected.ingredients)parsed.ingredients=selected.ingredients.split('\n').map(line=>line.trim()).filter(Boolean).slice(0,60).map(line=>ri.parseIngredient(line));
+  if(selected.steps)parsed.steps=ri.parse('Кроки\nПриготування\n'+selected.steps).steps;
+  await riSetResults(d,[parsed],d.original);
+ }catch(_){riShow('Перевірте розмір і вміст тексту')}
+};
+FORMS['ri-url']=async fd=>{
+ const d=riState(),profile=profileIdentity();
+ if(fd.get('profile')!==profile||d.network)return;
+ if(!navigator.onLine)return riShow('Без мережі вставте текст рецепта');
+ d.network=true;
+ try{
+  const {url,text}=await ri.fetchPage(fd.get('url'));
+  if(profile!==profileIdentity()||riState()!==d)return;
+  const results=ri.fromHTML(text);
+  d.url=url;d.kind='url';d.original=results.map(value=>[value.title,...value.ingredients.map(line=>line.raw),
+   ...value.steps.map(step=>step.text)].join('\n')).join('\n\n').slice(0,ri.maxText);
+  d.raw=d.original;await riSetResults(d,results,d.original);
+ }catch(_){if(profileIdentity()===profile&&riState()===d)riShow('Сторінку не вдалося отримати напряму. Вставте текст або додайте скриншот.')}
+ finally{delete d.network;if(profile===profileIdentity()&&d===riState())riPersist(d)}
+};
+function riOpenFromInbox(button,id){
+ const {entry}=deviceInboxEntry(id);
+ if(!entry)return;
+ const d=riState();
+ if(d.inbox!==id&&(d.raw||d.pages.length||d.editor))return riShow('Завершіть або скиньте попередню чернетку перед новим імпортом.');
+ d.inbox=id;d.raw||=String(entry.text||'').slice(0,ri.maxText);d.original||=d.raw;d.kind='inbox';
+ d.mode=button.dataset.v==='riInboxImage'?'image':button.dataset.v==='riInboxURL'?'url':'text';
+ if(d.mode==='url'&&/^https?:\/\/\S+$/i.test(d.raw))d.url=d.raw;
+ riPersist(d);riShow();
+}
+function riBlob(canvas,type='image/png'){
+ return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('image')),type));
+}
+async function riRaster(file,page,max){
+ const bitmap=await createImageBitmap(file,{imageOrientation:'from-image'});
+ try{
+  if(bitmap.width*bitmap.height>40000000)throw Error('pixels');
+  const [left,top,right,bottom]=page.crop||[0,0,0,0],sx=bitmap.width*left/100,sy=bitmap.height*top/100;
+  const w=bitmap.width*(100-left-right)/100,h=bitmap.height*(100-top-bottom)/100,scale=Math.min(1,max/Math.max(w,h));
+  const canvas=document.createElement('canvas'),rotate=Number(page.rotate)||0,side=rotate%180!==0;
+  const width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale));
+  canvas.width=side?height:width;canvas.height=side?width:height;
+  const ctx=canvas.getContext('2d',{alpha:false});
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(rotate*Math.PI/180);
+  ctx.drawImage(bitmap,sx,sy,w,h,-width/2,-height/2,width,height);
+  return await riBlob(canvas,'image/png');
+ }finally{bitmap.close()}
+}
+document.addEventListener('change',async event=>{
+ const control=event.target,d=riState(),profile=profileIdentity();
+ if(control.matches('[data-ri-language]')){d.language=control.value;riPersist(d);return}
+ if(!control.matches('[data-ri-images],[data-ri-files]'))return;
+ if(control.matches('[data-ri-files]')){
+  const [file]=control.files;
+  if(!file)return;
+  try{
+   if(file.size>ri.maxFile||!(/\.(?:txt|json|jsonld)$/i.test(file.name)))throw Error('file');
+   const text=await file.text();
+   if(profile!==profileIdentity()||d!==riState())return;
+   const results=/\.txt$/i.test(file.name)?[ri.parse(text)]:ri.fromJSON(text);
+   d.original=text.slice(0,ri.maxText);d.raw=d.original;d.kind='file';d.file=file.name;
+   await riSetResults(d,results,text);
+  }catch(_){if(profile===profileIdentity()&&d===riState())riShow('Формат не підтримується, файл завеликий або пошкоджений. Наявні рецепти збережено.')}
+  return;
+ }
+ if(riTask)return;
+ const images=riImages();
+ let total=[...images.values()].reduce((sum,entry)=>sum+entry.file.size,0),failed=0;
+ for(const file of control.files){
+  if(d.pages.length>=6||file.size>8*1024*1024||total+file.size>32*1024*1024||!(/\.(png|jpe?g|webp|hei[cf])$/i.test(file.name))){failed++;continue}
+  try{
+   const preview=await riRaster(file,{},320);
+   if(profile!==profileIdentity()||riState()!==d)return;
+   const id=uid();total+=file.size;
+   images.set(id,{file,url:URL.createObjectURL(preview)});
+   d.pages.push({id,name:file.name.slice(0,120),status:'waiting',rotate:0,text:''});
+  }catch(_){failed++}
+ }
+ d.mode='image';riPersist(d);riShow(failed?'Деякі кадри не додано. Перевірте формат, розмір або декодування HEIC.':'');
+});
+function riMergePages(d){
+ const combined=d.pages.map(page=>page.text?.trim()).filter(Boolean).join('\n\n').slice(0,ri.maxText);
+ if(!d.raw||d.raw===d.combined)d.raw=combined;
+ d.combined=combined;
+ const filled=d.pages.filter(page=>page.text);
+ const overlap=filled.some((page,index)=>index&&ri.key(filled[index-1].text).split(' ').slice(-12).join(' ')===
+  ri.key(page.text).split(' ').slice(0,12).join(' '));
+ d.original||=combined;
+ d.overlap=overlap;
+}
+ACT['ri-insert-ocr']=async()=>{
+ const d=riState(),profile=profileIdentity();
+ if(!d.combined||!await ask('Замінити текст для розбору результатами з кадрів? Початковий текст збережеться.','Підтвердити')||
+  profile!==profileIdentity()||d!==riState())return;
+ d.raw=d.combined;riPersist(d);riShow();
+};
+ACT['ri-page']=(button,id)=>{
+ if(riTask)return;
+ const d=riState(),index=d.pages.findIndex(page=>page.id===id),page=d.pages[index];
+ if(!page)return;
+ const action=button.dataset.v;
+ if(action==='rotate')page.rotate=(page.rotate+90)%360;
+ if(action==='remove'){
+  const file=riImages().get(id);if(file)URL.revokeObjectURL(file.url);
+  riImages().delete(id);d.pages.splice(index,1);
+ }
+ if(action==='up'&&index>0)[d.pages[index-1],d.pages[index]]=[page,d.pages[index-1]];
+ if(action==='down'&&index<d.pages.length-1)[d.pages[index+1],d.pages[index]]=[page,d.pages[index+1]];
+ riMergePages(d);riPersist(d);riShow();
+};
+ACT['ri-crop']=(_button,id)=>{
+ if(riTask)return;
+ const page=find(riState().pages,id),file=riImages().get(id);
+ if(!page||!file)return;
+ openModal('Обрізати кадр','<img class="ri-crop-image" alt="Початковий кадр" src="'+esc(file.url)+'">'+
+  utilityForm('ri-crop',renovationHidden('id',id)+['Ліворуч','Згори','Праворуч','Знизу'].map((name,index)=>
+  homeInput(name+', %','edge'+index,page.crop?.[index]||0,'number','min="0" max="90" step="1"')).join(''),'Застосувати'));
+};
+FORMS['ri-crop']=async fd=>{
+ const d=riState(),profile=profileIdentity(),page=find(d.pages,fd.get('id')),edges=[0,1,2,3].map(index=>Number(fd.get('edge'+index)));
+ if(fd.get('profile')!==profileIdentity()||!page||edges.some(edge=>!Number.isInteger(edge)||edge<0||edge>90)||
+  edges[0]+edges[2]>95||edges[1]+edges[3]>95)return homeFail('Залиште видиму область кадру');
+ const entry=riImages().get(page.id);
+ if(!entry)return homeFail('Кадр недоступний');
+ try{
+  const result=await riRaster(entry.file,{crop:edges},320);
+  if(profile!==profileIdentity()||d!==riState()||riImages().get(page.id)!==entry)return;
+  page.crop=edges;URL.revokeObjectURL(entry.url);entry.url=URL.createObjectURL(result);riPersist(d);riShow();
+ }catch(_){homeFail('Не вдалося підготувати обрізаний кадр')}
+};
+ACT['ri-install']=async()=>{
+ if(riTask)return;
+ const d=riState(),profile=profileIdentity(),controller=new AbortController();riTask=controller;
+ d.ocrMessage='Готуються локальні ресурси OCR · близько 9 МБ';riShow();
+ try{await riOCR.install(controller.signal);d.ocrMessage='Ресурси OCR збережено для офлайн'}
+ catch(_){d.ocrMessage=controller.signal.aborted?'Підготовку скасовано':'Не вдалося підготувати ресурси. Перевірте мережу та місце.'}
+ finally{if(riTask===controller)riTask=null;if(profile===profileIdentity()&&d===riState()){riPersist(d);if($('#mb .recipe-import'))riShow()}}
+};
+ACT['ri-cancel']=()=>{riTask?.abort()};
+ACT['ri-run']=async(_button,id)=>{
+ if(riTask)return;
+ const d=riState(),images=riImages(),profile=profileIdentity(),pages=d.pages.filter(page=>(!id||id===page.id)&&images.has(page.id));
+ if(!pages.length)return riShow('Спочатку додайте зображення');
+ if(!navigator.onLine&&!await riOCR.available())return riShow('OCR для офлайн ще не підготовлено. Вставте текст вручну.');
+ if(pages.length>1&&!await ask('Розпізнати ці кадри як один рецепт у показаному порядку?','Підтвердити'))return;
+ if(profile!==profileIdentity()||riState()!==d||riTask)return;
+ const controller=new AbortController();riTask=controller;
+ d.status='working';d.ocrMessage='Розпізнавання на пристрої';pages.forEach(page=>page.status='working');riShow();
+ const processed=new Set();
+ try{
+  await riOCR.recognize(pages.map(page=>()=>riRaster(images.get(page.id).file,page,2300)),d.language,{
+   signal:controller.signal,onProgress:(index,value)=>{
+    const status=$('#mb [data-ri-ocr-status]');
+    if(status&&profile===profileIdentity())status.textContent='Кадр '+(index+1)+' із '+pages.length+' · '+Math.round(value*100)+'%';
+   },onPage:(index,text,confidence)=>{
+    if(profile!==profileIdentity())return;
+    const page=pages[index];processed.add(page.id);
+    if(text.trim())page.text=text.trim().slice(0,ri.maxText);
+    page.status=text.trim()?confidence>=85?'done':'review':'failed';
+    riMergePages(d);riPersist(d);
+   }
+  });
+  d.status=pages.every(page=>page.status==='done')?'done':pages.some(page=>page.text)?'partial':'failed';
+  d.kind='image';d.ocrMessage=riStatuses[d.status]+' · Перевірте рядки та кількості.';
+ }catch(_){
+  d.status=processed.size?'partial':'failed';
+  d.ocrMessage=controller.signal.aborted?'Розпізнавання скасовано. Раніше збережений текст доступний.':
+   'Розпізнавання недоступне. Підготуйте ресурси OCR або вставте текст вручну.';
+ }finally{
+  for(const page of pages)if(page.status==='working')page.status='failed';
+  if(riTask===controller)riTask=null;
+  if(profile===profileIdentity()&&d===riState()){riPersist(d);if($('#mb .recipe-import'))riShow()}
+ }
+};
+FORMS['ri-review']=fd=>{
+ const d=riState(),item=d.results?.[d.choice||0],choice=fd.get('choice'),selected=rcRow(fd.get('target')),target=choice==='update'?selected:null;
+ if(fd.get('profile')!==profileIdentity()||!fd.has('reviewed')||!item||!['new','update','variant'].includes(choice)||choice!=='new'&&!selected)
+  return homeFail('Підтвердьте вибір рецепта й перегляд');
+ const previous=target?rb.decode(target):{},key='import-'+d.id;
+ d.variantOf=choice==='variant'?selected.id:'';
+ const book={...previous,...item.meta,url:previous.url||'',description:item.meta.description||previous.description||'',
+  source:previous.source||'',ingredients:item.ingredients.map(line=>({...line,id:uid()})),
+  steps:item.steps.map(step=>({...step,id:uid()}))};
+ delete book.image;
+ const data={recipeId:target?.id||'',draftKey:key,base:target?(target.book?.version||1):0,title:choice==='variant'?item.title+' · власна версія':item.title,serves:item.serves,
+  private:target?!!target.private:true,tags:item.meta.tags||target?.tags||[],book};
+ try{localStorage.setItem(rcDraftKey(key),JSON.stringify(data))}catch(_){return homeFail('Бракує місця для чернетки')}
+ d.editor={key,target:target?.id||''};
+ if(riPersist(d))riUpdateEditor();
+};
+function riSourceOnSave(data,row,book){
+ const d=U.recipeImport||lsGet(riDraftKey(),null);
+ const imported=d?.editor?.key===data.draftKey;
+ if(!imported){if(row.book?.import)book.import=row.book.import;return null}
+ const sources=S.prefs.recipeImportSources||={};
+ const entry={kind:d.kind||d.mode,original:d.original,corrected:d.raw,url:d.url||'',file:d.file||'',inbox:d.inbox||'',
+  draftId:d.id,hash:d.hash||'',variantOf:d.variantOf||'',pages:d.pages.map(({id,name,text,status,vaultId})=>({id,name,text,status,vaultId})),saved:Date.now()};
+ const prior=sources[row.id];
+ sources[row.id]=[...(prior||[]),entry].slice(-2);
+ for(const id of Object.keys(sources).slice(0,-12))delete sources[id];
+ book.import={version:1};
+ return d;
+}
+function riSourceActions(row){
+ return S.prefs.recipeImportSources?.[row.id]?.length?homeButton('ri-source','Джерело імпорту',row.id):'';
+}
+ACT['ri-source']=(_button,id)=>{
+ if(!rcRow(id))return;
+ const source=S.prefs.recipeImportSources?.[id]?.at(-1);
+ if(!source)return;
+ openModal('Особисте джерело імпорту','<p class="sub">Доступно лише в цьому профілі. Зображення зберігаються окремо в сейфі.</p>'+
+  '<p>'+esc([source.url,source.file].filter(Boolean).join(' · '))+'</p>'+
+  '<details><summary>Початковий текст</summary><pre class="document-text">'+esc(source.original)+'</pre></details>'+
+  '<details><summary>Текст з виправленнями</summary><pre class="document-text">'+esc(source.corrected)+'</pre></details>'+
+  source.pages.map(page=>'<details><summary>'+esc(page.name)+'</summary><pre class="document-text">'+esc(page.text)+'</pre></details>').join('')+
+  (source.inbox&&deviceInboxEntry(source.inbox).entry?homeButton('ri-archive-inbox','Архівувати запис із «Вхідних»',id):'')+
+  (source.pages.some(page=>riImages().has(page.id)||page.vaultId)?homeButton('ri-save-images','Зберегти оригінали в сейфі',id):''));
+};
+ACT['ri-archive-inbox']=async(_button,id)=>{
+ const source=S.prefs.recipeImportSources?.[id]?.at(-1),profile=profileIdentity();
+ const {entry,rows}=deviceInboxEntry(source?.inbox);
+ if(!entry||!await ask('Архівувати початковий запис?','Підтвердити')||profileIdentity()!==profile||!deviceInboxEntry(source.inbox).entry)return;
+ entry.status='processed';entry.target={kind:'recipes',id,store:Cloud.profile||KEY,committed:true};
+ if(writeInbox(profile,rows)){closeModal();render()}
+};
+async function riStoreFiles(pages,draftId,row){
+ const session=documentCurrent(),profile=profileIdentity(),images=riImages();
+ if(!session)return homeFail('Спочатку відкрийте локальний сейф у розділі документів');
+ if(documentPending)return;
+ const selected=pages.filter(page=>images.has(page.id)||page.vaultId);
+ if(!selected.length||!await ask('Зберегти вибрані кадри в особистому сейфі?','Підтвердити')||
+  profile!==profileIdentity()||documentCurrent()!==session||documentPending||row&&rcRow(row.id)!==row)return;
+ documentPending=true;
+ try{
+  const files={...session.store.files},docs=[...session.docs],links=[];
+  for(const [index,page] of selected.entries()){
+   const docId=page.vaultId||'recipe-import-'+draftId+'-'+page.id,existing=find(docs,docId);
+   if(existing&&!existing.trash){
+    if(row&&!existing.links.some(link=>link.kind==='recipes'&&link.id===row.id)){
+     docs[docs.indexOf(existing)]={...existing,links:[...existing.links,{kind:'recipes',id:row.id}],updated:Date.now()};
+    }
+    links.push([page,docId]);continue;
+   }
+   const original=images.get(page.id)?.file;
+   if(!original)continue;
+   const {bytes,...info}=await docVault.fileData(original),version=uid();
+   files[version]=await docVault.seal(session.key,session.profile,'file:'+version,bytes);
+   docs.push({id:docId,title:(row?.title||'Чернетка рецепта')+' · Кадр '+(index+1),folder:'Імпорт рецептів',
+    links:row?[{kind:'recipes',id:row.id}]:[],private:true,owner:Cloud.user?.id||'local',created:Date.now(),
+    updated:Date.now(),active:version,versions:[{...info,id:version,created:Date.now()}]});
+   links.push([page,docId]);
+  }
+  if(links.length&&await documentSave(session,docs,files)){
+   for(const [page,id] of links){page.vaultId=id}
+   toast('Оригінали збережено у сейфі');return true;
+  }
+ }catch(error){documentMessage(error)}
+ finally{documentPending=false}
+}
+ACT['ri-vault-draft']=async()=>{
+ const draft=riState(),profile=profileIdentity();
+ if(await riStoreFiles(draft.pages,draft.id)&&profile===profileIdentity()&&draft===riState()){riPersist(draft);riShow()}
+};
+ACT['ri-vault-restore']=async()=>{
+ const draft=riState(),profile=profileIdentity(),session=documentCurrent(),images=riImages();
+ if(!session)return homeFail('Спочатку відкрийте локальний сейф у розділі документів');
+ try{
+  for(const page of draft.pages.filter(page=>page.vaultId&&!images.has(page.id))){
+   const doc=documentRow(page.vaultId),version=doc?.versions.find(version=>version.id===doc.active);
+   if(!doc||doc.trash||!version||!documentLinksAllowed(doc))continue;
+   const bytes=await docVault.readFile(session,version);
+   const file=new File([bytes],version.name||page.name,{type:version.mime}),preview=await riRaster(file,{crop:page.crop},320);
+   if(documentCurrent()!==session||profile!==profileIdentity()||riState()!==draft)return;
+   images.set(page.id,{file,url:URL.createObjectURL(preview),vault:true});
+  }
+  riShow();
+ }catch(error){documentMessage(error)}
+};
+ACT['ri-save-images']=async(_button,id)=>{
+ const row=rcRow(id),source=S.prefs.recipeImportSources?.[id]?.at(-1),profile=profileIdentity();
+ if(row&&source&&await riStoreFiles(source.pages,source.draftId,row)&&profile===profileIdentity()){
+  save();closeModal();render();
+ }
+};
+Object.assign(quickTitles,{riInboxText:'Створити рецепт із тексту',riInboxImage:'Додати скриншот рецепта',riInboxURL:'Зберегти посилання на рецепт',riInboxResume:'Продовжити імпорт'});
+Object.assign(conversions,{riInboxText:'riInboxText',riInboxImage:'riInboxImage',riInboxURL:'riInboxURL',riInboxResume:'riInboxResume'});
+const riInboxPrevious=ACT.inboxtarget;
+ACT.inboxtarget=(button,id)=>{
+ if(!['riInboxText','riInboxImage','riInboxURL','riInboxResume'].includes(button.dataset.v))return riInboxPrevious(button,id);
+ if(button.dataset.v==='riInboxResume'&&riState().inbox===id&&riUpdateEditor())return;
+ riOpenFromInbox(button,id);
+};
 
 V.plants=plantScreen;
 V.pets=petScreen;
