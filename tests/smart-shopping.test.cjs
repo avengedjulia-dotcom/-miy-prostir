@@ -33,3 +33,13 @@ test('returns count against the original purchase and thresholds use physical st
 test('receipt OCR suggestions omit summary lines and preserve decimal text',()=>{
  assert.deepEqual(shopping.ocrLines('Молоко 42,50\nРазом 42,50\nнеясний рядок'),[{name:'Молоко',price:'42,50'}]);
 });
+test('tax already included is not added again, and added tax reconciles the exact total',()=>{
+ const lines=[{id:'a',gross:1001},{id:'b',gross:2000}];
+ const included=shopping.taxedReceipt(lines,1,'included',500);
+ assert.equal(included.total,3000);
+ assert.equal(included.beforeTax,2500);
+ const addition=shopping.taxedReceipt(lines,1,'added',503);
+ assert.equal(addition.total,3503);
+ assert.equal(addition.lines.reduce((sum,line)=>sum+line.net,0),3503);
+ assert.throws(()=>shopping.taxedReceipt([{...lines[0],tax:10}],0,'added',10));
+});

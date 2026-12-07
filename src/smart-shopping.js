@@ -33,6 +33,37 @@
    ...line,discount:Number(shares[index].parts),net:line.gross-Number(shares[index].parts)
   }))};
  }
+ function taxedReceipt(lines,discount,taxMode,receiptTax=0){
+  if(!['included','added'].includes(taxMode)||!Number.isSafeInteger(receiptTax)||receiptTax<0)throw Error('invalid tax');
+  let lineTax=0n;
+  const adapted=lines.map(line=>{
+   const tax=line.tax??0;
+   if(!Number.isSafeInteger(tax)||tax<0||!Number.isSafeInteger(line.gross)||line.gross<0)throw Error('invalid line tax');
+   lineTax+=BigInt(tax);
+   const gross=taxMode==='added'?line.gross+tax:line.gross;
+   if(taxMode==='included'&&tax>gross)throw Error('invalid included tax');
+   return {...line,sourceGross:line.gross,tax,gross};
+  });
+  if(receiptTax&&lineTax)throw Error('choose line or receipt tax');
+  const ledger=receipt(adapted,discount);
+  const total=BigInt(ledger.total)+(taxMode==='added'?BigInt(receiptTax):0n);
+  const tax=lineTax+BigInt(receiptTax);
+  if(total>BigInt(Number.MAX_SAFE_INTEGER)||tax>total)throw Error('invalid tax total');
+  // Whole-receipt added tax follows the same deterministic proportional allocation as discounts.
+  if(receiptTax&&taxMode==='added'){
+   if(ledger.total<=0)throw Error('invalid taxable base');
+   const sum=BigInt(ledger.total);
+   const parts=ledger.lines.map(line=>({id:line.id,value:BigInt(line.net)*BigInt(receiptTax)/sum,
+    remainder:BigInt(line.net)*BigInt(receiptTax)%sum}));
+   let left=BigInt(receiptTax)-parts.reduce((a,b)=>a+b.value,0n);
+   for(const part of parts.slice().sort((a,b)=>a.remainder===b.remainder?(a.id<b.id?-1:1):a.remainder>b.remainder?-1:1)){
+    if(!left)break;
+    part.value++;left--;
+   }
+   ledger.lines=ledger.lines.map((line,i)=>({...line,net:line.net+Number(parts[i].value),allocatedTax:Number(parts[i].value)}));
+  }
+  return {...ledger,taxMode,receiptTax,tax:Number(tax),beforeTax:Number(total-tax),total:Number(total)};
+ }
  function aisleOrder(value){
   return [...new Set(String(value||'').split(/\n/).map(line=>line.trim()).filter(Boolean))].slice(0,40);
  }
@@ -59,7 +90,7 @@
    return match&&/\p{L}/u.test(match[1])?[{name:match[1].replaceAll('|',' '),price:match[2]}]:[];
   }).slice(0,100);
  }
- const api={attach,receipt,aisleOrder,availability,returnable,refill,ocrLines};
+ const api={attach,receipt,taxedReceipt,aisleOrder,availability,returnable,pending:returnable,refill,ocrLines};
  global.MPSmartShopping=api;
  if(typeof module==='object')module.exports=api;
 })(globalThis);

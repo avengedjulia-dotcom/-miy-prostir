@@ -14,9 +14,10 @@ try{
   localStorage.setItem('miy-prostir-test-v1',JSON.stringify({shop:[
    ...names.map((name,index)=>({id:'done-'+index,name,list:'bought',prio:'mid',cat:'food',price:(70.01+index/100).toFixed(2)})),
    {id:'legacy',name:'Кефір',cat:'food',list:'trip',qty:'2 л',prio:'high',shoppingMeta:{store:'Крамниця',aisle:'Молочні'}},
+   {id:'deferred',name:'Чашки',cat:'home',list:'trip',qty:'4 шт',inventoryId:'cups',inventoryNeed:'4000000'},
    {id:'demand',name:'Серветки',cat:'home',list:'trip',qty:'4 шт',inventoryId:'paper',inventoryNeed:'4000000'},
    {id:'produce',name:'Капуста',cat:'food',list:'trip',qty:'1 шт',shoppingMeta:{store:'Крамниця',aisle:'Овочі'}}
-  ],homeItems:[{id:'paper',title:'Серветки',private:false,inventory:{unit:'шт',group:'house',pack:'1',moves:[]}}],prefs:{shoppingStore:{aisles:'Овочі\nМолочні'}}}));
+  ],homeItems:[{id:'cups',title:'Чашки',private:false,inventory:{unit:'шт',group:'house',pack:'1',moves:[]}},{id:'paper',title:'Серветки',private:false,inventory:{unit:'шт',group:'house',pack:'1',moves:[]}}],prefs:{shoppingStore:{aisles:'Овочі\nМолочні'}}}));
  });
  const page=await context.newPage(),errors=[];
  page.on('pageerror',error=>errors.push(error.message));
@@ -150,6 +151,35 @@ try{
   assert.match(await field('ss-import-confirm','lines').inputValue(),/MILK/i);
   await page.keyboard.press('Escape');
  }
+ await act('ss-tab','store').click();
+ await page.locator('.ss-line').filter({hasText:'Чашки'}).locator('[data-act="ss-details"]').click();
+ await act('ss-acquire').click();
+ await field('ss-acquire','qty').fill('2');
+ await field('ss-acquire','unit').selectOption('упак.');
+ await field('ss-acquire','cost').fill('60');
+ await submit('ss-acquire');await page.locator('#askYes').click();
+ const receiptPending=await snapshot(),pending=receiptPending.shop.find(row=>row.shoppingPurchase?.sourceId==='deferred');
+ assert.equal(receiptPending.shop.find(row=>row.id==='deferred').inventoryNeed,'2000000');
+ assert.equal(receiptPending.homeItems.find(row=>row.id==='cups').inventory.moves.length,0);
+ await act('ss-tab','receipts').click();
+ await act('ss-receipt-new').click();
+ await page.locator('[data-form="ss-receipt"] input[name="rows"]').last().check();
+ await field('ss-receipt','store').fill('Відкладене надходження');
+ await submit('ss-receipt');await page.locator('#askYes').click();
+ const beforeStock=await snapshot();
+ assert.ok(beforeStock.shop.find(row=>row.id===pending.id).shoppingReceipt.lines.some(line=>line.purchaseId===pending.shoppingPurchase.id));
+ assert.equal(beforeStock.homeItems.find(row=>row.id==='cups').inventory.moves.length,0);
+ if(shots)await page.screenshot({path:shots+'/mobile-deferred-receipt.png',fullPage:true});
+ const receive=()=>page.locator('[data-act="ss-stock-receive"][data-id="'+pending.id+'"]');
+ for(let i=0;i<2;i++){
+  await receive().click();
+  await field('inv-move','qty').fill('1');
+  await submit('inv-move');await page.locator('#askYes').click();
+  const acquired=(await snapshot()).shop.find(row=>row.id===pending.id);
+  assert.equal(acquired.shoppingReceipts.length,i+1);
+ }
+ assert.equal(await receive().count(),0);
+ assert.equal((await snapshot()).homeItems.find(row=>row.id==='cups').inventory.moves.length,2);
  await page.evaluate(()=>navigator.serviceWorker.ready);
  await context.setOffline(true);
  await act('ss-tab','store').click();
@@ -182,7 +212,7 @@ try{
  await restored.waitForFunction(id=>JSON.parse(localStorage.getItem('miy-prostir-test-v1'))?.shop?.some(row=>row.id===id&&row.shoppingReceipt?.total===25015),anchor.id);
  const restoredState=await restored.evaluate(()=>JSON.parse(localStorage.getItem('miy-prostir-test-v1')));
  assert.equal(restoredState.shop.find(row=>row.id==='legacy').shoppingEvents.length,1);
- assert.equal(restoredState.prefs.shoppingRules[0].history[0].outcome,'added');
+ assert.equal(restoredState.prefs.shoppingRules[0].history.at(-1).outcome,'added');
  assert.equal(restoredState.shop.find(row=>row.id===child.id).shoppingReturns[0].quantity,'1000000');
  assert.ok(restoredState.templates.some(row=>row.name==='Сімейний список'));
  assert.deepEqual(errors,[]);

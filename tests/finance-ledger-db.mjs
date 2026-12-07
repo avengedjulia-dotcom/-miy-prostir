@@ -623,6 +623,39 @@ try {
  await as(2);
  assert.equal((await db.query('select id from public.items where id=$1',[shoppingPurchaseRow.id])).rows.length,0);
  console.log('Shopping completion SQL: named-list scope, atomic purchase and return, replay and outsider isolation');
+ await db.exec('reset role');
+ await load('supabase-stage56-shopping-events.sql');
+ await load('supabase-stage56-shopping-events.sql');
+ await as(0);
+ const deferNeed=item('shop','deferred-need',{inventoryId:'deferred-stock',list:'all',inventoryNeed:'2000000',
+  shoppingEvents:[{id:'deferred-acquisition'}]});
+ const deferStock=item('homeItems','deferred-stock',{title:'Cups',inventory:{group:'house',unit:'шт',moves:[]}});
+ const deferPurchase=item('shop','shopping-event:deferred-acquisition',{inventoryId:'deferred-stock',list:'bought',
+  shoppingPurchase:{id:'deferred-acquisition',sourceId:'deferred-need',quantity:'2000000',cover:'2000000',lot:'',deferred:true}});
+ const deferred=await write(deferNeed,deferStock,deferPurchase);
+ const deferRevision=id=>deferred.rows.find(row=>row.id===id).revision;
+ const receiptMove={id:'deferred-receipt',lot:'deferred-receipt',qty:'1000000',kind:'receive',date,actor:users[0],
+  meta:{shop:deferPurchase.data.id}};
+ const receivedPurchase={...deferPurchase,expected:deferRevision(deferPurchase.id),data:{...deferPurchase.data,
+  shoppingReceipts:[{id:receiptMove.id,lot:receiptMove.lot,quantity:receiptMove.qty}]}};
+ const receivedStock={...deferStock,expected:deferRevision(deferStock.id),
+  data:{...deferStock.data,inventory:{...deferStock.data.inventory,moves:[receiptMove]}}};
+ await assert.rejects(write(receivedPurchase),{code:'23514'});
+ await assert.rejects(write(receivedStock),{code:'23514'});
+ const receivedDeferred=await write(receivedPurchase,receivedStock);
+ assert.deepEqual(ordered((await write(receivedPurchase,receivedStock)).rows),ordered(receivedDeferred.rows));
+ const personalReceipt=item('shop','private-receipt',{list:'bought',shoppingReceiptId:'private-receipt',
+  shoppingReceipt:{currency:'USD',total:2500,lines:[{id:'private-receipt',net:2500}]}},{private:true});
+ await write(personalReceipt);
+ const personalReceiptTx=item('finTx','private-receipt-expense',{type:'expense',date,cur:'USD',accId:'private-card',amount:2500,
+  shoppingPrivateReceipt:'private-receipt'},{private:true});
+ await write(personalReceiptTx);
+ await assert.rejects(write({...personalReceiptTx,id:'finTx:private-receipt-expense-copy',
+  data:{...personalReceiptTx.data,id:'private-receipt-expense-copy'}}),{code:'23514'});
+ await as(1);
+ assert.equal((await db.query('select id from public.items where id in ($1,$2)',[personalReceipt.id,personalReceiptTx.id])).rows.length,0);
+ console.log('Shopping event SQL: acquisition without stock, atomic partial receipt, replay and private expense isolation');
+
 
 
  console.log('Documents SQL: pending/ready gate, family and private metadata and paths, spoofed upload, outsider and anonymous denied');

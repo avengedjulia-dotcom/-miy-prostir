@@ -7,7 +7,7 @@ begin
  end if;
 end $$;
 revoke all on function public.mp_sync_items_v56(uuid,jsonb) from public,anon,authenticated;
-create or replace function public.mp_sync_items(p_household uuid,p_changes jsonb)
+create or replace function public.mp_sync_items_v56_completion_impl(p_household uuid,p_changes jsonb)
 returns table(id text,revision integer,deleted boolean,private boolean)
 language plpgsql security definer set search_path='' as $$
 declare prior jsonb;
@@ -48,9 +48,9 @@ begin
     or coalesce(q.p->>'quantity','') !~ '^[1-9][0-9]{0,20}$'
     or coalesce(q.p->>'cover','') !~ '^[1-9][0-9]{0,20}$'
     or not coalesce(source.data->'shoppingEvents','[]') @> jsonb_build_array(jsonb_build_object('id',q.p->>'id'))
-    or not exists(select from jsonb_array_elements(coalesce(stock.data->'inventory'->'moves','[]')) m
+    or (q.p->>'deferred' is distinct from 'true' and not exists(select from jsonb_array_elements(coalesce(stock.data->'inventory'->'moves','[]')) m
       where m->>'id'=q.p->>'id' and m->>'lot'=q.p->>'lot' and m->>'qty'=q.p->>'quantity'
-       and m->'meta'->>'shop'=source.data->>'id' and m->>'kind'='receive')
+       and m->'meta'->>'shop'=source.data->>'id' and m->>'kind'='receive'))
     or exists(select from jsonb_array_elements(coalesce(r.data->'shoppingReturns','[]')) x
       where coalesce(x->>'quantity','') !~ '^[1-9][0-9]{0,20}$' or not exists(
        select from jsonb_array_elements(coalesce(stock.data->'inventory'->'moves','[]')) m
@@ -68,6 +68,18 @@ begin
       or line->>'quantity' is distinct from item.data->'shoppingPurchase'->>'quantity')
  ) then raise exception 'Receipt must identify the exact purchase' using errcode='23514'; end if;
 end $$;
-revoke all on function public.mp_sync_items(uuid,jsonb) from public,anon;
-grant execute on function public.mp_sync_items(uuid,jsonb) to authenticated;
+revoke all on function public.mp_sync_items_v56_completion_impl(uuid,jsonb) from public,anon,authenticated;
+do $migration$
+begin
+ if to_regprocedure('public.mp_sync_items_v56_completion(uuid,jsonb)') is null then
+  execute $wrapper$
+   create or replace function public.mp_sync_items(p_household uuid,p_changes jsonb)
+   returns table(id text,revision integer,deleted boolean,private boolean)
+   language sql security definer set search_path='' as
+   'select * from public.mp_sync_items_v56_completion_impl(p_household,p_changes)'
+  $wrapper$;
+  revoke all on function public.mp_sync_items(uuid,jsonb) from public,anon;
+  grant execute on function public.mp_sync_items(uuid,jsonb) to authenticated;
+ end if;
+end $migration$;
 commit;
