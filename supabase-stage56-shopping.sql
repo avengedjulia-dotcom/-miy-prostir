@@ -2,6 +2,9 @@
 begin;
 do $$
 begin
+ if to_regprocedure('public.mp_sync_items_v56_access_prior(uuid,jsonb)') is not null then
+  raise exception 'Shopping access is installed; do not overwrite its entry point';
+ end if;
  if to_regprocedure('public.mp_sync_items_v55(uuid,jsonb)') is null then
   alter function public.mp_sync_items(uuid,jsonb) rename to mp_sync_items_v55;
  end if;

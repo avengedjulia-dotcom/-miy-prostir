@@ -2,6 +2,9 @@
 begin;
 do $$
 begin
+ if to_regprocedure('public.mp_sync_items_v56_access_prior(uuid,jsonb)') is not null then
+  raise exception 'Shopping access is installed; do not overwrite its entry point';
+ end if;
  if to_regprocedure('public.mp_sync_items_v56_completion(uuid,jsonb)') is null then
   if to_regprocedure('public.mp_sync_items_v56_completion_impl(uuid,jsonb)') is null then
    raise exception 'Install stage 5.6 completion first';

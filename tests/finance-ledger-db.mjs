@@ -28,7 +28,7 @@ try {
  async function load(path){await db.exec(await readFile(new URL('../'+path,import.meta.url),'utf8'))}
  await load('schema.sql');
  await load('supabase-test-sync.sql');
- const users=['00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003'];
+ const users=['00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004'];
  for(const user of users)await db.query('insert into auth.users values ($1)',[user]);
  async function as(index){
   await db.exec('reset role; set role authenticated');
@@ -690,6 +690,59 @@ try {
  console.log('Shopping event SQL: acquisition without stock, atomic partial receipt, replay and private expense isolation');
 
 
+
+
+ await db.exec('reset role');
+ await load('supabase-stage56-shopping-access.sql');
+ await load('supabase-stage56-shopping-access.sql');
+ for(const priorMigration of ['supabase-stage56-shopping.sql','supabase-stage56-shopping-events.sql']){
+  await assert.rejects(load(priorMigration),/do not overwrite its entry point/);
+  await db.exec('rollback');
+ }
+ await as(0);
+ const dInvite=(await db.query('select public.create_invite($1) code',[house])).rows[0].code;
+ await as(3);
+ await db.query('select public.join_household($1, $$D$$)',[dInvite]);
+ await as(0);
+ const protectedList=item('templates','acl-list',{name:'Restricted list',shoppingList:{access:{[users[1]]:'editor'}}});
+ const protectedRow=item('shop','acl-item',{name:'Restricted purchase',shoppingListId:'acl-list',list:'all'});
+ const createdACL=await write(protectedList,protectedRow);
+ const byRevision=(result,id)=>result.rows.find(row=>row.id===id).revision;
+ await as(1);
+ assert.ok((await read()).rows.some(row=>row.id===protectedRow.id));
+ const aclEdited={...protectedRow,expected:byRevision(createdACL,protectedRow.id),data:{...protectedRow.data,name:'B edit'}};
+ const changedACL=await write(aclEdited);
+
+ const aclReceiptPatch={...aclEdited,expected:byRevision(changedACL,protectedRow.id),data:{...aclEdited.data,list:'bought',
+  shoppingReceiptId:'acl-item',shoppingReceipt:{currency:'UAH',total:1000,lines:[{id:'acl-item',net:1000}]}}};
+ const aclReceiptWrite=await write(aclReceiptPatch);
+ await assert.rejects(write(item('finTx','acl-spend',{type:'expense',date,cur:'UAH',accId:'common',amount:1000,
+  shopIds:['acl-item']})),{code:'23514'});
+ assert.ok((await read()).rows.find(row=>row.id===protectedRow.id).data.shoppingReceipt);
+ await assert.rejects(write({...protectedList,expected:byRevision(createdACL,protectedList.id),data:{...protectedList.data,
+  shoppingList:{access:{[users[1]]:'editor',[users[3]]:'editor'}}}}),{code:'42501'});
+ for(const index of [2,3]){
+  await as(index);
+  assert.equal((await db.query('select id from public.items where id=$1',[protectedRow.id])).rows.length,0);
+  const snapshot=(await db.query('select public.mp_finance_snapshot($1) data',[house])).rows[0].data;
+  assert.ok(!snapshot?.rows?.some(row=>[protectedList.id,protectedRow.id].includes(row.id)));
+  await assert.rejects(write({...aclEdited,expected:byRevision(aclReceiptWrite,protectedRow.id)},item('notes','acl-atomic-'+index,{title:'Must roll back'})),{code:'42501'});
+  await assert.rejects(db.query('select * from public.mp_sync_items_v56_access_prior($1,$2)',[house,'[]']),{code:'42501'});
+ }
+ await as(0);
+ assert.equal((await db.query("select count(*)::int n from public.items where id like 'notes:acl-atomic-%'")).rows[0].n,0);
+ await assert.rejects(write(item('notes','acl-leak',{title:'Outside',relatedId:protectedRow.data.id})),{code:'23514'});
+ const revoked={...protectedList,expected:byRevision(createdACL,protectedList.id),data:{...protectedList.data,shoppingList:{access:{}}}};
+ const changedList=await write(revoked);
+ await as(1);
+ assert.ok(!(await read()).rows.some(row=>row.id===protectedRow.id));
+ await assert.rejects(write({...aclEdited,expected:byRevision(changedACL,protectedRow.id)}),{code:'42501'});
+ await as(0);
+ await write({...revoked,expected:byRevision(changedList,protectedList.id),data:{...revoked.data,shoppingList:{access:{[users[1]]:'viewer'}}}});
+ await as(1);
+ assert.ok((await read()).rows.some(row=>row.id===protectedRow.id));
+ await assert.rejects(write({...aclEdited,expected:byRevision(changedACL,protectedRow.id)}),{code:'42501'});
+ console.log('Shopping ACL SQL: A/B/C/D, REST and snapshot visibility, viewer/editor, revoked reads and writes, reverse links and atomic denial');
 
  console.log('Documents SQL: pending/ready gate, family and private metadata and paths, spoofed upload, outsider and anonymous denied');
  console.log('Utilities SQL: migration replay, duplicate reading and over-allocation rejection, family and outsider access');
