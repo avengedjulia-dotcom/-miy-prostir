@@ -579,6 +579,24 @@ try {
  await as(2);
  assert.equal((await db.query('select id from public.items where id in ($1,$2)',[menuTest.id,secretMenu.id])).rows.length,0);
  console.log('Meal SQL: migration replay, A/B/C isolation, link scope, stable duplicate rejection, revision conflicts, overreservation and atomic cancel/release');
+ await db.exec('reset role');
+ await load('supabase-stage56-shopping.sql');
+ await load('supabase-stage56-shopping.sql');
+ await as(0);
+ const shoppingReceipt={currency:'UAH',total:900,lines:[{id:'receipt-a',net:300},{id:'receipt-b',net:600}]};
+ const receiptA=item('shop','receipt-a',{list:'bought',shoppingReceiptId:'receipt-a',shoppingReceipt,shoppingEvents:[{id:'original'}]});
+ const receiptB=item('shop','receipt-b',{list:'bought',shoppingReceiptId:'receipt-a'});
+ await assert.rejects(write(receiptA),{code:'23514'});
+ const receiptWrite=await write(receiptA,receiptB);
+ await as(1);
+ await assert.rejects(write({...receiptA,expected:receiptWrite.rows.find(row=>row.id===receiptA.id).revision,
+  data:{...receiptA.data,shoppingEvents:[]}}),{code:'23514'});
+ await assert.rejects(write(item('shop','receipt-private',{shoppingReceiptId:'receipt-a'},{private:true})),{code:'23514'});
+ await as(0);
+ await assert.rejects(write(item('finTx','partial-receipt',{type:'expense',date:'2026-01-01',cur:'UAH',
+  accId:'common',amount:300,shopIds:['receipt-a']})),{code:'23514'});
+ console.log('Shopping SQL: migration replay, atomic receipt creation, immutable history, scope and partial financial link rejection');
+
  console.log('Documents SQL: pending/ready gate, family and private metadata and paths, spoofed upload, outsider and anonymous denied');
  console.log('Utilities SQL: migration replay, duplicate reading and over-allocation rejection, family and outsider access');
  console.log('Renovation SQL: idempotent migration, cycle rejection, private nested link rejection and family/outsider access');

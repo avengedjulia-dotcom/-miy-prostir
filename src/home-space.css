@@ -83,3 +83,10 @@
 .mp-dish h3 { overflow-wrap: anywhere; }
 .mp-need-row { padding-block: .55rem; border-bottom: 1px solid var(--bd); }
 .mp-month { grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); }
+
+.ss-tabs { justify-content: flex-start; margin-block: 0 16px; flex-wrap: wrap; }
+.ss-card { margin-block: 12px; border-top: 4px solid #c8a04e; }
+.ss-card h2 { margin-bottom: 10px; }
+.ss-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; }
+.ss-line > :first-child { flex: 1 1 130px; min-width: 0; overflow-wrap: anywhere; }
+.ss-line .btn { min-height: 44px; }
