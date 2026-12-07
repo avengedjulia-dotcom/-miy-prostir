@@ -490,6 +490,34 @@ try {
  await as(2);
  assert.equal((await db.query('select id from public.items where id in ($1,$2)',[rice.id,personalStock.id])).rows.length,0);
  console.log('Inventory SQL: migration replay, append-only journal, retry, stale and overdrawn second writes, visibility and link rejection');
+ await db.exec('reset role');
+ await load('supabase-stage52-food.sql');
+ await load('supabase-stage52-food.sql');
+ await as(0);
+ const milkReceipt={id:'receipt',lot:'milk-sealed',kind:'receive',qty:'750000000',date,actor:users[0],
+  meta:{expiry:'2027-01-01',food:{state:'sealed',mark:'best'}}};
+ const milk=item('homeItems','food-milk',{title:'Fixture milk',private:false,inventory:{group:'food',unit:'мл',moves:[milkReceipt]}});
+ const personalFood=item('homeItems','food-personal',{title:'Personal fixture food',private:true,inventory:{group:'food',unit:'г',moves:[]}},{private:true});
+ await write(milk,personalFood);
+ const openedMilk={id:'open/0',lot:'milk-sealed',to:'open/0',kind:'foodSplit',foodAction:'open',qty:'250000000',date,actor:users[0],
+  meta:{place:'',food:{state:'open',mark:'best',opened:date,openUntil:date}}};
+ const updateMilk=(moves,expected)=>({...milk,expected,data:{...milk.data,inventory:{...milk.data.inventory,moves}}});
+ const opened=updateMilk([milkReceipt,openedMilk],1);
+ const milkAccepted=await write(opened);
+ assert.deepEqual((await write(opened)).rows,milkAccepted.rows);
+ await assert.rejects(write(updateMilk([milkReceipt,openedMilk,{...openedMilk,id:'other',to:'other',qty:'600000000'}],2)),{code:'23514'});
+ await assert.rejects(write(updateMilk([milkReceipt,openedMilk,{...openedMilk,id:'rewrite',to:'rewrite',meta:{food:{state:'open',mark:'use'}}}],2)),{code:'23514'});
+ const corrected={id:'review',kind:'foodUpdate',foodAction:'review',lot:'open/0',qty:'0',date,actor:users[0],
+  meta:{food:{...openedMilk.meta.food,reviewUntil:date}}};
+ await write(updateMilk([milkReceipt,openedMilk,corrected],2));
+ await as(1);
+ await assert.rejects(write(updateMilk([milkReceipt,{...openedMilk,id:'competing',to:'competing',actor:users[1]}],1)),{code:'40001'});
+ assert.equal((await db.query('select id from public.items where id=$1',[milk.id])).rows.length,1);
+ assert.equal((await db.query('select id from public.items where id=$1',[personalFood.id])).rows.length,0);
+ await assert.rejects(write(item('events','private-food-calendar',{title:'forbidden',foodStockId:'food-personal',foodLotId:'missing'})),{code:'23514'});
+ await as(2);
+ assert.equal((await db.query('select id from public.items where id in ($1,$2)',[milk.id,personalFood.id])).rows.length,0);
+ console.log('Food SQL: replay, immutable label provenance, split balance and duplicate, signed quantities, private calendar link and household isolation');
  console.log('Documents SQL: pending/ready gate, family and private metadata and paths, spoofed upload, outsider and anonymous denied');
  console.log('Utilities SQL: migration replay, duplicate reading and over-allocation rejection, family and outsider access');
  console.log('Renovation SQL: idempotent migration, cycle rejection, private nested link rejection and family/outsider access');

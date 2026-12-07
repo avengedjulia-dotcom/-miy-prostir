@@ -38,7 +38,7 @@
    if(!move.id||!move.lot||keys.has(move.id)||!/^[0-9]{1,21}$/.test(move.qty))throw Error('invalid');
    keys.add(move.id);
    const q=BigInt(move.qty);
-   if(!q||q>=limit)throw Error('invalid');
+   if((!q&&move.kind!=='foodUpdate')||q>=limit)throw Error('invalid');
    let lot=lots.get(move.lot);
    if(['opening','receive','return'].includes(move.kind)){
     if(lot)throw Error('duplicate-lot');
@@ -46,12 +46,21 @@
     lots.set(lot.id,lot);
    }
    if(!lot)throw Error('lot');
-   if(['opening','receive','return','increase'].includes(move.kind)){
+   if(['foodUpdate','foodSplit'].includes(move.kind)&&
+    (item.group!=='food'||!global.MPFood?.valid(move.meta?.food)))throw Error('food');
+   if(move.kind==='foodUpdate'){
+    if(q||lot.actual===0n)throw Error('food');
+    lot.food={...move.meta.food};
+   }else if(['opening','receive','return','increase'].includes(move.kind)){
     lot.actual+=q;actual+=q;
-   }else if(['use','discard','decrease','transfer'].includes(move.kind)){
+   }else if(['use','discard','decrease','transfer','foodSplit'].includes(move.kind)){
     if(q>lot.actual-lot.reserved)throw Error('shortage');
     lot.actual-=q;actual-=q;
-    if(move.kind==='transfer'){
+    if(move.kind==='foodSplit'){
+     if(!move.to||lots.has(move.to))throw Error('transfer');
+     lots.set(move.to,{...lot,id:move.to,parent:lot.id,place:move.meta.place,food:{...move.meta.food},initial:q,actual:q,reserved:0n});
+     actual+=q;
+    }else if(move.kind==='transfer'){
      if(!move.to||lots.has(move.to)||!move.meta?.place||move.meta.place===lot.place)throw Error('transfer');
      lots.set(move.to,{...lot,id:move.to,place:move.meta.place,initial:q,actual:q,reserved:0n});
      actual+=q;
@@ -81,8 +90,14 @@
   return next;
  }
  function offer(item,needed,day){
-  const lots=[...project(item).lots.values()].filter(lot=>lot.actual>lot.reserved&&(!lot.expiry||lot.expiry>=day));
-  lots.sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999')||(a.date||'').localeCompare(b.date||'')||a.id.localeCompare(b.id));
+  const suitable=lot=>{
+   if(!day||item.group!=='food'||!global.MPFood)return !lot.expiry||lot.expiry>=day;
+   const due=global.MPFood.deadline(lot);
+   return (!due.day||due.day>=day)&&!['frozen','thawing'].includes(due.state);
+  };
+  const lots=[...project(item).lots.values()].filter(lot=>lot.actual>lot.reserved&&suitable(lot));
+  const expiry=lot=>item.group==='food'&&global.MPFood?global.MPFood.deadline(lot).day||'9999':lot.expiry||'9999';
+  lots.sort((a,b)=>expiry(a).localeCompare(expiry(b))||(a.date||'').localeCompare(b.date||'')||a.id.localeCompare(b.id));
   const allocation=[];
   for(const lot of lots){
    const available=lot.actual-lot.reserved,qty=needed<available?needed:available;

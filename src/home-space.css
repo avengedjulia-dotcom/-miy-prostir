@@ -48,3 +48,13 @@
 .home41.inv-space .home-hero { background: #f4dfa9; color: #3c2b15; }
 .inv-card > strong { display: block; font-size: 1.7rem; }
 .inv-lot { padding-block: .55rem; border-bottom: 1px solid currentColor; }
+
+.kitchen .kitchen-hero { background: #cce9cc; color: #183925; }
+.kitchen-lot { border-inline-start: .35rem solid #8abd84; min-width: 0; }
+.kitchen-fridge { border-inline-start-color: #68a8ad; }
+.kitchen-freezer { border-inline-start-color: #8297cb; }
+.kitchen-pantry, .kitchen-cupboard { border-inline-start-color: #bd9a62; }
+.kitchen-lot summary { cursor: pointer; padding-block: .55rem; }
+.kitchen-lot .actions { flex-wrap: wrap; }
+[data-food-camera] video { width: min(100%, 24rem); border-radius: .65rem; }
+.kitchen-lot [data-food-thumb] canvas { width: 100%; max-height: 12rem; object-fit: cover; border-radius: .65rem; }
