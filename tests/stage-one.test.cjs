@@ -10,7 +10,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 
 test('the registry reserves all product modules and exposes only working adapters', () => {
   const modules = Stage.registry({ today: { render() {}, search() {} } });
-  assert.equal(modules.length, 26); // 25 product modules plus family navigation.
+  assert.equal(modules.length, 27); // 26 product modules plus family navigation.
   assert.equal(new Set(modules.map(module => module.id)).size, modules.length);
   assert.deepEqual(plain(modules.filter(module => module.status === 'available').map(module => module.id)), ['today']);
   assert.ok(modules.find(module => module.id === 'calendar').settings.required);

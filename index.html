@@ -629,6 +629,7 @@ details.more summary{cursor:pointer;font-weight:700;padding:8px 0;color:var(--in
 <script src="src/home-inventory.js"></script>
 <script src="src/home-food.js"></script>
 <script src="src/recipe-book.js"></script>
+<script src="src/meal-plans.js"></script>
 <script src="src/recipe-import.js"></script>
 <script src="src/recipe-ocr.js"></script>
 <script>
@@ -1268,7 +1269,7 @@ const TGROUPS=[['over','Прострочені','#E5322D'],['today','Сього�
 function tgroup(t){const td=today();if(t.done)return'done';if(!t.due)return'nodate';if(t.due<td)return'over';if(t.due===td)return'today';return t.due<=addDays(td,7)?'soon':'later'}
 /* ========== calendar ========== */
 const H0=0,H1=24;
-function calItems(d){const ev=eventsOn(d).filter(e=>calendarAllowed('event',e)).map(e=>({id:'e:'+e.id,t:e.title,time:occurrenceCover(e,d)===d?e.time:'',duration:calendarDuration(e),color:e.color,cls:'e-'+(ECOL[e.type]?e.type:'remind'),x:evDone(e,d)}));const ts=choreTaskRows(d,d).filter(t=>t.due===d&&t.status!=='cancelled'&&calendarAllowed('task',t)).map(t=>({id:'t:'+t.id,t:t.title,time:t.time,duration:t.planned||60,cls:t.cat==='work'?'t-work':'t',x:t.done}));const hb=activeHabits().filter(h=>Daily.habitPlan(h,d,today())!=='rest'&&calendarAllowed('habit',h)).map(h=>({id:'h:'+h.id,t:h.title,time:Daily.habitRule(h,d).time||'',cls:'e-holiday',color:h.color,x:Daily.habitPlan(h,d,today())==='done',fixed:true}));const goalsForDay=goals().filter(goal=>goal.status==='active'&&calendarAllowed('goal',goal)).flatMap(goal=>(goal.steps||[]).filter(step=>step.due===d).map(step=>({id:'g:'+goal.id,t:goal.title+' · '+step.title,time:'',cls:'e-meet',color:goal.color,x:step.done,fixed:true})));return[...ev,...ts,...hb,...goalsForDay,...financialCalendarItems(d)]}
+function calItems(d){const ev=eventsOn(d).filter(e=>calendarAllowed('event',e)).map(e=>({id:'e:'+e.id,t:e.title,time:occurrenceCover(e,d)===d?e.time:'',duration:calendarDuration(e),color:e.color,cls:'e-'+(ECOL[e.type]?e.type:'remind'),x:evDone(e,d)}));const ts=choreTaskRows(d,d).filter(t=>t.due===d&&t.status!=='cancelled'&&calendarAllowed('task',t)).map(t=>({id:'t:'+t.id,t:t.title,time:t.time,duration:t.planned||60,cls:t.cat==='work'?'t-work':'t',x:t.done}));const hb=activeHabits().filter(h=>Daily.habitPlan(h,d,today())!=='rest'&&calendarAllowed('habit',h)).map(h=>({id:'h:'+h.id,t:h.title,time:Daily.habitRule(h,d).time||'',cls:'e-holiday',color:h.color,x:Daily.habitPlan(h,d,today())==='done',fixed:true}));const goalsForDay=goals().filter(goal=>goal.status==='active'&&calendarAllowed('goal',goal)).flatMap(goal=>(goal.steps||[]).filter(step=>step.due===d).map(step=>({id:'g:'+goal.id,t:goal.title+' · '+step.title,time:'',cls:'e-meet',color:goal.color,x:step.done,fixed:true})));return[...ev,...ts,...hb,...goalsForDay,...mpCalendar(d),...financialCalendarItems(d)]}
 function timeGrid(nd){const td=today(),start=nd===7?calendarWeekStart(U.calSel):U.calSel,days=[...Array(nd)].map((_,i)=>addDays(start,i)),now=new Date(),nm=now.getHours()*60+now.getMinutes();
  const col=d=>{const it=calItems(d).filter(x=>x.time).map(x=>{const[h,m]=x.time.split(':').map(Number);return{...x,s:h*60+m}}).sort((a,b)=>a.s-b.s);const lanes=[];it.forEach(x=>{let l=lanes.findIndex(e=>e<=x.s);if(l<0){l=lanes.length;lanes.push(0)}lanes[l]=x.s+(x.duration||60);x.l=l});const L=Math.max(1,lanes.length);
   return`<div class="dc${d===td?' today':''}" data-d="${d}" data-act="slot" style="height:calc(var(--hh)*${H1-H0})" aria-label="${esc(fmtD(d,{weekday:'long',day:'numeric',month:'long'}))}: натисніть, щоб додати">${it.map(x=>`<div class="ev ${x.cls}${x.x?' x':''}" data-dg="c" data-id="${esc(x.id)}" ${x.fixed?'':'draggable="true"'} data-act="cedit" role="button" tabindex="0" style="top:calc(var(--hh)*${Math.max(0,(x.s-H0*60)/60)});height:calc(var(--hh)*${Math.min(24*60-x.s,x.duration||60)/60} - 3px);${/^#[0-9a-f]{6}$/i.test(x.color||'')?'border-inline-start:4px solid '+x.color+';':''}left:calc(${x.l*100/L}% + 3px);right:auto;width:calc(${100/L}% - 6px)"><small>${esc(x.time)}</small>${esc(x.t)}</div>`).join('')}${d===td&&nm>=H0*60?`<div class="nowl" style="top:calc(var(--hh)*${(nm-H0*60)/60})"></div>`:''}</div>`};
@@ -1282,14 +1283,14 @@ const calND=()=>S.prefs.cview==='day'?1:S.prefs.cview==='week'?7:0;
 V.calendar=()=>{const td=today(),v=S.prefs.cview,nd=calND(),sel=U.calSel;let label;
  if(v==='month'){const[y,mo]=U.calM.split('-').map(Number);label=`${MONTHS[mo-1]} ${y}`}
  else{const s=nd===7?calendarWeekStart(sel):sel,e=addDays(s,nd-1);label=nd===1?cap(fmtD(s,{weekday:'long',day:'numeric',month:'long'})):`${fmtD(s,{day:'numeric',month:'short'})} – ${fmtD(e,{day:'numeric',month:'short'})}`}
- const sev=eventsOn(sel).filter(e=>calendarAllowed('event',e)),sts=sortT(choreTaskRows(sel,sel).filter(t=>t.due===sel&&t.status!=='cancelled'&&calendarAllowed('task',t)));
+ const mealsForDay=mpCalendar(sel),sev=eventsOn(sel).filter(e=>calendarAllowed('event',e)),sts=sortT(choreTaskRows(sel,sel).filter(t=>t.due===sel&&t.status!=='cancelled'&&calendarAllowed('task',t)));
  const up=[];for(let i=0;i<14;i++){const d=addDays(td,i);calItems(d).filter(x=>!x.x).forEach(x=>up.push({...x,d}))}
  return pageHead('Події та справи','Календар','',`${segBtns('cview',v,[['month','Місяць'],['week','Тиждень'],['day','День']])}<button class="btn" data-act="ics">${I.calendar}Експорт .ics</button>`)+
 `<div class="g2"><section class="card"><div class="calh"><h2>${esc(label)}</h2><button class="ib bd" data-act="calprev" aria-label="Назад">${I.chl}</button><button class="btn sm" data-act="caltoday">Сьогодні</button><button class="ib bd" data-act="calnext" aria-label="Вперед">${I.chr}</button><button class="btn sm pri" data-act="qa" data-v="event" data-d="${sel}">${I.plus}Подія</button></div>
 ${v==='month'?monthGrid():timeGrid(nd)}
 <div class="legend"><span><i class="dot"></i>Дім</span><span><i class="dot t-work"></i>Робота</span><span><i class="dot e-remind"></i>Нагадування</span><span><i class="dot e-meet"></i>Зустріч</span><span><i class="dot e-holiday"></i>Свято</span><button class="chip" data-act="calfin" aria-pressed="${S.prefs.calFin!==false}" style="min-height:30px"><i class="dot f-pay"></i>Фінанси</button>${v!=='month'?'<span>Натисніть на порожнє місце, щоб додати · перетягуйте, щоб перенести</span>':''}</div></section>
 <div class="col"><section class="card"><div class="ch"><h2>${esc(cap(fmtD(sel,{weekday:'long',day:'numeric',month:'long'})))}</h2>${sel===td?'<span class="tag ok">сьогодні</span>':''}</div>
-${sev.length||sts.length?`${sev.length?`<p class="grp">Події</p><ul class="list">${sev.map(e=>eventRow(e,sel)).join('')}</ul>`:''}${sts.length?`<p class="grp">Справи</p><ul class="list">${sts.map(taskRow).join('')}</ul>`:''}`:empty('На цей день нічого немає','Додайте подію чи справу.')}
+${sev.length||sts.length||mealsForDay.length?`${mealsForDay.length?'<p class="grp">Харчування</p>'+mealsForDay.map(item=>homeButton('mp-edit',item.t,item.row.id)).join(''):''}${sev.length?`<p class="grp">Події</p><ul class="list">${sev.map(e=>eventRow(e,sel)).join('')}</ul>`:''}${sts.length?`<p class="grp">Справи</p><ul class="list">${sts.map(taskRow).join('')}</ul>`:''}`:empty('На цей день нічого немає','Додайте подію чи справу.')}
 <div class="actions" style="justify-content:flex-start;margin-top:12px"><button class="btn sm" data-act="qa" data-v="event" data-d="${sel}">${I.plus}Подія</button><button class="btn sm" data-act="qa" data-v="task" data-d="${sel}">${I.plus}Справа</button></div></section>
 <section class="card"><div class="ch"><h2>Найближчі 14 днів</h2></div>${up.length?`<ul class="list nlist">${up.slice(0,10).map(x=>`<li class="row" data-act="goday" data-d="${x.d}"><div class="dbadge" style="--c:${x.cls==='t-work'?'#A47AF5':x.cls==='t'?'#70D4AB':ECOL[x.cls.slice(2)]||'#7DD6F5'};width:46px"><b style="font-size:17px">${+x.d.slice(8)}</b><small>${esc(fmtD(x.d,{month:'short'}))}</small></div><div class="rb"><div class="rt">${esc(x.t)}</div><div class="sub">${esc(relLabel(x.d))}${x.time?', '+esc(x.time):''}</div></div></li>`).join('')}</ul>`:empty('Два тижні вільні','Найближчим часом нічого не заплановано.')}</section></div></div>`};
 
@@ -2082,7 +2083,7 @@ Object.assign(ACT,{
  caltoday:()=>{U.calSel=today();U.calM=U.calSel.slice(0,8)+'01';render()},
  calday:b=>{U.calSel=b.dataset.d;U.calM=U.calSel.slice(0,8)+'01';S.prefs.cview='day';save();render()},
  slot:(b,id,e)=>{if(e.target!==b)return;const r=b.getBoundingClientRect(),hh=r.height/(H1-H0),m=H0*60+Math.floor((e.clientY-r.top)/hh*2)*30;ACT.qa({dataset:{v:'event',d:b.dataset.d,t:pad(Math.min(23,Math.floor(m/60)))+':'+pad(m%60)}})},
- cedit:b=>{const[k,...r]=b.dataset.id.split(':'),id=r.join(':');k==='e'?ACT.eedit(null,id):k==='p'?ACT.payedit(null,id):k==='x'?ACT['rec-occ'](null,id):k==='d'?ACT['debt-open'](null,id):k==='h'?ACT['habit-edit'](null,id):k==='g'?ACT['goal-daily-edit'](null,id):ACT.tedit(null,id)},
+ cedit:b=>{const[k,...r]=b.dataset.id.split(':'),id=r.join(':');k==='meal'?ACT['mp-edit'](null,id):k==='e'?ACT.eedit(null,id):k==='p'?ACT.payedit(null,id):k==='x'?ACT['rec-occ'](null,id):k==='d'?ACT['debt-open'](null,id):k==='h'?ACT['habit-edit'](null,id):k==='g'?ACT['goal-daily-edit'](null,id):ACT.tedit(null,id)},
  wedit:()=>{U.edit=!U.edit;U.swOpen='';render()},
  wmove:(b,id)=>{moveW(id,+b.dataset.d);save();render();const nb=document.querySelector(`[data-act=wmove][data-id="${id}"][data-d="${b.dataset.d}"]`);nb&&nb.focus()},
  wsize:(b,id)=>{const w=S.prefs.dash.find(x=>x.id===id);if(!w)return;w.size=SIZES[(SIZES.indexOf(w.size)+1)%SIZES.length];save();render();toast('Розмір: '+SZN[w.size])},
@@ -2160,7 +2161,7 @@ const recordFingerprint=(data,priv)=>{
 const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const authReturnUrl=()=>new URL('./',location.href).href;
-const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homePets:c.homePets===true,homeRecipes:c.homeRecipes===true,homeInventory:c.homeInventory===true,homePlants:c.homePlants===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,homeUtilities:c.homeUtilities===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
+const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homePets:c.homePets===true,homeRecipes:c.homeRecipes===true,homeMealPlans:c.homeMealPlans===true,homeInventory:c.homeInventory===true,homePlants:c.homePlants===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,homeUtilities:c.homeUtilities===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
 const SYNC_TXT={local:'Лише цей пристрій',out:'Не виконано вхід',nohh:'Без родини',ok:'Синхронізовано',sync:'Синхронізація…',offline:'Офлайн — зміни збережуться',err:'Помилка синхронізації',boot:'Підключення…'};
 const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:null,conflicts:[],profile:null,bootId:0,timer:null,running:null,chan:null,pendingJoin:'',lastErr:'',
  storeLocal(){localStorage.setItem(this.profile||KEY,JSON.stringify(this.profile?{state:S,snap:this.snap,ledger:this.ledger}:S))},
@@ -2233,7 +2234,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   key=key||(this.user?KEY+':account:'+CFG.url+':'+this.user.id:null);
   if(key===this.profile)return;
   documentLock();
-  riRelease();U.recipeImport=null;U.cookbook=null;U.kitchen=null;U.inventory=null;U.plants=null;U.pets=null;U.documents=null;U.utilities=null;U.utilityImport=null;U.renovation=null;U.appliances=null;U.chores=null;U.home41=null;U.snapshot=null;U.stageResults=[];U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
+  riRelease();U.recipeImport=null;U.mealPlans=null;U.cookbook=null;U.kitchen=null;U.inventory=null;U.plants=null;U.pets=null;U.documents=null;U.utilities=null;U.utilityImport=null;U.renovation=null;U.appliances=null;U.chores=null;U.home41=null;U.snapshot=null;U.stageResults=[];U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
   $('#q').value='';$('#sres').hidden=true;$('#sres').replaceChildren();
   this.profile=key;
   const stored=key?lsGet(key,null):null;
@@ -2305,7 +2306,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   if(!row.deleted){
    const data={...row.data,id};
    if(index===-1)bucket.push(data);else bucket[index]=data;
-   this.snap[row.id]={revision:row.revision,fingerprint:recordFingerprint(data,row.private),private:row.private,owner:row.owner_id,homeSpace:!!data.homeType,homeChore:!!data.chore,appliance:!!(data.appliance||data.chore?.deviceId),renovation:!!data.renovation,utility:!!data.utility,recipeBook:!!(data.book||data.cook||data.recipeFeedback),inventory:!!(data.inventory||data.inventoryId||data.foodStockId),plant:!!(data.plant||data.chore?.plantId),pet:!!(data.pet||data.chore?.petId||data.petEventId)};
+   this.snap[row.id]={revision:row.revision,fingerprint:recordFingerprint(data,row.private),private:row.private,owner:row.owner_id,homeSpace:!!data.homeType,homeChore:!!data.chore,appliance:!!(data.appliance||data.chore?.deviceId),renovation:!!data.renovation,utility:!!data.utility,mealStage:mpIsStage(data),recipeBook:!!(data.book||data.cook||data.recipeFeedback),inventory:!!(data.inventory||data.inventoryId||data.foodStockId),plant:!!(data.plant||data.chore?.plantId),pet:!!(data.pet||data.chore?.petId||data.petEventId)};
   }else{
    if(index!==-1)bucket.splice(index,1);
    this.snap[row.id]={revision:row.revision,deleted:true,private:row.private};
@@ -2359,6 +2360,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
  diff(){
   const local=this.localRows(),changes=[];
   for(const [id,row] of local){
+   if(mpIsStage(row.data)&&(!CFG.homeMealPlans||!CFG.homeInventory||!CFG.homeRecipes))continue;
    if(!CFG.homeRecipes&&(row.data.book||row.data.cook||row.data.recipeFeedback))continue;
    if(!CFG.homeInventory&&(row.data.inventory||row.data.inventoryId||row.data.foodStockId))continue;
    if(!CFG.homePlants&&(row.data.plant||row.data.chore?.plantId))continue;
@@ -2372,7 +2374,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
    }
   }
   for(const [id,prev] of Object.entries(this.snap)){
-   if(!prev.deleted&&!local.has(id)&&!(!CFG.homeSpace&&id.startsWith('homeItems:')&&prev.homeSpace)&&!(!CFG.homeChores&&prev.homeChore)&&!(!CFG.homeAppliances&&prev.appliance)&&!(!CFG.homeRenovation&&prev.renovation)&&!(!CFG.homeUtilities&&prev.utility)&&!(!CFG.homePets&&prev.pet)&&!(!CFG.homePlants&&prev.plant)&&!(!CFG.homeInventory&&prev.inventory)&&!(!CFG.homeRecipes&&prev.recipeBook)){
+   if(!prev.deleted&&!local.has(id)&&!(!CFG.homeSpace&&id.startsWith('homeItems:')&&prev.homeSpace)&&!(!CFG.homeChores&&prev.homeChore)&&!(!CFG.homeAppliances&&prev.appliance)&&!(!CFG.homeRenovation&&prev.renovation)&&!(!CFG.homeUtilities&&prev.utility)&&!(!CFG.homePets&&prev.pet)&&!(!CFG.homePlants&&prev.plant)&&!(!CFG.homeInventory&&prev.inventory)&&!(!CFG.homeRecipes&&prev.recipeBook)&&!((!CFG.homeMealPlans||!CFG.homeInventory||!CFG.homeRecipes)&&prev.mealStage)){
     changes.push({id,kind:id.slice(0,id.indexOf(':')),data:{},private:prev.private,expected:prev.revision,deleted:true});
    }
   }
@@ -2438,7 +2440,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
     for(const row of data){
      const draft=byId.get(row.id);
      this.snap[row.id]={revision:row.revision,deleted:row.deleted,private:row.private,
-      owner:this.snap[row.id]?.owner||this.user.id,homeSpace:!!draft.data?.homeType,homeChore:!!draft.data?.chore,appliance:!!(draft.data?.appliance||draft.data?.chore?.deviceId),renovation:!!draft.data?.renovation,utility:!!draft.data?.utility,recipeBook:!!(draft.data?.book||draft.data?.cook||draft.data?.recipeFeedback),inventory:!!(draft.data?.inventory||draft.data?.inventoryId||draft.data?.foodStockId),plant:!!(draft.data?.plant||draft.data?.chore?.plantId),pet:!!(draft.data?.pet||draft.data?.chore?.petId||draft.data?.petEventId),
+      owner:this.snap[row.id]?.owner||this.user.id,homeSpace:!!draft.data?.homeType,homeChore:!!draft.data?.chore,appliance:!!(draft.data?.appliance||draft.data?.chore?.deviceId),renovation:!!draft.data?.renovation,utility:!!draft.data?.utility,mealStage:mpIsStage(draft.data),recipeBook:!!(draft.data?.book||draft.data?.cook||draft.data?.recipeFeedback),inventory:!!(draft.data?.inventory||draft.data?.inventoryId||draft.data?.foodStockId),plant:!!(draft.data?.plant||draft.data?.chore?.plantId),pet:!!(draft.data?.pet||draft.data?.chore?.petId||draft.data?.petEventId),
       fingerprint:row.deleted?undefined:recordFingerprint(draft.data,row.private)};
     }
     this.storeLocal();
@@ -3311,7 +3313,7 @@ function occurrenceCover(event,date){
  }
  return (!event.limit||index<event.limit)&&date<=addDays(current,length)?current:null;
 }
-const calendarSources={plants:'Рослини',pets:'Тварини',obligation:'Зобов’язання',event:'Події',task:'Справи',payment:'Платежі',habit:'Звички',goal:'Етапи цілей'};
+const calendarSources={meal:'Харчування',plants:'Рослини',pets:'Тварини',obligation:'Зобов’язання',event:'Події',task:'Справи',payment:'Платежі',habit:'Звички',goal:'Етапи цілей'};
 const calendarFilter=()=>S.prefs.dailyCalendar??={source:'',category:'',person:'',visibility:'',monday:true};
 const baseCalendar=V.calendar;
 V.calendar=()=>{
@@ -3368,7 +3370,7 @@ function calendarAllowed(kind,record){
  if(filter.source==='pets'&&!petId||filter.pet&&petId!==filter.pet)return false;
 
  const priv=Cloud.isPriv(kind==='event'?'events':kind==='task'?'tasks':kind==='habit'?'habits':kind==='goal'?'goals':kind==='obligation'?'finDebts':'finPay',record);
- return (!filter.source||filter.source===kind||filter.source==='pets'&&petId||filter.source==='plants'&&plantId)&&(!filter.category||filter.category===(record.category||record.cat||record.type||record.catId))&&
+ return (!filter.source||filter.source===kind||filter.source==='pets'&&petId||filter.source==='plants'&&plantId||filter.source==='meal'&&kind==='task'&&record.mealPlanId)&&(!filter.category||filter.category===(record.category||record.cat||record.type||record.catId))&&
   (!filter.person||record.who===filter.person||record.participants?.includes(filter.person))&&
   (!filter.visibility||priv===(filter.visibility==='personal'));
 }
@@ -4089,6 +4091,12 @@ function publicBackupData(){
  delete copy.prefs.renovationContractors;
  copy.homeItems=copy.homeItems.filter(row=>!row.renovation&&!row.utility&&!row.pet&&!row.plant&&!row.inventory&&!row.cook&&!row.recipeFeedback);
  delete copy.prefs.recipeFavorites;
+ delete copy.prefs.mealTypes;
+ delete copy.prefs.mealPlanning;
+ copy.menu=copy.menu.filter(row=>!row.mealPlan);
+ copy.templates=copy.templates.filter(row=>!row.mealTemplate);
+ copy.shop=copy.shop.filter(row=>!row.mealDemand);
+ copy.tasks=copy.tasks.filter(row=>!row.mealPlanId);
  delete copy.prefs.recipeImportSources;
  for(const recipe of copy.recipes){if(recipe.book){delete recipe.book;delete recipe.photo}}
  delete copy.prefs.financeScenarios;
@@ -4212,6 +4220,10 @@ function restoreDailyBackup(data){
   if(Array.isArray(data.prefs.renovationContractors))S.prefs.renovationContractors=backupEntries(renovationContractors(),data.prefs.renovationContractors);
  if(data.prefs.recipeImportSources&&typeof data.prefs.recipeImportSources==='object'&&!Array.isArray(data.prefs.recipeImportSources))
   S.prefs.recipeImportSources={...data.prefs.recipeImportSources,...S.prefs.recipeImportSources};
+ if(data.prefs.mealPlanning&&typeof data.prefs.mealPlanning==='object'&&!Array.isArray(data.prefs.mealPlanning))
+  S.prefs.mealPlanning={...data.prefs.mealPlanning,...S.prefs.mealPlanning};
+ if(data.prefs.mealTypes&&typeof data.prefs.mealTypes==='object'&&!Array.isArray(data.prefs.mealTypes))
+  S.prefs.mealTypes={...data.prefs.mealTypes,...S.prefs.mealTypes};
  if(data.prefs.recipeFavorites&&typeof data.prefs.recipeFavorites==='object')S.prefs.recipeFavorites={...data.prefs.recipeFavorites,...S.prefs.recipeFavorites};
  if(data.prefs.kitchen&&typeof data.prefs.kitchen==='object')S.prefs.kitchen={...foodPrefs(),...data.prefs.kitchen};
  if(Array.isArray(data.prefs.plantTemplates))S.prefs.plantTemplates=backupEntries(plantTemplates(),data.prefs.plantTemplates);
@@ -7346,6 +7358,7 @@ Object.assign(adapters,{
  habits:{render:V.habits,search:()=>recordsFor('habits'),integrations:['calendar','today','goals']},
  goals:{render:V.goals,search:()=>recordsFor('goals'),integrations:['tasks','habits','notes','calendar','wish','fin']}
 });
+adapters.menu={render:()=>mpScreen(),search:()=>mpSearch(),integrations:['recipes','supplies','calendar','shop']};
 adapters.recipes.render=()=>rcBookScreen();
 adapters.recipes.search=()=>rcGlobalSearch();
 adapters.recipes.integrations=['shop','supplies'];
@@ -11476,6 +11489,8 @@ ACT['inv-tab']=button=>{Object.assign(invState(),{tab:button.dataset.v,id:''});r
 ACT['inv-open']=(_button,id)=>{if(invRow(id)){closeModal();invState().id=id;go('supplies')}};
 ACT['inv-archive']=async(_button,id)=>{
  const row=invRow(id),profile=profileIdentity();
+ if(row&&!row.inventory.archived&&row.inventory.moves.some(move=>move.kind==='reserve'&&move.source==='meal-plan'&&mp.holdRows(row,move.event).length))
+  return homeFail('Спочатку звільніть резерви меню');
  if(!row||!await ask(row.inventory.archived?'Відновити позицію?':'Архівувати позицію?', 'Підтвердити')||
   profile!==profileIdentity()||invRow(id)!==row)return;
  const before=structuredClone(S);row.inventory.archived=!row.inventory.archived;row.updated=Date.now();
@@ -12186,10 +12201,6 @@ function rcBookScreen(){
  const rows=rcRows(),tabs=Object.entries(rcTabs).map(([id,label])=>homeButton('rc-tab',label,'',id)).join('');
  const heading='<section class="card home-hero rc-hero"><h2>Кулінарна книга</h2><div class="actions">'+homeButton('rc-new','+ Рецепт')+homeButton('ri-open','Імпорт рецепта')+
   homeButton('rc-area','Площа форми')+'</div></section><nav class="actions">'+tabs+'</nav>';
- if(state.tab==='menu'){
-  const menuOnly=rcLegacyScreen().split('<div class="ch"><h2 style="font-size:20px;text-transform:uppercase">Рецепти ')[0];
-  return '<main class="home41 rc-book">'+heading+menuOnly+'</main>';
- }
  if(row)return '<main class="home41 rc-book">'+heading+rcDetail(row)+'</main>';
  const visible=rows.filter(row=>{
   const book=rb.decode(row),tab=state.tab;
@@ -12226,7 +12237,11 @@ ACT['rc-favorite']=(_button,id)=>{
  if(!rcRow(id))return;
  const prefs=S.prefs.recipeFavorites||={};prefs[id]=!prefs[id];save();render();
 };
-ACT['rc-tab']=button=>{Object.assign(rcState(),{tab:button.dataset.v,id:'',session:''});render()};
+ACT['rc-tab']=button=>{
+ const tab=button.dataset.v;
+ if(tab==='menu'){Object.assign(rcState(),{tab:'all',id:'',session:''});return go('menu')}
+ Object.assign(rcState(),{tab,id:'',session:''});render();
+};
 ACT['rc-open']=(_button,id)=>{
  if(rcRow(id)){Object.assign(rcState(),{id,session:'',portions:null,date:''});closeModal();go('recipes')}
 };
@@ -12284,19 +12299,7 @@ FORMS['rc-feedback']=fd=>{
  if(!old)S.homeItems.push(entry);
  if(homePersist(before)){closeModal();render()}
 };
-ACT['rc-plan']=(_button,id)=>{
- const row=rcRow(id);
- if(!row)return;
- openModal('Запланувати · '+row.title,utilityForm('rc-plan',renovationHidden('id',id)+
- homeInput('Дата','date',rcState().date||today(),'date','required')+homeSelect('Прийом їжі','meal',Object.entries(MEAL),'dinner'),'Додати до меню'));
-};
-FORMS['rc-plan']=fd=>{
- const row=rcRow(fd.get('id')),date=fd.get('date'),meal=fd.get('meal');
- if(!row||fd.get('profile')!==profileIdentity()||!food.dateValid(date)||!Object.hasOwn(MEAL,meal))return;
- const before=structuredClone(S),data=new FormData();
- data.set('date',date);data.set('meal',meal);data.set('recipeId',row.id);
- if(FORMS.menu(data)&&homePersist(before)){closeModal();Object.assign(rcState(),{tab:'menu',id:''});render()}
-};
+ACT['rc-plan']=(_button,id)=>{if(rcRow(id))mpEdit({}, {recipe:id,date:rcState().date||today()})};
 ACT['rc-version']=(button,id)=>{
  const row=rcRow(id),old=row?.book?.versions?.find(version=>String(version.version)===button.dataset.v);
  if(old)openModal('Версія рецепта',rcReadable({...row,...old},old,old.serves));
@@ -12463,7 +12466,8 @@ FORMS['rc-actual']=fd=>{
 };
 function rcFinishPlan(row,date){
  const cook=row.cook;
- return rb.plan(cook.snapshot,cook.base,cook.servings,rcProducts(row),date,{lines:cook.changes,exclude:cook.excluded});
+ return (cook.menuId&&mpFinishRecipePlan(row,date))||
+  rb.plan(cook.snapshot,cook.base,cook.servings,rcProducts(row),date,{lines:cook.changes,exclude:cook.excluded});
 }
 ACT['rc-finish']=(_button,id)=>{
  const row=rcSession(id);if(!row||row.cook.completedAt)return;
@@ -12478,7 +12482,7 @@ ACT['rc-finish']=(_button,id)=>{
     '<label class="cb"><input type="checkbox" name="include" value="'+esc(line.id)+'" '+(!line.optional?'checked':'')+'> Списати цей інгредієнт</label>'+
     homeSelect('Партія','lot-'+line.id,[...projection.lots.values()].filter(lot=>lot.actual>0n).map(lot=>[lot.id,
      invShow(line.row,lot.actual)+' · '+invPlace(lot.place)+' · '+(food.deadline(lot).day||'Термін невідомий')]),'','За підтвердженими термінами')+
-    homeSelect('Резерв','reserve-'+line.id,[...projection.reservations].filter(([,hold])=>hold.qty>0n).map(([key,hold])=>[key,
+    homeSelect('Резерв','reserve-'+line.id,[...projection.reservations].filter(([key,hold])=>hold.qty>0n&&mpHasSelectableHold(line.row.inventory,key,row.cook.menuId)).map(([key,hold])=>[key,
      invShow(line.row,hold.qty)+' · '+invPlace(projection.lots.get(hold.lot).place)]),'','Без використання резерву')+
     '<label class="cb"><input type="checkbox" name="review-'+esc(line.id)+'"> Перевірено партію вручну</label></fieldset>';
   }).join('')+
@@ -12490,19 +12494,22 @@ ACT['rc-finish']=(_button,id)=>{
 FORMS['rc-finish']=async fd=>{
  const get=utilityGet(fd),row=rcSession(get('id')),profile=profileIdentity(),date=get('date'),produced=Number(get('produced'));
  if(!row||row.cook.completedAt||get('profile')!==profile||!food.dateValid(date)||!Number.isInteger(produced)||produced<1||produced>200)return;
- const cook=row.cook,plan=rcFinishPlan(row,date),selected=new Set(fd.getAll('include')),requests=[];
+ const cook=row.cook,menu=cook.menuId&&mpRow(cook.menuId),menuSignature=menu&&JSON.stringify(menu);
+ if(cook.menuId&&(!menu||menu.mealPlan?.sessionId!==row.id||menu.mealPlan.status!=='cooking'))return homeFail('Пов’язане меню змінилося');
+ const plan=rcFinishPlan(row,date),selected=new Set(fd.getAll('include')),requests=[];
  if(fd.has('deduct')){
   if(plan.some(line=>!line.optional&&!line.row))return homeFail('Спочатку зіставте потрібні продукти або завершіть без списання');
   for(const line of plan.filter(line=>selected.has(line.id))){
    if(!line.row||!line.quantity)return homeFail('Перевірте фактичну кількість');
    const item=line.row.inventory,lot=get('lot-'+line.id),reserve=get('reserve-'+line.id),projection=inventory.project(item);
    if(lot||reserve){
+    if(reserve&&!mpHasSelectableHold(item,reserve,cook.menuId))return homeFail('Цей резерв належить іншому меню');
     const hold=reserve&&projection.reservations.get(reserve);
     requests.push({productId:line.row.id,quantity:line.quantity,unit:line.unit,lotId:lot||hold?.lot,
      reserve:reserve||undefined,reviewed:fd.has('review-'+line.id)});
    }else {
     if(line.status!=='enough')return homeFail('Бракує підтверджених партій для '+line.name+'. Виберіть партію або скоригуйте кількість.');
-    requests.push(...line.parts.map(part=>({productId:line.row.id,lotId:part.lot,quantity:inventory.format(part.qty),unit:item.unit})));
+    requests.push(...line.parts.map(part=>({productId:line.row.id,lotId:part.lot,quantity:inventory.format(part.qty),unit:item.unit,reserve:part.reserve})));
    }
   }
  }
@@ -12515,16 +12522,18 @@ FORMS['rc-finish']=async fd=>{
    inventory:{group:'food',category:'Готові страви',unit:'порція',food:{recipe:cook.recipeId},moves:[]}};
   output={productId:outputId,quantity:get('left'),place:get('place'),until:get('until'),weight:get('weight')};
  }
- if(Cloud.hh&&(requests.length||output))return homeFail('Зміни запасів із приготування доступні після перевірки синхронізації. Можна зберегти сесію без списання.');
+ if(Cloud.hh&&(requests.length||output||menu&&mpHoldRows(menu).length))return homeFail('Зміни запасів із приготування доступні після перевірки синхронізації. Можна зберегти сесію без списання.');
  const stocks=[...rcProducts(row),...(outputRow&&!invRow(outputRow.id)?[outputRow]:[])],beforeCook=JSON.stringify(cook);
  const sources=new Map(stocks.map(stock=>[stock.id,stock.inventory]));
  let result;
  try{
   food.preparation(cook.recipeId,produced,requests,output);
   result=rb.complete({id:row.id,...cook},requests,output,stocks,date,Cloud.user?.id||'');
+  if(menu)result.updated=mp.release(stocks,menu.id,date,mpActor(),result.updated);
  }catch(_){return homeFail('Запас або дані партії змінилися. Перегляньте кількість, резерв і термін.')}
  if(!await ask('Зберегти приготування · '+produced+' порцій · рухів '+result.activity.length+'?','Підтвердити'))return;
  if(profile!==profileIdentity()||rcSession(row.id)!==row||row.cook.completedAt||JSON.stringify(row.cook)!==beforeCook||
+  menu&&JSON.stringify(mpRow(menu.id))!==menuSignature||
   [...result.updated.keys()].some(id=>invRow(id)?.inventory!==sources.get(id)&&!(outputRow?.id===id&&!invRow(id))))
   return homeFail('Дані змінилися. Відкрийте підтвердження ще раз.');
  const before=structuredClone(S);
@@ -12532,7 +12541,11 @@ FORMS['rc-finish']=async fd=>{
  for(const [id,next] of result.updated){const stock=invRow(id);stock.inventory=next;stock.updated=Date.now()}
  Object.assign(cook,{date,produced,completedAt:Date.now(),rating:get('rating'),note:get('note'),weight:get('weight'),requests,activity:result.activity});
  row.updated=Date.now();
- if(homePersist(before)){closeModal();Object.assign(rcState(),{session:'',id:cook.recipeId});render()}
+ if(menu){menu.mealPlan.status='cooked';mpHistory(menu,'Приготовлено')}
+ if(homePersist(before)){
+  closeModal();Object.assign(rcState(),{session:'',id:cook.recipeId});
+  if(menu){mpState().date=menu.date;go('menu')}else render();
+ }
 };
 ACT['rc-history']=(_button,id)=>{
  const row=rcSession(id);
@@ -12632,7 +12645,6 @@ WR.rcPending=()=>rcSessions().filter(row=>!row.cook.completedAt&&!Cloud.hh).slic
  .map(row=>homeButton('rc-resume',row.title,row.id)).join('')||wempty('Немає відкритих сесій');
 DEF_DASH.push({id:'rcPending',size:'M',color:'#ecd4a8',hidden:true});
 if(!S.prefs.dash.some(widget=>widget.id==='rcPending'))S.prefs.dash.push({...DEF_DASH.at(-1)});
-const rcLegacyScreen=V.recipes;
 V.recipes=rcBookScreen;
 
 const ri=window.MPRecipeImport;
@@ -13076,6 +13088,679 @@ ACT.inboxtarget=(button,id)=>{
  if(button.dataset.v==='riInboxResume'&&riState().inbox===id&&riUpdateEditor())return;
  riOpenFromInbox(button,id);
 };
+
+const mp=window.MPMealPlans;
+function mpIsStage(data){
+ return !!(data?.mealPlan||data?.mealTemplate||data?.mealDemand||data?.mealPlanId||data?.cook?.menuId||
+  data?.inventory?.moves?.some(move=>move.source==='meal-plan'));
+}
+const mpTabs={week:'На тиждень',today:'Сьогодні',month:'На місяць',range:'Обрати період',list:'Список страв',
+ need:'Потреба в продуктах',prep:'Підготовка',history:'Історія',templates:'Шаблони'};
+const mpIssues={empty:'У рецепті немає розраховуваних інгредієнтів',recipe:'Потрібен рецепт або готова страва',
+ unknown:'Кількість невідома',link:'Потрібно зіставити продукт',unit:'Потрібно уточнити одиницю'};
+const mpPrepKinds=['Дістати з морозилки','Замаринувати','Замочити','Підготувати інгредієнти','Приготувати наперед','Інше'];
+const mpState=()=>U.mealPlans||={tab:'week',date:today()};
+const mpDate=()=>mpState().date||today();
+const mpPeople=()=>S.people.filter(row=>searchable('people',row));
+const mpName=id=>find(mpPeople(),id)?.name||'';
+const mpTypes=()=>Object.entries(mp.meals).map(([id,label])=>[id,S.prefs.mealTypes?.[id]?.label||label]);
+const mpEnabled=()=>mpTypes().filter(([id])=>!S.prefs.mealTypes?.[id]?.hidden);
+const mpRows=()=>S.menu.filter(row=>searchable('menu',row)&&(row.private||!Cloud.isPriv('menu',row)||!Cloud.hh||rcRow(row.recipeId)));
+const mpRow=id=>find(mpRows(),id);
+const mpData=row=>row.mealPlan||{title:row.note||'',servings:rcServes(rcRow(row.recipeId)||{}),status:'planned',history:[]};
+const mpTitle=row=>mpData(row).title||rcRow(row.recipeId)?.title||invRow(mpData(row).stockId)?.title||'Рецепт недоступний';
+const mpPrivate=row=>Cloud.isPriv('menu',row);
+const mpAllowed=(dish,stock)=>mpPrivate(dish)||!Cloud.isPriv('homeItems',stock);
+function mpRecipe(dish){
+ const row=rcRow(dish.recipeId);
+ if(!row||!mpPrivate(dish)&&row.private)return null;
+ const book=rb.decode(row),version=dish.mealPlan?.recipeVersion;
+ if(!version||book.version===version)return {...row,book,serves:rcServes(row)};
+ const old=book.versions?.find(entry=>entry.version===version);
+ return old?{...row,title:old.title||row.title,serves:Number(old.serves)||rcServes(row),book:old}:null;
+}
+function mpWindow(){
+ const state=mpState(),date=mpDate(),start=mp.week(date);
+ if(state.tab==='today')return [date,date];
+ if(state.tab==='month'){const first=date.slice(0,8)+'01';return [first,mp.shift(Daily.monthStep(first,1),-1)]}
+ if((state.tab==='range'||state.useRange)&&state.from&&state.to)return [state.from,state.to];
+ return [start,mp.shift(start,6)];
+}
+function mpPeriodRows(){
+ const [from,to]=mpWindow();
+ return mpRows().filter(row=>row.date>=from&&row.date<=to);
+}
+const mpProjection=(rows=mpPeriodRows(),stocks=foodRows())=>mp.allocate(rows,stocks,mpRecipe,mpAllowed);
+const mpHoldRows=row=>foodRows().filter(stock=>mpAllowed(row,stock)).flatMap(stock=>mp.holdRows(stock,row.id));
+const mpAmounts=qty=>inventory.format(qty);
+const mpActor=()=>Cloud.user?.id||'';
+const mpCanReserve=()=>!Cloud.hh||CFG.homeMealPlans&&CFG.homeInventory&&CFG.homeRecipes;
+function mpHistory(row,kind,detail=''){
+ const plan=row.mealPlan;
+ plan.history=[...(plan.history||[]),{kind,detail,at:new Date().toISOString(),actor:mpActor()}].slice(-100);
+ row.updated=Date.now();
+}
+function mpSetStocks(updated){
+ for(const [id,item] of updated){const row=invRow(id);row.inventory=item;row.updated=Date.now()}
+}
+function mpStocksMatch(updated,sources){return [...updated.keys()].every(id=>invRow(id)?.inventory===sources.get(id))}
+function mpEdit(row={},pre={}){
+ const plan=row.mealPlan||{},priv=row.id?mpPrivate(row):true;
+ const recipes=rcRows().filter(recipe=>!recipe.archived||recipe.id===row.recipeId);
+ const foodList=foodRows().filter(item=>item.inventory.category==='Готові страви'&&item.inventory.unit==='порція');
+ const types=mpEnabled();
+ if(row.meal&&!types.some(([key])=>key===row.meal))types.push([row.meal,mp.meals[row.meal]||row.meal]);
+ openModal(row.id?'Редагувати страву':'Додати страву',utilityForm('mp-edit',
+  renovationHidden('id',row.id)+renovationHidden('inbox',pre.inbox)+
+  homeInput('Назва або нотатка','title',plan.title||row.note||pre.title,'text','maxlength="120"')+
+  homeSelect('Рецепт','recipe',recipes.map(item=>[item.id,item.title]),row.recipeId||pre.recipe,'Без рецепта')+
+  (row.recipeId?'<label class="cb"><input type="checkbox" name="refreshRecipe"> Використати поточну версію рецепта</label>':'')+
+  homeSelect('Готова страва','stock',foodList.map(item=>[item.id,item.title]),plan.stockId,'Без готової страви')+
+  homeInput('Дата','date',row.date||pre.date||mpDate(),'date','required')+
+  homeSelect('Прийом їжі','meal',types,row.meal||pre.meal||'dinner')+homeInput('Час','time',plan.time,'time')+
+  homeInput('Порцій, якщо задано явно','servings',plan.servings,'number','min="1" max="200" step="1"')+
+  homeInput('Порцій на учасника','each',plan.each||1,'number','min="1" max="20" step="1"')+
+  homeInput('Порцій для гостей','guests',plan.guests||'','number','min="0" max="200" step="1"')+
+  homeInput('Порцій на залишок','extra',plan.extra||'','number','min="0" max="200" step="1"')+
+  homeInput('Розмір порції','portionSize',plan.portionSize)+
+  '<fieldset class="f-wide"><legend>Учасники</legend>'+renovationChecks('person',mpPeople().map(person=>[person.id,person.name]),plan.participants||[])+'</fieldset>'+
+  Object.entries({cook:'Готує',buyer:'Купує',preparer:'Готує інгредієнти',checker:'Перевіряє запаси'}).map(([key,label])=>
+   homeSelect(label,key,mpPeople().map(person=>[person.id,person.name]),plan[key],'Не призначено')).join('')+
+  homeInput('Коментар','note',plan.note)+homeSelect('Статус','status',Object.entries(mp.states),plan.status||'planned')+
+  homeSelect('Пріоритет','priority',[['0','Звичайний'],['1','Важливо'],['2','Першочергово']],String(plan.priority||0))+
+  '<label class="cb"><input type="checkbox" name="private" '+(priv?'checked':'')+' '+(row.id||pre.inbox?'disabled':'')+'> Особиста страва</label>'+
+  ((!row.id||!plan.series)?'<details class="f-wide"><summary>Повторення</summary><div class="fgrid">'+
+  homeSelect('Правило','repeat',[['week','Щотижня'],['biweek','Раз на два тижні'],['month','Щомісяця']],plan.repeat,'Без повторення')+
+  homeInput('Створити до','until',plan.until,'date')+
+  '<fieldset class="f-wide"><legend>Дні тижня</legend>'+renovationChecks('weekday',
+   [['1','Пн'],['2','Вт'],['3','Ср'],['4','Чт'],['5','Пт'],['6','Сб'],['0','Нд']],(plan.weekdays||[]).map(String))+'</fieldset></div></details>':'')+
+  (row.id&&mpHoldRows(row).length?'<label class="cb"><input type="checkbox" name="rehold"> Перерахувати резерв після зміни</label>':'')+
+  homeButton('rc-new','Створити рецепт')+homeButton('ri-open','Імпортувати рецепт'),'Перевірити й зберегти'));
+}
+ACT['mp-new']=(button,value)=>{
+ const [date,meal]=deviceRecordKey(value);
+ mpEdit({}, {date:food.dateValid(date)?date:mpDate(),meal});
+};
+ACT['mp-edit']=(_button,id)=>{
+ const row=mpRow(id);
+ if(row)mpEdit(row);
+};
+function mpRepeat(row){
+ const plan=row.mealPlan;
+ if(!plan.repeat||plan.series||!plan.until)return 0;
+ let created=0;
+ for(const date of mp.occurrences({date:row.date,repeat:plan.repeat,weekdays:plan.weekdays},plan.until)){
+  const id=mp.id('menu-repeat',row.id,date);
+  if(find(S.menu,id))continue;
+  S.menu.push({...structuredClone(row),id,date,created:Date.now(),mealPlan:{...structuredClone(plan),
+   repeat:'',until:'',series:row.id,status:'planned',history:[],sessionId:''}});
+  created++;
+ }
+ return created;
+}
+FORMS['mp-edit']=async fd=>{
+ const get=utilityGet(fd),profile=profileIdentity(),old=mpRow(get('id')),date=get('date'),meal=get('meal');
+ const recipe=rcRow(get('recipe')),stock=invRow(get('stock')),inbox=get('inbox'),{rows,entry}=deviceInboxEntry(inbox);
+ if(get('profile')!==profile||get('id')&&!old||inbox&&!entry||!food.dateValid(date)||!Object.hasOwn(mp.meals,meal)||
+  get('recipe')&&!recipe||get('stock')&&(!stock||stock.inventory.archived||stock.inventory.group!=='food'||stock.inventory.unit!=='порція'||stock.inventory.category!=='Готові страви')||
+  recipe&&stock||!recipe&&!stock&&!get('title')||!Object.hasOwn(mp.states,get('status')))return homeFail('Перевірте дату та виберіть одну страву');
+ if(old&&mpData(old).status==='cooking')return homeFail('Спочатку завершіть сесію приготування');
+ if(old&&mpData(old).status==='cooked')return homeFail('Приготовлена страва зберігається в історії. Для нового плану створіть копію.');
+ const priv=old?mpPrivate(old):!!inbox||fd.has('private');
+ if(!priv&&(recipe?.private||stock?.private))return homeFail('Для сімейного меню виберіть сімейний рецепт або запас');
+ const permitted=new Set(mpPeople().filter(person=>priv||!person.private).map(person=>person.id));
+ const participants=[...new Set(fd.getAll('person'))].filter(id=>permitted.has(id));
+ const each=Number(get('each')||1),guests=Number(get('guests')||0),extra=Number(get('extra')||0);
+ const servings=Number(get('servings'))||(participants.length||guests||extra?participants.length*each+guests+extra:rcServes(recipe||{}));
+ if([servings,each,guests,extra].some(n=>!Number.isInteger(n)||n<0||n>200)||servings<1||each<1||each>20)return homeFail('Уточніть кількість порцій');
+ const current=old?mpData(old):{},repeat=get('repeat'),until=get('until');
+ if(repeat&&(!['week','biweek','month'].includes(repeat)||!food.dateValid(until)||until<date||until>mp.shift(date,365)))
+  return homeFail('Укажіть період повторення до одного року');
+ const id=old?.id||(inbox?'menu-inbox-'+inbox:uid()),plan={...current,title:get('title'),servings,each,guests,extra,portionSize:get('portionSize'),
+  participants,time:get('time'),note:get('note'),stockId:stock?.id||'',status:get('status'),priority:Number(get('priority'))||0,
+  repeat,until,weekdays:fd.getAll('weekday').map(Number),history:current.history||[]};
+ Object.assign(plan,Object.fromEntries(['cook','buyer','preparer','checker'].map(key=>[key,permitted.has(get(key))?get(key):''])));
+ plan.recipeVersion=recipe?(old?.recipeId===recipe.id&&!fd.has('refreshRecipe')&&current.recipeVersion||rb.decode(recipe).version):0;
+ if(old?.recipeId!==recipe?.id||fd.has('refreshRecipe'))plan.choices={};
+ if(old&&old.date!==date&&!mp.terminal.has(plan.status))plan.status='moved';
+ const next={...old,id,date,meal,recipeId:recipe?.id||'',note:plan.title,private:priv,mealPlan:plan,created:old?.created||Date.now()};
+ const changesDemand=old&&(old.date!==date||old.recipeId!==next.recipeId||current.stockId!==plan.stockId||
+  current.recipeVersion!==plan.recipeVersion||current.servings!==plan.servings||mp.terminal.has(plan.status));
+ const owned=changesDemand?mpHoldRows(old):[],stocks=foodRows(),sources=new Map(stocks.map(row=>[row.id,row.inventory]));
+ if(owned.length&&!mpCanReserve())return homeFail('Зміна резерву ще недоступна у хмарі');
+ let updated=owned.length?mp.release(stocks,id,today(),mpActor()):new Map(),total=0;
+ if(owned.length&&fd.has('rehold')&&!mp.terminal.has(plan.status)){
+  const proposed=stocks.map(row=>({...row,inventory:updated.get(row.id)||row.inventory}));
+  const projection=mp.allocate([next],proposed,mpRecipe,(row,stock)=>mpAllowed(row,stock)&&(!Cloud.hh||mpPrivate(row)===!!stock.private));
+  total=projection.entries.reduce((sum,line)=>sum+line.parts.filter(part=>!part.reserve).length,0);
+  for(const [id,item] of mp.reserve(projection,proposed,today(),mpActor()))updated.set(id,item);
+ }
+ const signature=old&&JSON.stringify(old),message=owned.length?'Зняти попередні резерви · '+owned.length+'; нові розподіли · '+total+'?':'Зберегти страву у меню?';
+ if(!await ask(message,'Підтвердити'))return;
+ if(profile!==profileIdentity()||old&&JSON.stringify(mpRow(id))!==signature||!old&&mpRow(id)||!mpStocksMatch(updated,sources))
+  return homeFail('Меню або запаси змінилися. Перевірте їх повторно.');
+ const before=structuredClone(S);
+ mpSetStocks(updated);mpHistory(next,old?.date===date?'Змінено':old?'Перенесено':'Створено',old?.date||'');
+ if(old)S.menu[S.menu.indexOf(old)]=next;else S.menu.push(next);
+ mpRepeat(next);
+ if(homePersist(before)){
+  if(entry){entry.status='processed';entry.target={kind:'menu',id,store:Cloud.profile||KEY,committed:true};writeInbox(profile,rows)}
+  closeModal();mpState().date=date;go('menu');render();
+ }
+};
+function mpCard(row,projection){
+ const plan=mpData(row),related=projection?.entries.filter(line=>line.dish===row)||[],gaps=projection?.issues.some(issue=>issue.dish===row);
+ const availability=mp.terminal.has(plan.status)?'':gaps||related.some(line=>line.uncertain&&line.missing)?'Потребує перевірки':
+  related.some(line=>line.missing)?'Потрібно купити продукти':related.length?'Інгредієнти доступні':'';
+ return '<article class="card mp-dish" data-menu-id="'+esc(row.id)+'"><span class="sub">'+esc([
+  Object.fromEntries(mpTypes())[row.meal]||row.meal,plan.time,plan.servings+' порцій',plan.recipeVersion?'версія '+plan.recipeVersion:'',mpName(plan.cook)].filter(Boolean).join(' · '))+'</span>'+
+  '<h3>'+esc(mpTitle(row))+'</h3><p>'+esc([mp.states[plan.status],availability].filter(Boolean).join(' · '))+'</p>'+
+  (plan.note?'<p class="sub">'+esc(plan.note)+'</p>':'')+
+  (plan.participants?.length?'<p class="sub">'+esc(plan.participants.map(mpName).filter(Boolean).join(', '))+'</p>':'')+
+  '<div class="actions">'+homeButton('mp-edit','Відкрити',row.id)+
+  (!mp.terminal.has(plan.status)&&row.recipeId?homeButton('mp-cook',plan.status==='cooking'?'Продовжити':'Почати приготування',row.id):'')+
+  (!mp.terminal.has(plan.status)&&plan.stockId?homeButton('mp-serving','Використати порції',row.id):'')+
+  homeButton('mp-more','Дії',row.id)+'</div></article>';
+}
+function mpNeedTable(projection,details=false){
+ return '<section class="card home-panel">'+projection.totals.map(total=>
+  '<div class="mp-need-row"><strong>'+esc(total.stock.title)+'</strong><p>'+esc([
+   'Потрібно '+invShow(total.stock,total.need),'Фізично '+invShow(total.stock,total.physical),
+   'Доступно '+invShow(total.stock,total.available),'Усі резерви '+invShow(total.stock,total.held),
+   'Резерв меню '+invShow(total.stock,total.reserved),'Бракує '+invShow(total.stock,total.missing),
+   total.uncertain?'Перевірити '+invShow(total.stock,total.uncertain):'',total.first
+  ].filter(Boolean).join(' · '))+'</p>'+
+  '<p class="sub">'+esc([...total.dishes].map(id=>mpRow(id)?mpTitle(mpRow(id)):id).join(' · '))+'</p></div>').join('')+
+  projection.issues.map(issue=>'<p class="sub">'+esc([mpTitle(issue.dish),issue.name,mpIssues[issue.reason]].filter(Boolean).join(' · '))+'</p>').join('')+
+  (!projection.totals.length&&!projection.issues.length?'<p>Потреби за обраний період немає.</p>':'')+
+  (details?'<details><summary>Розподіл партій</summary>'+projection.entries.flatMap(line=>line.parts.map(part=>
+   '<p>'+esc([line.dish.date,mpTitle(line.dish),line.stock.title,invShow(line.stock,part.qty),part.lot,part.reserve?'Є резерв':'До резерву'].join(' · '))+'</p>')).join('')+'</details>':'')+
+  '</section>';
+}
+function mpCosts(projection){
+ const currencies=new Map(),future=new Map(),days=new Map();let omitted=0;
+ for(const line of projection.entries){
+  const item=line.stock.inventory,projection=inventory.project(item);
+  if(line.missing){
+   const priced=item.moves.filter(move=>['receive','opening'].includes(move.kind)&&move.meta?.currency&&inventory.quantity(move.meta?.cost)!==null)
+    .sort((a,b)=>b.date.localeCompare(a.date))[0];
+   if(priced?.qty){
+    const cur=priced.meta.currency,value=Number(inventory.quantity(priced.meta.cost))*Number(line.missing)/Number(priced.qty)/1e6;
+    future.set(cur,(future.get(cur)||0)+value);
+   }else omitted++;
+  }
+  for(const part of line.parts){
+   const receipt=item.moves.find(move=>move.id===projection.lots.get(part.lot)?.receipt),price=inventory.quantity(receipt?.meta?.cost),cur=receipt?.meta?.currency;
+   if(price===null||!cur||!receipt?.qty){omitted++;continue}
+   const estimate=Number(price)*Number(part.qty)/Number(receipt.qty)/1e6;
+   currencies.set(cur,(currencies.get(cur)||0)+estimate);
+   const daily=days.get(line.dish.date)||new Map();daily.set(cur,(daily.get(cur)||0)+estimate);days.set(line.dish.date,daily);
+  }
+ }
+ const show=values=>[...values].map(([cur,value])=>value.toFixed(2)+' '+cur).join(' · ');
+ return '<details class="card home-panel"><summary>Оцінка меню й покриття</summary><p>Продукти в наявності · '+esc(show(currencies)||'Немає цін')+'</p>'+
+  [...days].map(([date,value])=>'<p>'+esc(date+' · '+show(value))+'</p>').join('')+
+  '<p>Оцінка майбутніх покупок за останньою відомою ціною · '+esc(show(future)||'Немає цін')+'</p>'+
+  '<p class="sub">Неповні позиції · '+(omitted+projection.issues.length)+'</p></details>';
+}
+function mpScreen(){
+ const state=mpState(),[from,to]=mpWindow(),rows=mpPeriodRows(),dates=mp.span(from,to),projection=mpProjection(rows);
+ const template=state.tab==='templates'?mpTemplateScreen():null;
+ const header='<section class="card home-hero mp-hero"><h2>Планування меню</h2><p>'+esc(from+' — '+to)+'</p><div class="actions">'+
+  homeButton('mp-new','+ Страва',JSON.stringify([mpDate(),'dinner']))+homeButton('mp-copy','Повторити / шаблон')+homeButton('mp-types','Прийоми їжі')+
+  homeButton('mp-fill','Швидке заповнення')+homeButton('mp-preferences','Харчові вподобання')+'</div></section>'+
+  '<div class="actions">'+Object.entries(mpTabs).map(([id,label])=>homeButton('mp-tab',label,'',id)).join('')+'</div>'+
+  '<div class="actions">'+homeButton('mp-shift','←','','-1')+homeButton('mp-now','Сьогодні')+homeButton('mp-shift','→','','1')+'</div>'+
+  utilityForm('mp-range',homeInput('Дата','date',mpDate(),'date','required')+
+   homeInput('Початок періоду','from',state.from||from,'date')+homeInput('Кінець періоду','to',state.to||to,'date'),'Перейти');
+ let body;
+ if(template!==null)body=template;
+ else if(state.tab==='need')body='<h3>Потрібно купити</h3>'+mpNeedTable(projection,true)+
+  '<div class="actions">'+homeButton('mp-reserve','Зарезервувати продукти для меню')+homeButton('mp-shop','Додати відсутнє до покупок')+'</div>'+mpCosts(projection);
+ else if(state.tab==='prep')body='<h3>Підготовка</h3>'+rows.map(row=>{
+  const tasks=S.tasks.filter(task=>task.mealPlanId===row.id&&searchable('tasks',task));
+  return '<section class="card home-panel"><h4>'+esc(mpTitle(row))+'</h4>'+
+   tasks.map(task=>'<p>'+homeButton('tedit',task.title+' · '+task.due,task.id)+'</p>').join('')+homeButton('mp-prep','Додати завдання',row.id)+'</section>';
+ }).join('');
+ else if(state.tab==='history'){
+  const history=mpRows().filter(row=>row.mealPlan?.history?.length).slice().sort((a,b)=>(b.updated||0)-(a.updated||0)).slice(0,80);
+  body=history.map(row=>'<section class="card home-panel"><h3>'+esc(mpTitle(row))+'</h3>'+
+   row.mealPlan.history.slice(-6).reverse().map(value=>'<p>'+esc([value.kind,value.detail,value.at?.slice(0,10),
+    Cloud.members.find(member=>member.user_id===value.actor)?.name].filter(Boolean).join(' · '))+'</p>').join('')+
+   (row.mealPlan.sessionId&&rcSession(row.mealPlan.sessionId)?homeButton('rc-history','Історія приготування',row.mealPlan.sessionId):'')+'</section>').join('');
+ }else if(state.tab==='list')body='<div class="home-list">'+rows.map(row=>'<div><p class="sub">'+esc(row.date)+'</p>'+mpCard(row,projection)+'</div>').join('')+'</div>';
+ else body='<div class="mp-board '+(state.tab==='month'?'mp-month':'')+'">'+dates.map(date=>{
+  const day=rows.filter(row=>row.date===date).sort((a,b)=>(mpData(a).time||'').localeCompare(mpData(b).time||''));
+  const groups=mpTypes().filter(([key])=>day.some(row=>row.meal===key));
+  return '<section class="card mp-day"><h3>'+esc(fmtD(date,{weekday:'short',day:'numeric',month:'short'}))+'</h3>'+
+   homeButton('mp-new','+ Додати',JSON.stringify([date,'dinner']))+
+   groups.map(([key,label])=>'<h4>'+esc(label)+'</h4>'+day.filter(row=>row.meal===key).map(row=>mpCard(row,projection)).join('')).join('')+'</section>';
+ }).join('')+'</div>';
+ const terminal=rows.filter(row=>mpData(row).status==='cooked').length;
+ const moved=rows.filter(row=>mpData(row).history?.some(event=>event.kind==='Перенесено')).length;
+ const repetition=new Map();
+ for(const row of rows.filter(row=>row.recipeId))repetition.set(row.recipeId,(repetition.get(row.recipeId)||0)+1);
+ return '<main class="home41 mp-screen">'+header+
+  '<p class="sub">'+esc(rows.length+' страв · '+terminal+' приготовлено · '+moved+' перенесено')+'</p>'+
+  (state.tab==='need'?'<p class="sub">Повторюваних рецептів · '+[...repetition.values()].filter(count=>count>1).length+'</p>':'')+
+  (body||'<p>Записів у цьому перегляді немає.</p>')+'</main>';
+}
+ACT['mp-tab']=button=>{mpState().tab=button.dataset.v;if(button.dataset.v==='today')mpState().date=today();render()};
+ACT['mp-now']=()=>{mpState().date=today();mpState().useRange=false;render()};
+ACT['mp-shift']=button=>{
+ const state=mpState(),amount=Number(button.dataset.v);
+ state.date=state.tab==='month'?Daily.monthStep(mpDate(),amount):mp.shift(mpDate(),state.tab==='today'?amount:amount*7);
+ state.useRange=false;render();
+};
+FORMS['mp-range']=fd=>{
+ const get=utilityGet(fd),date=get('date'),from=get('from'),to=get('to'),state=mpState();
+ if(fd.get('profile')!==profileIdentity()||!food.dateValid(date))return;
+ if((from||to)&&(!food.dateValid(from)||!food.dateValid(to)||to<from||to>mp.shift(from,91)))return homeFail('Оберіть період до 92 днів');
+ state.date=date;
+ if(state.tab==='range'||state.tab==='need'){state.from=from;state.to=to;state.useRange=true}
+ else state.useRange=false;
+ render();
+};
+ACT['mp-types']=()=>openModal('Прийоми їжі',utilityForm('mp-types',mpTypes().map(([key,label])=>
+ homeInput(mp.meals[key],key,label,'text','maxlength="40"')+
+ '<label class="cb"><input type="checkbox" name="show" value="'+key+'" '+(!S.prefs.mealTypes?.[key]?.hidden?'checked':'')+'> Увімкнено</label>').join('')));
+FORMS['mp-types']=fd=>{
+ const get=utilityGet(fd),shown=new Set(fd.getAll('show'));
+ if(fd.get('profile')!==profileIdentity()||!shown.size)return homeFail('Залиште щонайменше один прийом їжі');
+ const before=structuredClone(S);
+ S.prefs.mealTypes=Object.fromEntries(Object.keys(mp.meals).map(key=>[key,{label:get(key)||mp.meals[key],hidden:!shown.has(key)}]));
+ if(homePersist(before)){closeModal();render()}
+};
+ACT['mp-reserve']=()=>openModal('Розподіл для резервування',utilityForm('mp-reserve',mpNeedTable(mpProjection(),true)+
+ '<p class="f-wide sub">Підтверджені партії буде зарезервовано. Нестача та невідомі партії залишаться окремо.</p>','Зарезервувати'));
+FORMS['mp-reserve']=async fd=>{
+ const profile=profileIdentity();
+ if(fd.get('profile')!==profile||!mpCanReserve())return homeFail('Хмарне резервування потребує приймання');
+ const rows=mpPeriodRows(),stocks=foodRows(),sources=new Map(stocks.map(stock=>[stock.id,stock.inventory])),signature=JSON.stringify(rows);
+ const projection=mpProjection(rows,stocks);
+ let updated;
+ try{
+  const reservable=Cloud.hh?{...projection,entries:projection.entries.filter(line=>mpPrivate(line.dish)===!!line.stock.private)}:projection;
+  updated=mp.reserve(reservable,stocks,today(),mpActor());
+ }catch(_){return homeFail('Запас змінився. Оновіть розподіл.')}
+ if(!updated.size)return homeFail('Нових підтверджених партій для резерву немає');
+ if(!await ask('Зарезервувати показані партії?','Підтвердити'))return;
+ if(profile!==profileIdentity()||signature!==JSON.stringify(mpPeriodRows())||!mpStocksMatch(updated,sources))
+  return homeFail('Меню або запаси змінилися. Оновіть розподіл.');
+ const before=structuredClone(S);mpSetStocks(updated);
+ for(const dish of new Set(projection.entries.filter(line=>line.assigned>0n).map(line=>line.dish))){
+  if(!dish.mealPlan)dish.mealPlan=mpData(dish);
+  mpHistory(dish,'Зарезервовано продукти');
+ }
+ if(homePersist(before)){closeModal();render()}
+};
+ACT['mp-shop']=()=>openModal('Потрібно купити',utilityForm('mp-shop',mpNeedTable(mpProjection())+
+ homeSelect('Список','list',[['all','Загальний'],['trip','У похід']],'all'),'Підтвердити список'));
+FORMS['mp-shop']=fd=>{
+ const list=fd.get('list');
+ if(fd.get('profile')!==profileIdentity()||!['all','trip'].includes(list))return;
+ const before=structuredClone(S);
+ for(const total of mpProjection().totals.filter(total=>total.missing>0n&&!total.uncertain)){
+  const contract=mp.shopping(total,list);
+  const privateList=!!total.stock.private||[...total.dishes].some(id=>mpRow(id)&&mpPrivate(mpRow(id)));
+  if(Cloud.hh&&privateList!==!!total.stock.private)continue;
+  const existing=S.shop.find(item=>searchable('shop',item)&&item.inventoryId===contract.productId&&item.list!=='bought'&&
+   !!item.private===privateList);
+  if(existing)continue;
+  const item=addShopItem({name:total.stock.title,qty:invShow(total.stock,total.missing),cat:'food',list,prio:contract.priority>=2?'high':'mid',private:privateList},true);
+  if(!item)continue;
+  item.inventoryId=contract.productId;item.inventoryNeed=contract.amount;item.mealDemand=contract;
+ }
+ if(homePersist(before)){closeModal();render()}
+};
+ACT['mp-more']=(_button,id)=>{
+ const row=mpRow(id);
+ if(!row)return;
+ const plan=mpData(row);
+ openModal(mpTitle(row),'<p>'+esc(row.date+' · '+plan.servings+' порцій')+'</p>'+
+  '<div class="actions">'+homeButton('mp-edit','Перенести / змінити',row.id)+homeButton('mp-duplicate','Копіювати',row.id)+
+  (row.recipeId?homeButton('rc-open','Відкрити рецепт',row.recipeId)+homeButton('mp-choices','Заміни й кількості',row.id):'')+
+  (!mp.terminal.has(plan.status)?homeButton('mp-swap','Поміняти місцями',row.id):'')+homeButton('mp-prep','Підготувати заздалегідь',row.id)+
+  (!mp.terminal.has(plan.status)?homeButton('mp-cancel','Скасувати',row.id):'')+'</div>'+
+  S.shop.filter(item=>searchable('shop',item)&&item.mealDemand?.dishIds?.includes(id)).map(item=>
+    homeButton('sedit',item.name+' · '+item.qty,item.id)).join('')+
+  mpHoldRows(row).map(hold=>'<p>'+esc((invRow(hold.productId)?.title||'Запас')+' · '+mpAmounts(hold.qty))+'</p>').join(''));
+};
+ACT['mp-cancel']=async(_button,id)=>{
+ const row=mpRow(id),profile=profileIdentity();
+ if(!row||mp.terminal.has(mpData(row).status)||mpData(row).status==='cooking')return homeFail('Спочатку закрийте активну сесію приготування');
+ const stocks=foodRows(),updated=mp.release(stocks,id,today(),mpActor()),sources=new Map(stocks.map(stock=>[stock.id,stock.inventory]));
+ if(updated.size&&!mpCanReserve())return homeFail('Скасування хмарного резерву потребує приймання');
+ if(!await ask('Скасувати страву й звільнити її залишок резерву?','Підтвердити')||
+  profile!==profileIdentity()||mpRow(id)!==row||!mpStocksMatch(updated,sources))return;
+ const before=structuredClone(S);mpSetStocks(updated);
+ row.mealPlan={...mpData(row),status:'cancelled'};mpHistory(row,'Скасовано');
+ if(homePersist(before)){closeModal();render()}
+};
+ACT['mp-duplicate']=(_button,id)=>{
+ const row=mpRow(id);if(!row)return;
+ openModal('Копія страви',utilityForm('mp-duplicate',renovationHidden('id',id)+
+  homeInput('Нова дата','date',mp.shift(row.date,1),'date','required'),'Створити копію'));
+};
+function mpCopyEntry(row,id,date,forcePrivate=false){
+ const plan=mpData(row);
+ return {...structuredClone(row),id,date,private:forcePrivate||mpPrivate(row),created:Date.now(),updated:Date.now(),
+  mealPlan:{...structuredClone(plan),history:[],status:'planned',sessionId:'',repeat:'',until:'',series:''}};
+}
+FORMS['mp-duplicate']=fd=>{
+ const row=mpRow(fd.get('id')),date=fd.get('date');
+ if(!row||fd.get('profile')!==profileIdentity()||!food.dateValid(date))return;
+ const before=structuredClone(S);S.menu.push(mpCopyEntry(row,uid(),date));
+ if(homePersist(before)){closeModal();mpState().date=date;render()}
+};
+ACT['mp-swap']=(_button,id)=>{
+ const row=mpRow(id);if(!row)return;
+ openModal('Поміняти страви місцями',utilityForm('mp-swap',renovationHidden('id',id)+
+  homeSelect('Друга страва','other',mpRows().filter(item=>item!==row&&!mp.terminal.has(mpData(item).status)&&mpData(item).status!=='cooking')
+   .map(item=>[item.id,item.date+' · '+mpTitle(item)]),'','Оберіть страву'),'Перевірити'));
+};
+FORMS['mp-swap']=async fd=>{
+ const a=mpRow(fd.get('id')),b=mpRow(fd.get('other')),profile=profileIdentity();
+ if(!a||!b||a===b||fd.get('profile')!==profile||[a,b].some(row=>mp.terminal.has(mpData(row).status)||mpData(row).status==='cooking'))return;
+ const stocks=foodRows(),updated=mp.release(stocks,b.id,today(),mpActor(),mp.release(stocks,a.id,today(),mpActor())),
+  sources=new Map(stocks.map(stock=>[stock.id,stock.inventory])),signature=JSON.stringify([a,b]);
+ if(updated.size&&!mpCanReserve())return homeFail('Хмарне резервування потребує приймання');
+ if(!await ask('Поміняти дати й прийоми їжі та звільнити резерви обох страв?','Підтвердити')||profile!==profileIdentity()||
+  signature!==JSON.stringify([mpRow(a.id),mpRow(b.id)])||!mpStocksMatch(updated,sources))return;
+ const before=structuredClone(S);mpSetStocks(updated);
+ const original={date:a.date,meal:a.meal};
+ a.date=b.date;a.meal=b.meal;b.date=original.date;b.meal=original.meal;
+ for(const row of [a,b]){row.mealPlan={...mpData(row),status:'moved'};mpHistory(row,'Перенесено')}
+ if(homePersist(before)){closeModal();render()}
+};
+ACT['mp-choices']=(_button,id)=>{
+ const row=mpRow(id),recipe=row&&mpRecipe(row);
+ if(!recipe)return homeFail('Версія рецепта недоступна');
+ const plan=mpData(row),products=foodRows().filter(stock=>mpAllowed(row,stock));
+ openModal('Заміни та фактичні міри для меню',utilityForm('mp-choices',renovationHidden('id',id)+
+ recipe.book.ingredients.map(line=>{
+  const choice=plan.choices?.[line.id]||{};
+  return '<fieldset class="fgrid f-wide"><legend>'+esc(line.name)+'</legend>'+renovationHidden('line',line.id)+
+   homeSelect('Вибраний продукт','product',products.map(item=>[item.id,item.title]),choice.productId??line.productId,'Без зіставлення')+
+   homeInput('Кількість для цих порцій','qty',choice.amount??'')+homeInput('Одиниця','unit',choice.unit||line.unit)+
+   (line.substitutes?.length?'<p class="sub">'+esc(line.substitutes.join(' · '))+'</p>':'')+'</fieldset>';
+ }).join('')+'<label><input type="checkbox" name="optional" '+(plan.includeOptional?'checked':'')+'> Включити необов’язкові інгредієнти</label>','Перевірити'));
+};
+FORMS['mp-choices']=async fd=>{
+ const row=mpRow(fd.get('id')),recipe=row&&mpRecipe(row),profile=profileIdentity();
+ if(!recipe||fd.get('profile')!==profile||mpData(row).status==='cooking')return;
+ const products=fd.getAll('product'),units=fd.getAll('unit'),amounts=fd.getAll('qty'),lines=fd.getAll('line');
+ if(amounts.some(amount=>amount&&!rb.rational(amount))||products.some(id=>id&&(!invRow(id)||!mpAllowed(row,invRow(id))))||
+  lines.some(id=>!recipe.book.ingredients.some(line=>line.id===id)))return homeFail('Перевірте продукти та кількість');
+ const choices=Object.fromEntries(lines.map((id,index)=>[id,{productId:products[index],unit:units[index],
+  ...(amounts[index]?{amount:amounts[index]}:{})}]));
+ const stocks=foodRows(),updated=mp.release(stocks,row.id,today(),mpActor()),sources=new Map(stocks.map(stock=>[stock.id,stock.inventory]));
+ if(updated.size&&!mpCanReserve())return homeFail('Хмарне резервування потребує приймання');
+ if(updated.size&&(!await ask('Змінити склад і звільнити старий резерв?','Підтвердити')||
+  profile!==profileIdentity()||mpRow(row.id)!==row||!mpStocksMatch(updated,sources)))return;
+ const before=structuredClone(S);mpSetStocks(updated);
+ row.mealPlan={...mpData(row),choices,includeOptional:fd.has('optional')};mpHistory(row,'Уточнено інгредієнти');
+ if(homePersist(before)){closeModal();render()}
+};
+ACT['mp-copy']=()=>openModal('Копіювати період',utilityForm('mp-copy',
+ homeInput('Початок джерела','from',mp.shift(mp.week(mpDate()),-7),'date','required')+
+ homeInput('Кінець джерела','to',mp.shift(mp.week(mpDate()),-1),'date','required')+
+ homeInput('Початок копії','target',mp.week(mpDate()),'date','required'),'Перевірити'));
+FORMS['mp-copy']=async fd=>{
+ const get=utilityGet(fd),from=get('from'),to=get('to'),target=get('target'),profile=profileIdentity();
+ const dates=mp.span(from,to,92);
+ if(get('profile')!==profile||!dates.length||dates.at(-1)!==to||!food.dateValid(target))return homeFail('Оберіть діапазон до 92 днів');
+ const entries=mpRows().filter(row=>dates.includes(row.date)&&!['cancelled','skipped'].includes(mpData(row).status));
+ const generated=entries.flatMap(row=>{
+  const date=mp.shift(target,dates.indexOf(row.date)),id=mp.id('menu-copy',row.id,date);
+  return find(S.menu,id)?[]:[mpCopyEntry(row,id,date)];
+ });
+ if(!generated.length)return homeFail('Нових страв у періоді немає');
+ if(!await ask('Додати копії страв · '+generated.length+'? Резерви залишаться у вихідному періоді.','Підтвердити')||
+  profile!==profileIdentity()||generated.some(row=>find(S.menu,row.id)))return;
+ const before=structuredClone(S);S.menu.push(...generated);
+ if(homePersist(before)){closeModal();mpState().date=target;render()}
+};
+function mpTemplateScreen(){
+ return '<div class="actions">'+homeButton('mp-template-new','Створити шаблон')+'</div>'+
+ S.templates.filter(row=>searchable('templates',row)).map(row=>'<section class="card home-panel"><h3>'+esc(row.name)+'</h3>'+
+  '<p>'+row.items.length+' страв</p>'+homeButton('mp-template-apply','Переглянути й застосувати',row.id)+'</section>').join('');
+}
+ACT['mp-template-new']=()=>openModal('Шаблон меню',utilityForm('mp-template-new',
+ homeInput('Назва','name','','text','required maxlength="100"')+
+ '<fieldset class="f-wide"><legend>Вибрані страви</legend>'+renovationChecks('dish',mpPeriodRows().filter(row=>mpData(row).status!=='cancelled')
+ .map(row=>[row.id,row.date+' · '+mpTitle(row)]),mpPeriodRows().map(row=>row.id))+'</fieldset>'+
+ '<label><input type="checkbox" name="private" checked> Особистий шаблон</label>'));
+FORMS['mp-template-new']=fd=>{
+ const get=utilityGet(fd),name=get('name'),priv=fd.has('private'),rows=[...new Set(fd.getAll('dish'))].map(mpRow).filter(Boolean);
+ if(get('profile')!==profileIdentity()||!name||!rows.length||!priv&&rows.some(mpPrivate))return homeFail('Виберіть страви відповідної видимості');
+ const from=rows.map(row=>row.date).sort()[0],before=structuredClone(S);
+ const items=rows.map(row=>{
+  const {choices,title,servings,stockId,recipeVersion,portionSize}=mpData(row);
+  return {dow:mp.span(from,row.date).length-1,meal:row.meal,recipeId:row.recipeId,note:row.note||'',
+   plan:{title,servings,stockId,recipeVersion,portionSize,choices}};
+ });
+ S.templates.push({id:uid(),name,private:priv,mealTemplate:true,items,created:Date.now()});
+ if(homePersist(before)){closeModal();render()}
+};
+ACT['mp-template-apply']=(_button,id)=>{
+ const template=find(S.templates.filter(row=>searchable('templates',row)),id);
+ if(!template)return;
+ openModal(template.name,utilityForm('mp-template-apply',renovationHidden('id',id)+
+  '<ul>'+template.items.map(item=>'<li>'+esc([Number(item.dow)+1,mp.meals[item.meal],item.plan?.title||rcRow(item.recipeId)?.title||item.note].filter(Boolean).join(' · '))+'</li>').join('')+'</ul>'+
+  homeInput('Початкова дата','date',mp.week(mpDate()),'date','required'),'Застосувати'));
+};
+FORMS['mp-template-apply']=async fd=>{
+ const get=utilityGet(fd),template=find(S.templates.filter(row=>searchable('templates',row)),get('id')),date=get('date'),profile=profileIdentity();
+ if(get('profile')!==profile||!template||!food.dateValid(date))return;
+ const generated=template.items.filter(item=>Number.isInteger(item.dow)&&item.dow>=0&&item.dow<92).flatMap((item,index)=>{
+  const id=mp.id('menu-template',template.id,date,index),recipe=rcRow(item.recipeId),stock=invRow(item.plan?.stockId);
+  if(find(S.menu,id)||item.recipeId&&!recipe||item.plan?.stockId&&!stock)return [];
+  return [{id,date:mp.shift(date,item.dow),meal:item.meal,recipeId:item.recipeId,note:item.note,created:Date.now(),
+   private:Cloud.isPriv('templates',template)||!!recipe?.private||!!stock?.private,
+   mealPlan:{servings:rcServes(recipe||{}),...item.plan,status:'planned',history:[]}}];
+ });
+ if(!generated.length)return homeFail('Цей шаблон уже застосовано або джерела недоступні');
+ if(!await ask('Додати страви з шаблону · '+generated.length+'?','Підтвердити')||profile!==profileIdentity()||generated.some(row=>find(S.menu,row.id)))return;
+ const before=structuredClone(S);S.menu.push(...generated);
+ if(homePersist(before)){closeModal();Object.assign(mpState(),{tab:'week',date});render()}
+};
+const mpPreferences=()=>S.prefs.mealPlanning||{};
+ACT['mp-preferences']=()=>openModal('Вподобання для меню',utilityForm('mp-preferences',
+ '<p class="f-wide sub">Ці налаштування зберігаються в цьому профілі. Перевіряйте склад і дані з етикеток окремо.</p>'+
+ homeInput('Улюблені категорії через кому','categories',mpPreferences().categories)+
+ homeInput('Сімейні виключення для плану','exclude',mpPreferences().exclude)+
+ homeInput('Особиста примітка','note',mpPreferences().note)+
+ homeButton('food-settings','Склад і особисті обмеження')));
+FORMS['mp-preferences']=fd=>{
+ if(fd.get('profile')!==profileIdentity())return;
+ const before=structuredClone(S),get=utilityGet(fd);
+ S.prefs.mealPlanning={categories:get('categories'),exclude:get('exclude'),note:get('note')};
+ if(homePersist(before)){closeModal();render()}
+};
+ACT['mp-fill']=()=>{
+ const prefs=mpPreferences(),favorites=new Set(food.words(prefs.categories)),excluded=new Set(food.words(prefs.exclude));
+ const rows=rcRows().filter(row=>!row.archived&&(stateFavorite(row)||rcSessions().some(s=>s.cook.recipeId===row.id&&s.cook.completedAt)||
+  rb.decode(row).categories?.some(category=>favorites.has(norm(category)))));
+ const label=row=>rb.decode(row).ingredients.some(line=>excluded.has(norm(line.name)))?row.title+' · Є позначене виключення':row.title;
+ openModal('Швидке заповнення',utilityForm('mp-fill',
+  '<p class="f-wide sub">Улюблені та нещодавно приготовлені рецепти</p>'+
+  '<fieldset class="f-wide">'+renovationChecks('recipe',rows.map(row=>[row.id,label(row)]),[])+'</fieldset>'+
+  homeInput('Дата','date',mpDate(),'date','required')+homeSelect('Прийом їжі','meal',mpEnabled(),'dinner'),'Додати вибрані'));
+};
+FORMS['mp-fill']=fd=>{
+ const get=utilityGet(fd),date=get('date'),meal=get('meal'),rows=[...new Set(fd.getAll('recipe'))].map(rcRow).filter(row=>row&&!row.archived);
+ if(get('profile')!==profileIdentity()||!food.dateValid(date)||!Object.hasOwn(mp.meals,meal)||!rows.length)return;
+ const before=structuredClone(S);
+ for(const row of rows){
+  const id=mp.id('menu-fill',date,meal,row.id);
+  if(!find(S.menu,id))S.menu.push({id,date,meal,recipeId:row.id,private:!!row.private,created:Date.now(),
+   mealPlan:{servings:rcServes(row),recipeVersion:rb.decode(row).version,status:'planned',history:[]}});
+ }
+ if(homePersist(before)){closeModal();mpState().date=date;render()}
+};
+ACT['mp-prep']=(_button,id)=>{
+ const row=mpRow(id);
+ if(!row)return;
+ openModal('Підготовка · '+mpTitle(row),utilityForm('mp-prep',renovationHidden('id',id)+
+ homeSelect('Дія','action',mpPrepKinds)+homeInput('Дата','date',row.date,'date','required')+
+ homeInput('Час','time','','time')+homeInput('Коментар','note')+
+ homeSelect('Відповідальний','who',mpPeople().filter(person=>mpPrivate(row)||!person.private).map(person=>[person.id,person.name]),mpData(row).preparer,'Не призначено'),
+ 'Додати завдання'));
+};
+FORMS['mp-prep']=fd=>{
+ const get=utilityGet(fd),row=mpRow(get('id')),date=get('date'),action=get('action'),person=find(mpPeople(),get('who'));
+ if(!row||get('profile')!==profileIdentity()||!food.dateValid(date)||!mpPrepKinds.includes(action)||person?.private&&!mpPrivate(row))return;
+ const id=mp.id('menu-prep',row.id,action,date),existing=find(S.tasks,id);
+ if(existing){closeModal();return ACT.tedit(null,id)}
+ const before=structuredClone(S);
+ S.tasks.push({id,title:action+' · '+mpTitle(row),cat:'home',note:get('note'),due:date,time:get('time'),who:person?.id||'',
+  status:'todo',done:false,private:mpPrivate(row),mealPlanId:row.id,subs:[],created:Date.now()});
+ if(homePersist(before)){closeModal();render()}
+};
+ACT['mp-cook']=(_button,id)=>{
+ const row=mpRow(id),recipe=row&&mpRecipe(row),p=row&&mpData(row);
+ if(!recipe||mp.terminal.has(p.status))return homeFail('Версія рецепта недоступна');
+ if(p.sessionId){
+  const old=rcSession(p.sessionId);
+  if(old&&!old.cook.completedAt)return ACT['rc-resume'](null,old.id);
+  return homeFail('Сесію вже відкрито в іншому профілі або вона недоступна');
+ }
+ const now=Date.now(),before=structuredClone(S),sessionId='cook-menu:'+id;
+ const session={id:sessionId,title:mpTitle(row),private:true,created:now,updated:now,
+  cook:{recipeId:row.recipeId,menuId:row.id,actor:mpActor(),snapshot:structuredClone(recipe.book),base:recipe.serves,servings:p.servings,
+   startedAt:now,step:0,date:row.date,checked:[],excluded:[],timers:[],changes:structuredClone(p.choices||{})}};
+ if(find(S.homeItems,sessionId))return homeFail('Сесію вже створено');
+ S.homeItems.push(session);
+ row.mealPlan={...p,status:'cooking',sessionId};mpHistory(row,'Розпочато приготування');
+ if(homePersist(before)){closeModal();ACT['rc-resume'](null,session.id)}
+};
+function mpHasSelectableHold(item,key,menuId){
+ const hold=item.moves.find(move=>move.id===key&&move.kind==='reserve');
+ return hold&& (hold.source!=='meal-plan'||!!menuId&&hold.event===menuId);
+}
+function mpFinishRecipePlan(row,date){
+ const cook=row.cook,original=mpRow(cook.menuId);
+ if(!original)return null;
+ const sessionDish={...original,date,private:true,mealPlan:{...original.mealPlan,status:'planned',servings:cook.servings,choices:cook.changes}};
+ const ingredients=cook.snapshot.ingredients.filter(line=>!cook.excluded.includes(line.group));
+ const byId=new Map(mp.allocate([sessionDish],rcProducts(row),()=>({serves:cook.base,book:{ingredients}})).entries.map(line=>[line.line.id,line]));
+ return rb.plan({...cook.snapshot,ingredients},cook.base,cook.servings,rcProducts(row),date,{lines:cook.changes})
+ .map(line=>{
+  const menu=byId.get(line.id);
+  if(!menu)return line;
+  return {...line,status:menu.missing===0n?'enough':menu.uncertain?'review':menu.parts.length?'partial':'missing',missing:menu.missing,
+   parts:menu.parts.map(part=>({lot:part.lot,qty:part.qty,reserve:part.reserve?part.id:undefined}))};
+ });
+}
+ACT['mp-serving']=(_button,id)=>{
+ const row=mpRow(id),stock=row&&invRow(mpData(row).stockId);
+ if(!row||!stock||!mpAllowed(row,stock))return;
+ const projection=inventory.project(stock.inventory);
+ openModal('Використати готові порції',utilityForm('mp-serving',renovationHidden('id',id)+
+  '<p>'+esc(mpTitle(row)+' · '+mpData(row).servings+' порцій')+'</p>'+
+  homeSelect('Партія','lot',[...projection.lots.values()].filter(lot=>lot.actual>0n).map(lot=>
+   [lot.id,invShow(stock,lot.actual)+' · '+invPlace(lot.place)+' · '+(food.deadline(lot).day||'Термін невідомий')]),'','Оберіть партію')+
+  '<label class="cb"><input type="checkbox" name="review"> Якщо партія потребує перевірки, я перевірив(-ла) її вручну</label>','Підтвердити'));
+};
+FORMS['mp-serving']=async fd=>{
+ const profile=profileIdentity(),row=mpRow(fd.get('id')),plan=row&&mpData(row),stock=plan&&invRow(plan.stockId);
+ if(fd.get('profile')!==profile||!stock||!mpAllowed(row,stock)||mp.terminal.has(plan.status)||Cloud.hh)
+  return homeFail('Списання порцій доступне у локальному профілі');
+ const lot=inventory.project(stock.inventory).lots.get(fd.get('lot'));
+ if(!lot||food.deadline(lot).review&&!fd.has('review'))return homeFail('Перевірте партію');
+ const stocks=foodRows(),sources=new Map(stocks.map(item=>[item.id,item.inventory]));
+ let updated;
+ try{updated=mp.release(stocks,row.id,today(),mpActor(),new Map([[stock.id,mp.prepared(stock,row,lot.id,today(),mpActor())]]))}
+ catch(_){return homeFail('Партія або кількість недоступна')}
+ if(!await ask('Списати вказані порції?','Підтвердити')||
+  profile!==profileIdentity()||mpRow(row.id)!==row||!mpStocksMatch(updated,sources))return;
+ const before=structuredClone(S);mpSetStocks(updated);
+ row.mealPlan={...plan,status:'cooked',usedLot:lot.id};mpHistory(row,'Використано готові порції');
+ if(homePersist(before)){closeModal();render()}
+};
+function mpCalendar(date){
+ const filter=calendarFilter();
+ if(filter.source&&filter.source!=='meal'||filter.pet||filter.plant||filter.plantRoom||filter.plantCare)return [];
+ return mpRows().filter(row=>row.date===date&&!['cancelled','skipped'].includes(mpData(row).status)).filter(row=>{
+  const plan=mpData(row);
+  return (!filter.person||plan.cook===filter.person||plan.participants?.includes(filter.person))&&
+   (!filter.category||filter.category===row.meal)&&(!filter.visibility||mpPrivate(row)===(filter.visibility==='personal'));
+ }).map(row=>({id:'meal:'+row.id,t:mpTitle(row),time:mpData(row).time||'',duration:45,cls:'e-holiday',color:'#ffc89f',
+  x:mpData(row).status==='cooked',fixed:true,row}));
+}
+function mpSearch(){
+ return [
+  ...mpRows().map(row=>({kind:'menu',row,id:row.id,title:mpTitle(row),label:row.date+' · '+mp.meals[row.meal],
+   description:mpData(row).note||'',action:'mp-edit'})),
+  ...S.templates.filter(row=>searchable('templates',row)).map(row=>({kind:'templates',row,id:row.id,title:row.name,label:'Шаблон меню',
+   description:'',action:'mp-template-apply'}))
+ ];
+}
+const mpWidgets={mpToday:'Що сьогодні готуємо',mpTomorrow:'Що завтра готуємо',mpNeed:'Потрібно купити',
+ mpPrep:'Підготувати заздалегідь',mpWeek:'Меню на тиждень',mpCooking:'Незавершене приготування'};
+for(const [id,title] of Object.entries(mpWidgets)){
+ WDEF[id]=title;WLINK[id]='#menu';WR[id]=()=>{
+  const rows=mpRows().filter(row=>!Cloud.hh||!mpPrivate(row)),date=today();
+  if(id==='mpNeed'){
+   const need=mpProjection(rows.filter(row=>row.date>=date&&row.date<=mp.shift(date,6))).totals.filter(row=>row.missing>0n);
+   return need.slice(0,4).map(row=>homeButton('mp-go','Бракує · '+row.stock.title+' · '+invShow(row.stock,row.missing),'','need')).join('')||wempty('Нестачу не підтверджено');
+  }
+  if(id==='mpPrep'){
+   const ids=new Set(rows.map(row=>row.id));
+   return S.tasks.filter(row=>ids.has(row.mealPlanId)&&!row.done&&searchable('tasks',row)&&(!Cloud.hh||!row.private)).slice(0,4)
+    .map(row=>homeButton('tedit',row.title,row.id)).join('')||wempty('Завдань немає');
+  }
+  return rows.filter(row=>{
+   if(id==='mpCooking')return mpData(row).status==='cooking'&&rcSession(mpData(row).sessionId);
+   if(mp.terminal.has(mpData(row).status))return false;
+   if(id==='mpWeek')return row.date>=mp.week(date)&&row.date<=mp.shift(mp.week(date),6);
+   return row.date===(id==='mpTomorrow'?mp.shift(date,1):date);
+  }).slice(0,5).map(row=>homeButton(id==='mpCooking'?'mp-cook':'mp-edit',mpTitle(row),row.id)).join('')||wempty('Страв немає');
+ };
+ DEF_DASH.push({id,size:'M',color:'#ffc89f',hidden:true});
+ if(!S.prefs.dash.some(widget=>widget.id===id))S.prefs.dash.push({...DEF_DASH.at(-1)});
+}
+ACT['mp-go']=button=>{mpState().tab=button?.dataset.v||'week';go('menu')};
+Object.assign(quickTitles,{mpInboxDish:'Страва на дату',mpInboxPrep:'Підготовка страви',mpInboxWeek:'Чернетка тижня'});
+Object.assign(conversions,{mpInboxDish:'mpInboxDish',mpInboxPrep:'mpInboxPrep',mpInboxWeek:'mpInboxWeek'});
+const mpInboxPrevious=ACT.inboxtarget;
+ACT.inboxtarget=(button,id)=>{
+ const kind=button.dataset.v;
+ if(!['mpInboxDish','mpInboxPrep','mpInboxWeek'].includes(kind))return mpInboxPrevious(button,id);
+ const {entry}=deviceInboxEntry(id);
+ if(!entry)return;
+ if(kind==='mpInboxDish')mpEdit({}, {inbox:id,title:(entry.text||'').split('\n')[0].slice(0,120)});
+ else openModal(kind==='mpInboxPrep'?'Підготовка з вхідних':'Чернетка тижня',utilityForm('mp-inbox',
+  renovationHidden('id',id)+renovationHidden('kind',kind)+homeInput('Дата','date',today(),'date','required')+
+  (kind==='mpInboxPrep'?homeSelect('Особиста страва','dish',mpRows().filter(mpPrivate).map(row=>[row.id,row.date+' · '+mpTitle(row)]),'','Оберіть страву'):
+   '<p class="f-wide sub">Кожен рядок стане окремою стравою наступного дня, починаючи з обраної дати.</p>')+
+  '<label class="f f-wide"><span>Текст</span><textarea name="text" rows="5" required>'+esc(entry.text||'')+'</textarea></label>','Підтвердити'));
+};
+FORMS['mp-inbox']=fd=>{
+ const get=utilityGet(fd),id=get('id'),kind=get('kind'),date=get('date'),text=get('text'),profile=profileIdentity(),{rows,entry}=deviceInboxEntry(id);
+ if(get('profile')!==profile||!entry||!food.dateValid(date)||!text)return;
+ const before=structuredClone(S),dish=mpRow(get('dish'));
+ let target;
+ if(kind==='mpInboxPrep'){
+  if(!dish||!mpPrivate(dish))return;
+  target={kind:'tasks',id:'menu-prep-inbox:'+id};
+  if(!find(S.tasks,target.id))S.tasks.push({id:target.id,title:text.split('\n')[0].slice(0,120),note:text,due:date,private:true,
+   mealPlanId:dish.id,cat:'home',done:false,status:'todo',subs:[],created:Date.now()});
+ }else if(kind==='mpInboxWeek'){
+  target={kind:'menu',id:'menu-week-inbox:'+id+':0'};
+  text.split('\n').map(line=>line.trim()).filter(Boolean).slice(0,7).forEach((title,index)=>{
+   const dishId='menu-week-inbox:'+id+':'+index;
+   if(!find(S.menu,dishId))S.menu.push({id:dishId,date:mp.shift(date,index),meal:'dinner',private:true,note:title.slice(0,120),
+    mealPlan:{title:title.slice(0,120),servings:1,status:'planned',history:[]},created:Date.now()});
+  });
+ }else return;
+ if(homePersist(before)){
+  entry.status='processed';entry.target={...target,store:Cloud.profile||KEY,committed:true};writeInbox(profile,rows);
+  closeModal();mpState().date=date;go('menu');render();
+ }
+};
+V.menu=mpScreen;
 
 V.plants=plantScreen;
 V.pets=petScreen;
