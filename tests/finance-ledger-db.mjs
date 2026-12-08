@@ -26,6 +26,8 @@ try {
   alter default privileges in schema public grant all on tables to authenticated, anon;
  `);
  async function load(path){await db.exec(await readFile(new URL('../'+path,import.meta.url),'utf8'))}
+ await assert.rejects(load('supabase-stage56-shopping-final.sql'),/Install protected shopping links first/);
+ await db.exec('rollback');
  await assert.rejects(load('supabase-stage56-shopping-links.sql'),/Install shopping access first/);
  await db.exec('rollback');
  await load('schema.sql');
@@ -904,6 +906,145 @@ try {
  assert.ok(oldVisible.some(row=>row.id===oldUnsafe.id));
  console.log('Shopping links SQL: acquisition, menu deduplication, neutral stock and return, private payment/refund, migration, revision conflict, replay and A/B/C/D');
 
+
+ await db.exec('reset role');
+ await load('supabase-stage56-shopping-final.sql');
+ await load('supabase-stage56-shopping-final.sql');
+ await as(0);
+ const finalList=item('templates','final-list',{name:'Exchange list',shoppingList:{access:{[users[1]]:'editor'}}});
+ const finalPurchase=item('shop','final-purchase',{list:'bought',shoppingListId:'final-list',name:'Returned item',qty:'1 шт',
+  shoppingReceiptId:'final-purchase',shoppingReceipt:{currency:'UAH',date,total:80000,lines:[{id:'final-purchase',net:80000}]}});
+ const finalStock=item('homeItems','final-stock',{title:'Old product',inventory:{group:'house',unit:'шт',moves:[]}});
+ const replacementStock=item('homeItems','final-new-stock',{title:'Replacement',inventory:{group:'house',unit:'шт',moves:[]}});
+ const exchangeAccount=item('finAccounts','exchange-account',{title:'Personal account',cur:'UAH',initial:500000},{private:true});
+ const finalPayment=item('finTx','final-payment',{type:'expense',date,cur:'UAH',amount:80000,accId:'exchange-account'},{private:true});
+ const finalDelta=item('finTx','final-delta',{type:'expense',date,cur:'UAH',amount:15000,accId:'exchange-account'},{private:true});
+ await write(finalList,finalPurchase,finalStock,replacementStock,exchangeAccount,finalPayment,finalDelta);
+ const finalKey=n=>'20000000-0000-4000-8000-'+String(n).padStart(12,'0');
+ const linkFinal=(mode,target,key,quantity=null,day=null)=>db.query(
+  'select public.mp_shopping_link_commit($1,$2,$3,$4,$5,1,1,$6,$7) data',
+  [house,finalPurchase.id,mode,target,finalKey(key),quantity,day]);
+ await linkFinal('payment',finalPayment.id,1);
+ const finalArrival=(await linkFinal('stock',finalStock.id,2,'1000000',date)).rows[0].data;
+ await db.query('select public.mp_shopping_return_stock($1,$2,$3,$4,1,2,$5,$6)',[house,finalPurchase.id,finalStock.id,finalKey(3),
+  JSON.stringify([{lot:finalArrival.availableLots[0].id,quantity:'1000000'}]),date]);
+ const doFinal=(action,target=null,qty=null,price=null)=>db.query(
+  'select public.mp_protected_exchange($1,$2,$3,$4,1,$5,1,$6,$7) data',[house,finalPurchase.id,finalKey(4),action,target,qty,price]);
+ const started=(await doFinal('start',replacementStock.id,'1000000','95000')).rows[0].data;
+ assert.equal(started.adjustment,'15000');
+ assert.equal(started.collected,false);
+ await assert.rejects(doFinal('payment',finalPayment.id),{code:'23514'});
+ await doFinal('payment',finalDelta.id);
+ const collected=(await doFinal('collect')).rows[0].data;
+ assert.ok(collected.paid&&collected.collected&&collected.replacement);
+ assert.deepEqual((await doFinal('collect')).rows[0].data,collected);
+ const ownerState=(await read()).rows;
+ assert.equal(ownerState.find(row=>row.id===replacementStock.id).data.inventory.moves.length,0);
+ assert.equal(ownerState.find(row=>row.id===finalPayment.id).data.amount,80000);
+ assert.equal(ownerState.find(row=>row.id===finalDelta.id).data.amount,15000);
+ await db.query('select public.mp_shopping_link_commit($1,$2,$3,$4,$5,1,1,$6,$7)',[house,collected.replacement,'stock',replacementStock.id,
+  finalKey(5),'1000000',date]);
+ await as(1);
+ assert.deepEqual((await db.query('select public.mp_protected_exchange_summary($1,$2) data',[house,finalPurchase.id])).rows[0].data,collected);
+ assert.ok(!(await read()).rows.some(row=>row.id===finalDelta.id));
+ for(const index of [2,3]){
+  await as(index);
+  await assert.rejects(db.query('select public.mp_protected_exchange_summary($1,$2)',[house,finalPurchase.id]),{code:'42501'});
+  await assert.rejects(doFinal('collect'),{code:'42501'});
+ }
+ await as(0);
+ const restockFixture=item('homeItems','final-restock',{title:'Refill fixture',inventory:{group:'food',unit:'г',moves:[]}});
+ await write(restockFixture);
+ const confirmRefill=(revision,quantity)=>db.query('select public.mp_confirm_stock_refill($1,$2,$3,$4) id',[house,restockFixture.id,revision,quantity]);
+ const refillConfirmed=(await confirmRefill(1,'3000000')).rows[0].id;
+ await as(1);
+ assert.equal((await confirmRefill(0,'4000000')).rows[0].id,refillConfirmed);
+ assert.equal((await read()).rows.filter(row=>row.kind==='shop'&&row.data.inventoryId==='final-restock').length,1);
+ console.log('Shopping final SQL: protected 800+150 exchange, delayed replacement, private roles and two-session refill deduplication');
+
+
+ if(process.env.MP_LINKS_CHROMIUM_URL){
+  const {chromium}=await import('playwright-core'),base=process.env.MP_LINKS_CHROMIUM_URL;
+  await as(0);
+  const competingNeed=item('shop','final-competing',{list:'all',shoppingListId:'final-list',name:'Last unit',qty:'1 шт'});
+  const previewMilk=item('homeItems','final-preview-milk',{title:'Milk fixture',inventory:{group:'food',unit:'мл',moves:[
+   {id:'preview-milk',lot:'preview-lot',kind:'receive',date,qty:'250000000',actor:users[0],meta:{expiry:'2026-01-11'}}
+  ]}});
+  const previewRecipe=item('recipes','final-preview-recipe',{title:'Private fixture recipe',serves:4,
+   book:{version:1,ingredients:[{id:'milk-ingredient',name:'Milk',quantity:'600',unit:'мл',productId:'final-preview-milk'}],steps:[]}},
+   {private:true});
+  const previewMenu=item('menu','final-preview-menu',{date,meal:'dinner',recipeId:'final-preview-recipe',
+   mealPlan:{servings:4,status:'planned'}},{private:true});
+  await write(competingNeed,previewMilk,previewRecipe,previewMenu);
+  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  const source=html.replace('offl();route();Cloud.init();',`offl();route();
+   window.__exchangeFixture=(user,house,rows)=>{
+    Cloud.user={id:user};Cloud.hh={id:house};Cloud.profile='exchange-test:'+user;
+    Cloud.sb={rpc:(name,args)=>window.__exchangeRead(name,args)};
+    Cloud.merge(rows);render();
+   };`);
+  const browser=await chromium.launch({executablePath:process.env.MP_CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
+  try{
+   let queue=Promise.resolve();
+   const withActor=(index,query)=>{
+    const result=queue.then(async()=>{await as(index);try{return {data:await query()}}catch(error){return {error:error.code}}});
+    queue=result.catch(()=>{});
+    return result;
+   };
+   const pages=[];
+   for(const index of [0,1]){
+    await as(index);
+    const actorRows=(await read()).rows;
+    const context=await browser.newContext({viewport:index?{width:390,height:844}:{width:1300,height:1000}});
+    await context.route('**/*',route=>{
+     const url=new URL(route.request().url());
+     if(url.origin!==new URL(base).origin)return route.abort();
+     if(url.pathname==='/'&&route.request().isNavigationRequest())return route.fulfill({contentType:'text/html',body:source});
+     if(url.pathname==='/config.js')return route.fulfill({contentType:'text/javascript',
+      body:'window.MP_CONFIG={shoppingACL:true,smartShopping:true,shoppingLinks:true,shoppingFinal:true};'});
+     return route.continue();
+    });
+    const page=await context.newPage();
+    page.setDefaultTimeout(8000);
+    await page.exposeFunction('__exchangeRead',(name,args)=>withActor(index,async()=>{
+     if(name==='mp_protected_menu_status')return (await db.query('select public.mp_protected_menu_status($1,$2,$3) data',[house,args.p_list,args.p_menu])).rows[0].data;
+     assert.equal(name,'mp_protected_exchange_summary');
+     return (await db.query('select public.mp_protected_exchange_summary($1,$2) data',[house,args.p_source])).rows[0].data;
+    }));
+    await page.exposeFunction('__exchangeConfirmLast',(key)=>withActor(index,async()=>
+     (await db.query('select public.mp_shopping_acquire($1,$2,$3,1,$4) id',
+      [house,competingNeed.id,key,'1000000'])).rows[0].id));
+    await page.goto(base+'#shop');
+    await page.evaluate(([user,house,rows])=>window.__exchangeFixture(user,house,rows),[users[index],house,actorRows]);
+    await page.locator('[data-act="ss-tab"][data-v="receipts"]').click();
+    await page.locator('[data-act="ss-exchange-protected"][data-id="final-purchase"]').click();
+    const modal=page.locator('#mb');
+    await modal.getByText(/Доплату підтверджено/).waitFor();
+    const text=await modal.innerText();
+    assert.match(text,/150/);
+    assert.ok(!text.includes('exchange-account'));
+    if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+(index?'/mobile-exchange.png':'/desktop-exchange.png')});
+    await page.keyboard.press('Escape');
+    await page.locator('[data-act="ss-tab"][data-v="lists"]').click();
+    await page.locator('[data-act="ss-list-open"][data-id="final-list"]').click();
+    await page.locator('[data-act="ss-menu-need"][data-id="final-list"]').click();
+    const previewOption=page.locator('[data-form="ss-menu-calculate"] option[value="menu:final-preview-menu"]');
+    assert.equal(await previewOption.count(),index===0?1:0);
+    if(index===0){
+     await page.locator('[data-form="ss-menu-calculate"] select[name="menu"]').selectOption('menu:final-preview-menu');
+     await page.locator('[data-form="ss-menu-calculate"] button.pri').click();
+     await page.getByText(/бракує 350 мл/i).waitFor();
+     if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+'/desktop-protected-menu.png'});
+    }
+    pages.push(page);
+   }
+   const requests=pages.map((page,index)=>page.evaluate(key=>window.__exchangeConfirmLast(key),finalKey(20+index)));
+   const results=await Promise.all(requests);
+   assert.equal(results.filter(row=>row.data).length,1);
+   assert.equal(results.find(row=>row.error)?.error,'40001');
+   console.log('Chromium final exchange: authorized desktop/mobile projection, private recipe forecast 600-250=350 and two independent submissions from revision 1');
+  }finally{await browser.close()}
+ }
  console.log('Documents SQL: pending/ready gate, family and private metadata and paths, spoofed upload, outsider and anonymous denied');
  console.log('Utilities SQL: migration replay, duplicate reading and over-allocation rejection, family and outsider access');
  console.log('Renovation SQL: idempotent migration, cycle rejection, private nested link rejection and family/outsider access');

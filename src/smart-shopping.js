@@ -122,7 +122,20 @@
   }
   return {lines:lines.slice(0,100),review};
  }
- const api={attach,receipt,taxedReceipt,aisleOrder,availability,returnable,pending:returnable,allocateReturn,refill,ocrLines,inspectReceipt};
+ function protectedMenuDemand(projection,dishId){
+  const products=new Map();
+  for(const line of projection.entries){
+   if(line.dish.id!==dishId||line.stock.private)continue;
+   const prior=products.get(line.stock.id)||{stock:line.stock,need:0n,covered:0n,missing:0n,review:false};
+   prior.need+=line.need;
+   prior.covered+=line.reserved+line.assigned;
+   prior.missing+=line.missing;
+   prior.review ||=line.uncertain>0n;
+   products.set(line.stock.id,prior);
+  }
+  return {products:[...products.values()],issues:projection.issues.filter(issue=>issue.dish.id===dishId)};
+ }
+ const api={protectedMenuDemand,attach,receipt,taxedReceipt,aisleOrder,availability,returnable,pending:returnable,allocateReturn,refill,ocrLines,inspectReceipt};
  global.MPSmartShopping=api;
  if(typeof module==='object')module.exports=api;
 })(globalThis);

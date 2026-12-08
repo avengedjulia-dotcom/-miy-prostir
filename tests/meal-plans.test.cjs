@@ -46,3 +46,21 @@ test('a prepared serving consumes its own hold without a second receipt',()=>{
  assert.deepEqual([i.project(row.inventory).actual,i.project(row.inventory).reserved].map(i.format),['1','0']);
  assert.equal(row.inventory.moves.filter(move=>move.kind==='receive').length,1);
 });
+
+test('protected menu preview scales servings, respects dates and shares a lot only once',()=>{
+ const {protectedMenuDemand}=require('../src/smart-shopping.js');
+ const milk=stock('250','2026-12-10','мл');
+ const first=dish('selected','2026-12-09','300','мл');
+ first.recipe.serves=2;
+ first.mealPlan.servings=4;
+ const forecast=(rows,id)=>protectedMenuDemand(mp.allocate(rows,[milk],resolve),id).products[0];
+ assert.deepEqual([forecast([first],first.id).need,forecast([first],first.id).missing].map(i.format),['600','350']);
+ const competing=dish('earlier','2026-12-08','100','мл');
+ assert.equal(i.format(forecast([first,competing],first.id).missing),'450');
+ const moved={...first,date:'2026-12-11'};
+ assert.equal(i.format(forecast([moved],first.id).missing),'600');
+ const canceled={...first,mealPlan:{...first.mealPlan,status:'cancelled'}};
+ assert.equal(forecast([canceled],first.id),undefined);
+ const noUnit=dish('unknown','2026-12-09','1','ложка');
+ assert.equal(protectedMenuDemand(mp.allocate([noUnit],[milk],resolve),noUnit.id).issues[0].reason,'unit');
+});
