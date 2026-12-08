@@ -1,7 +1,7 @@
 // Мій простір — офлайн-ресурси застосунку
 const SCOPE = self.registration.scope;
 const CACHE_PREFIX = 'mp-shell:' + SCOPE + ':';
-const CACHE = CACHE_PREFIX + '41-shopping-access';
+const CACHE = CACHE_PREFIX + '42-shopping-links';
 const SHELL = new Set([
   './', './index.html', './config.js', './vendor/supabase.js',
   './src/stage-one.js', './src/stage-one.css', './src/productivity.js', './src/finance-ledger.js', './src/finance-planning.js', './src/finance-reserves.js', './src/finance-obligations.js', './src/finance-recurring.js', './src/finance-analytics.js', './src/finance-exchange.js', './src/finance-integrity.js', './src/home-space.js', './src/home-chores.js', './src/home-appliances.js', './src/home-renovation.js', './src/home-utilities.js', './src/home-documents.js', './src/home-pets.js', './src/home-plants.js', './src/home-inventory.js', './src/home-food.js', './src/recipe-book.js', './src/meal-plans.js', './src/smart-shopping.js', './src/recipe-import.js', './src/recipe-ocr.js', './src/home-space.css', './src/productivity.css', './manifest.webmanifest', './icon-192.png', './icon-512.png',

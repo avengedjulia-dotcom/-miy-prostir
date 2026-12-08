@@ -26,6 +26,8 @@ try {
   alter default privileges in schema public grant all on tables to authenticated, anon;
  `);
  async function load(path){await db.exec(await readFile(new URL('../'+path,import.meta.url),'utf8'))}
+ await assert.rejects(load('supabase-stage56-shopping-links.sql'),/Install shopping access first/);
+ await db.exec('rollback');
  await load('schema.sql');
  await load('supabase-test-sync.sql');
  const users=['00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004'];
@@ -743,6 +745,164 @@ try {
  assert.ok((await read()).rows.some(row=>row.id===protectedRow.id));
  await assert.rejects(write({...aclEdited,expected:byRevision(changedACL,protectedRow.id)}),{code:'42501'});
  console.log('Shopping ACL SQL: A/B/C/D, REST and snapshot visibility, viewer/editor, revoked reads and writes, reverse links and atomic denial');
+
+
+ await db.exec('reset role');
+ await load('supabase-stage56-shopping-links.sql');
+ await load('supabase-stage56-shopping-links.sql');
+ await as(0);
+ const bridgeList=item('templates','bridge-list',{name:'Only A and B',shoppingList:{access:{[users[1]]:'editor'}}});
+ const bridgePurchase=item('shop','bridge-purchase',{list:'bought',shoppingListId:'bridge-list',name:'Protected cups',qty:'2 шт',
+  shoppingReceiptId:'bridge-purchase',shoppingReceipt:{currency:'USD',date,store:'Fixture shop',total:500,lines:[{id:'bridge-purchase',net:500}]}});
+ const bridgeStock=item('homeItems','bridge-stock',{title:'Family cups',inventory:{group:'house',unit:'шт',moves:[]}});
+ const bridgePayment=item('finTx','bridge-payment',{type:'expense',date,cur:'USD',amount:500,accId:'private-card'},{private:true});
+ const bridgeStart=await write(bridgeList,bridgePurchase,bridgeStock,bridgePayment);
+ const op=n=>'10000000-0000-4000-8000-00000000000'+n;
+ const bridge=(mode,target,key,quantity=null,day=null,revision=1)=>db.query(
+  'select public.mp_shopping_link_commit($1,$2,$3,$4,$5,$6,$7,$8,$9) data',
+  [house,bridgePurchase.id,mode,target,op(key),byRevision(bridgeStart,bridgePurchase.id),revision,quantity,day]);
+ const summary=()=>db.query('select public.mp_shopping_link_summary($1,$2) data',[house,bridgePurchase.id]);
+ const receivedBridge=await bridge('stock',bridgeStock.id,1,'1000000',date);
+ assert.deepEqual((await bridge('stock',bridgeStock.id,1,'1000000',date)).rows,receivedBridge.rows);
+ await assert.rejects(bridge('stock',bridgeStock.id,1,'2000000',date),{code:'23514'});
+ await assert.rejects(bridge('stock',bridgeStock.id,2,'1000000',date),{code:'40001'});
+ await bridge('payment',bridgePayment.id,3);
+ const publicMove=(await db.query('select data from public.items where id=$1',[bridgeStock.id])).rows[0].data.inventory.moves[0];
+ assert.ok(!JSON.stringify(publicMove).match(/bridge-purchase|bridge-list|bridge-payment|private-card/));
+ await as(1);
+ const expectedSummary={received:'1000000',unit:'шт',lastReceipt:date,fromMenu:false,paid:true,returned:'0',refunded:'0',
+  availableLots:[{id:publicMove.id,stock:bridgeStock.id,quantity:'1000000'}]};
+ assert.deepEqual((await summary()).rows[0].data,expectedSummary);
+ assert.ok(!(await read()).rows.some(row=>row.id===bridgePayment.id));
+ for(const index of [2,3]){
+  await as(index);
+  await assert.rejects(summary(),{code:'42501'});
+  await assert.rejects(bridge('stock',bridgeStock.id,1,'1000000',date),{code:'42501'});
+  await assert.rejects(db.query('select * from public.mp_shopping_links'),{code:'42501'});
+ }
+ assert.deepEqual((await db.query('select data from public.items where id=$1',[bridgeStock.id])).rows[0].data.inventory.moves,[publicMove]);
+ await as(0);
+ await bridge('stock',bridgeStock.id,2,'1000000',date,2);
+ const lotsToReturn=(await summary()).rows[0].data.availableLots.map(lot=>({lot:lot.id,quantity:'1000000'}));
+ const returnBridge=()=>db.query('select public.mp_shopping_return_stock($1,$2,$3,$4,1,3,$5,$6) data',
+  [house,bridgePurchase.id,bridgeStock.id,op(9),JSON.stringify(lotsToReturn),date]);
+ const returnedBridge=await returnBridge();
+ assert.equal(returnedBridge.rows[0].data.returned,'2000000');
+ assert.deepEqual((await returnBridge()).rows,returnedBridge.rows);
+ const stockAfterReturn=(await db.query('select data from public.items where id=$1',[bridgeStock.id])).rows[0].data;
+ assert.equal(stockAfterReturn.inventory.moves.length,4);
+ assert.ok(!JSON.stringify(stockAfterReturn).match(/bridge-purchase|bridge-list|bridge-payment|private-card/));
+ const bridgeRefund=item('finTx','bridge-refund',{type:'refund',date,cur:'USD',amount:100,accId:'private-card',
+  refundOf:'bridge-payment'},{private:true});
+ await write(bridgeRefund);
+ const refundBridge=await bridge('refund',bridgeRefund.id,5);
+ assert.equal(refundBridge.rows[0].data.refunded,'100');
+ assert.deepEqual((await bridge('refund',bridgeRefund.id,5)).rows,refundBridge.rows);
+ await assert.rejects(bridge('refund',bridgeRefund.id,8),{code:'23505'});
+
+
+
+ const bridgeOpen=item('shop','bridge-open',{list:'all',shoppingListId:'bridge-list',name:'Protected glasses',qty:'4 шт'});
+ const bridgeMenu=item('menu','bridge-menu',{date,meal:'dinner',note:'A only recipe reference'},{private:true});
+ const bridgeFood=item('homeItems','bridge-food',{title:'Family rice',inventory:{group:'food',unit:'г',moves:[]}});
+ await write(bridgeOpen,bridgeMenu,bridgeFood);
+ const acquire=(key,amount='2000000')=>db.query('select public.mp_shopping_acquire($1,$2,$3,1,$4) id',
+  [house,bridgeOpen.id,op(key),amount]);
+ const purchased=(await acquire(4)).rows[0].id;
+ assert.equal((await acquire(4)).rows[0].id,purchased);
+ await assert.rejects(acquire(8),{code:'40001'});
+ assert.equal((await read()).rows.find(row=>row.id===bridgeOpen.id).data.qty,'2 шт');
+ const menuNeed=key=>db.query('select public.mp_shopping_menu_need($1,$2,$3,$4,$5,1,1,1,$6) id',
+  [house,bridgeList.id,bridgeMenu.id,bridgeFood.id,op(key),'400000000']);
+ const planned=(await menuNeed(6)).rows[0].id;
+ assert.equal((await menuNeed(7)).rows[0].id,planned);
+ await as(1);
+ const visiblePlan=(await read()).rows.find(row=>row.id===planned).data;
+ assert.equal(visiblePlan.qty,'400 г');
+ assert.ok(!JSON.stringify(visiblePlan).match(/bridge-menu|only recipe reference/));
+ assert.ok(!(await read()).rows.some(row=>row.id===bridgeMenu.id));
+ await assert.rejects(menuNeed(8),{code:'42501'});
+ await as(0);
+
+ let linkedBrowser,linkedContexts=[];
+ if(process.env.MP_LINKS_CHROMIUM_URL){
+  const {chromium}=await import('playwright-core'),base=process.env.MP_LINKS_CHROMIUM_URL;
+  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  linkedBrowser=await chromium.launch({executablePath:process.env.MP_CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
+  try{
+   const src=html.replace('offl();route();Cloud.init();',`offl();route();
+    window.__linksTest={
+     mount(user,house,rows){
+      Cloud.user={id:user};Cloud.hh={id:house};Cloud.profile='links-test:'+user;
+      Cloud.sb={rpc:(_name,args)=>window.__testSummary(args.p_shop)};
+      this.merge(rows);
+     },
+     merge(rows){Cloud.merge(rows);render()}
+    };`);
+   for(const [index,viewport] of [[0,{width:1300,height:1000}],[1,{width:390,height:844}]]){
+    await as(index);
+    const actorRows=(await read()).rows;
+    const context=await linkedBrowser.newContext({viewport});
+    await context.route('**/*',route=>{
+     const url=new URL(route.request().url());
+     if(url.origin!==new URL(base).origin)return route.abort();
+     if(url.pathname==='/'&&route.request().isNavigationRequest())return route.fulfill({contentType:'text/html',body:src});
+     if(url.pathname==='/config.js')return route.fulfill({contentType:'text/javascript',
+      body:'window.MP_CONFIG={shoppingACL:true,smartShopping:true,shoppingLinks:true};'});
+     return route.continue();
+    });
+    const page=await context.newPage();
+    await page.exposeFunction('__testSummary',async shop=>{
+     await as(index);
+     try{return {data:(await db.query('select public.mp_shopping_link_summary($1,$2) data',[house,shop])).rows[0].data}}
+     catch(error){return {error:{code:error.code}}}
+    });
+    await page.goto(base+'#shop');
+    await page.evaluate(([user,house,rows])=>window.__linksTest.mount(user,house,rows),[users[index],house,actorRows]);
+    await page.locator('[data-act="ss-tab"][data-v="receipts"]').click();
+    await page.locator('[data-act="ss-link-summary"][data-id="bridge-purchase"]').click();
+    const modal=page.locator('#mb');
+    await modal.getByText(/Оплачено/).waitFor();
+    assert.ok((await modal.innerText()).includes('Відшкодовано'));
+    assert.ok(!(await modal.innerText()).includes('private-card'));
+    if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+(index?'/mobile-protected-links.png':'/desktop-protected-links.png')});
+    linkedContexts.push({page,index});
+   }
+   await as(0);
+   await write({...bridgeList,expected:1,data:{...bridgeList.data,shoppingList:{access:{}}}});
+   const b=linkedContexts.at(-1).page;
+   await as(1);
+   await b.evaluate(rows=>window.__linksTest.merge(rows),(await read()).rows);
+   assert.equal(await b.locator('[data-act="ss-link-summary"][data-id="bridge-purchase"]').count(),0);
+   assert.equal(await b.locator('#modal').isVisible(),false);
+   console.log('Chromium protected links: two separate contexts with PGlite-backed projections, paid/received states and revocation purge');
+  }finally{await linkedBrowser.close()}
+ }
+ await as(0);
+ if(!linkedBrowser)await write({...bridgeList,expected:1,data:{...bridgeList.data,shoppingList:{access:{}}}});
+ await as(1);
+ await assert.rejects(summary(),{code:'42501'});
+ assert.ok((await read()).rows.some(row=>row.id===bridgeStock.id));
+
+ await as(0);
+ const oldList=item('templates','bridge-old-list',{name:'Old list',shoppingList:{}});
+ const oldPurchase=item('shop','bridge-old-purchase',{name:'Historical cups',list:'all',shoppingListId:'bridge-old-list'});
+ const oldUnsafeList=item('templates','bridge-unsafe-list',{name:'Shared list with stock',shoppingList:{}});
+ const oldUnsafe=item('shop','bridge-unsafe-purchase',{name:'Shared historical cups',list:'all',shoppingListId:'bridge-unsafe-list',inventoryId:'bridge-stock'});
+ await write(oldList,oldPurchase,oldUnsafeList,oldUnsafe);
+ const applyBridgeAccess=async(list,revision,review)=>{
+  const current=(await db.query('select public.mp_shopping_access_preview($1,$2) data',[house,list.id])).rows[0].data;
+  return db.query('select public.mp_shopping_access_apply($1,$2,$3,$4,$5)',
+   [house,list.id,revision,JSON.stringify({[users[1]]:'viewer'}),review??current.review]);
+ };
+ await assert.rejects(applyBridgeAccess(oldList,1,'stale'),{code:'40001'});
+ await applyBridgeAccess(oldList,1);
+ await assert.rejects(applyBridgeAccess(oldUnsafeList,1),{code:'23514'});
+ await as(3);
+ const oldVisible=(await read()).rows;
+ assert.ok(!oldVisible.some(row=>row.id===oldPurchase.id));
+ assert.ok(oldVisible.some(row=>row.id===oldUnsafe.id));
+ console.log('Shopping links SQL: acquisition, menu deduplication, neutral stock and return, private payment/refund, migration, revision conflict, replay and A/B/C/D');
 
  console.log('Documents SQL: pending/ready gate, family and private metadata and paths, spoofed upload, outsider and anonymous denied');
  console.log('Utilities SQL: migration replay, duplicate reading and over-allocation rejection, family and outsider access');
