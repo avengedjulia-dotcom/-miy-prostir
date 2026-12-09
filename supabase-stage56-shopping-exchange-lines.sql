@@ -38,7 +38,7 @@ create or replace function public.mp_exchange_batch_start(p_household uuid,p_sou
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare actor uuid:=auth.uid(); source public.items%rowtype; row_item public.items%rowtype; stock public.items%rowtype;
  entry jsonb; receipt_line jsonb; prior public.mp_protected_exchange_batches%rowtype; request jsonb;
- parts text[]; bought numeric; returned numeric; returned_value numeric:=0; replacement_value numeric:=0;
+ parts text[]; bought numeric; returned numeric; already_returned numeric; returned_value numeric:=0; replacement_value numeric:=0;
  replacements jsonb:='[]'; stock_id text;
 begin
  perform from public.households h where h.id=p_household for update;
@@ -76,7 +76,9 @@ begin
    or not exists(select from public.mp_shopping_access_scope s join public.mp_shopping_access_scope a
     on a.household_id=s.household_id and a.list_id=s.list_id
     where s.household_id=p_household and s.item_id=row_item.id and a.item_id=p_source)
-   or exists(select from public.mp_shopping_links l where l.household_id=p_household and l.shop_id=row_item.id and l.mode='return')
+   or nullif(entry->>'operation','') is null
+   or exists(select from public.mp_shopping_links l where l.household_id=p_household and l.operation=(entry->>'operation')::uuid)
+   or row_item.data ?| array['shoppingLegacyReturns','shoppingReturns']
    or coalesce(receipt_line->>'net','') !~ '^[0-9]{1,16}$'
    or jsonb_typeof(entry->'parts') is distinct from 'array'
   then raise exception 'Receipt line requires reconciliation' using errcode='23514'; end if;
@@ -85,7 +87,8 @@ begin
   then raise exception 'Invalid return quantity' using errcode='23514'; end if;
   bought:=parts[1]::numeric*1000000+rpad(coalesce(parts[2],''),6,'0')::numeric;
   select sum((v->>'quantity')::numeric) into returned from jsonb_array_elements(entry->'parts') v;
-  if returned is null or returned>bought or bought<=0 then
+  select (public.mp_shopping_link_summary(p_household,row_item.id)->>'returned')::numeric into already_returned;
+  if returned is null or already_returned+returned>bought or bought<=0 then
    raise exception 'Return exceeds receipt quantity' using errcode='23514'; end if;
   -- Integer minor units. Any indivisible remainder stays with the retained units.
   returned_value:=returned_value+div((receipt_line->>'net')::numeric*returned,bought);

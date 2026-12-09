@@ -2171,7 +2171,7 @@ const recordFingerprint=(data,priv)=>{
 const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const authReturnUrl=()=>new URL('./',location.href).href;
-const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homePets:c.homePets===true,homeRecipes:c.homeRecipes===true,homeMealPlans:c.homeMealPlans===true,smartShopping:c.smartShopping===true,shoppingACL:c.shoppingACL===true,shoppingLinks:c.shoppingLinks===true,shoppingFinal:c.shoppingFinal===true,shoppingSettlement:c.shoppingSettlement===true,shoppingExchangeLines:c.shoppingExchangeLines===true,homeInventory:c.homeInventory===true,homePlants:c.homePlants===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,homeUtilities:c.homeUtilities===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
+const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homePets:c.homePets===true,homeRecipes:c.homeRecipes===true,homeMealPlans:c.homeMealPlans===true,smartShopping:c.smartShopping===true,shoppingACL:c.shoppingACL===true,shoppingLinks:c.shoppingLinks===true,shoppingFinal:c.shoppingFinal===true,shoppingSettlement:c.shoppingSettlement===true,shoppingExchangeLines:c.shoppingExchangeLines===true,shoppingHistory:c.shoppingHistory===true,homeInventory:c.homeInventory===true,homePlants:c.homePlants===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,homeUtilities:c.homeUtilities===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
 const SYNC_TXT={local:'Лише цей пристрій',out:'Не виконано вхід',nohh:'Без родини',ok:'Синхронізовано',sync:'Синхронізація…',offline:'Офлайн — зміни збережуться',err:'Помилка синхронізації',boot:'Підключення…'};
 const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:null,conflicts:[],profile:null,bootId:0,timer:null,running:null,chan:null,pendingJoin:'',lastErr:'',
  storeLocal(){localStorage.setItem(this.profile||KEY,JSON.stringify(this.profile?{state:S,snap:this.snap,ledger:this.ledger}:S))},
@@ -14211,6 +14211,12 @@ ACT['ss-access']=async(_button,id)=>{
    ' · фінансові зв’язки: '+data.financeLinks+' · джерела меню: '+data.menuLinks)+'</p>';
   if(CFG.shoppingFinal){
    const rows=ssListRows(id);
+   const directPayments=CFG.shoppingHistory&&!ssRestricted(list)?rows.filter(row=>row.shoppingReceipt&&row.txId):[];
+   if(directPayments.length)preview+=renovationHidden('operation',crypto.randomUUID())+
+    homeSelect('Оплата історичного чека','historicalReceipt',directPayments.map(row=>
+     ['shop:'+row.id,[row.shoppingReceipt.date,row.shoppingReceipt.store||row.name,
+      money(row.shoppingReceipt.total,row.shoppingReceipt.currency)].filter(Boolean).join(' · ')]),'','Оберіть чек для звірки')+
+    '<p class="f-wide sub">Переноситься лише точне посилання на проведену особисту оплату. Учасники бачитимуть статус оплати. Операція та її рахунок залишаться в особистих фінансах.</p>';
    preview+='<details class="f-wide"><summary>Позиції та історичні зв’язки</summary>'+rows.map(row=>{
     const movement=!!(row.inventoryId||row.shoppingPurchase||row.shoppingReturns?.length);
     const localFinance=!!(row.txId||row.shoppingRefund||row.shoppingExchange);
@@ -14253,7 +14259,10 @@ FORMS['ss-access']=async(fd,form)=>{
   try{
    if(!await ask('Застосувати вибрані дозволи? Учасники поза списком втратять доступ.','Підтвердити')||
      profile!==profileIdentity())return;
-   const {error}=await Cloud.sb.rpc('mp_shopping_access_apply',{p_household:Cloud.hh.id,p_list:'templates:'+id,p_revision:revision,p_roles:access,p_review:fd.get('review')});
+   const receipt=CFG.shoppingHistory?fd.get('historicalReceipt'):null;
+   const args={p_household:Cloud.hh.id,p_list:'templates:'+id,p_revision:revision,p_roles:access,p_review:fd.get('review')};
+   const {error}=await Cloud.sb.rpc(receipt?'mp_shopping_migrate_payment':'mp_shopping_access_apply',
+    receipt?{...args,p_receipt:receipt,p_operation:fd.get('operation')}:args);
    if(profile!==profileIdentity())return;
    if(error)return homeFail(error.code==='40001'?'Список змінено. Відкрийте перевірку знову.':
     'Доступ не змінено. Перевірте спільні зв’язки та історію позицій.');
@@ -15238,9 +15247,10 @@ ACT['ss-exchange-lines']=async(_button,id)=>{
    const sourceLine='shop:'+line.id,lineRevision=Cloud.snap[sourceLine]?.revision;
    if(!lineRevision)return null;
    const state=await ssBatchRpc('mp_shopping_link_summary',{p_shop:sourceLine});
-   if(state.returned!=='0')return null;
+   const stored=find(ssRows(),line.id);
+   if(stored?.shoppingLegacyReturns||stored?.shoppingReturns)return null;
    return {line:line.id,label:line.name||find(ssRows(),line.id)?.name||'Позиція чека',
-    revision:lineRevision,operation:crypto.randomUUID(),lots:state.availableLots.filter(lot=>Cloud.snap[lot.stock]?.revision)
+    returned:state.returned,revision:lineRevision,operation:crypto.randomUUID(),lots:state.availableLots.filter(lot=>Cloud.snap[lot.stock]?.revision)
      .map(lot=>({...lot,revision:Cloud.snap[lot.stock].revision})),unit:state.unit};
   }));
   if(profile!==profileIdentity()||find(ssRows(),id)!==row)return;
@@ -15249,6 +15259,7 @@ ACT['ss-exchange-lines']=async(_button,id)=>{
   const choices=ssLinkChoices(row,'stock');
   const stockRevisions=Object.fromEntries(choices.map(([key])=>[key,Cloud.snap[key]?.revision]));
   const fields=returns.map((line,i)=>'<fieldset class="f-wide"><legend>'+esc(line.label)+'</legend>'+
+   (line.returned!=='0'?'<p>'+esc('Раніше повернено '+inventory.format(BigInt(line.returned))+' '+line.unit+'. Вкажіть лише нове повернення.')+'</p>':'')+
    line.lots.map((lot,j)=>homeInput(esc('Партія '+(j+1)+' · '+line.unit),'return:'+i+':'+j,'','text','inputmode="decimal"')).join('')+
    '</fieldset>').join('');
   const replacements=Array.from({length:5},(_,i)=>'<fieldset class="f-wide"><legend>Заміна '+(i+1)+'</legend>'+
@@ -15258,7 +15269,8 @@ ACT['ss-exchange-lines']=async(_button,id)=>{
   openModal('Обмін позицій чека',utilityForm('ss-exchange-lines',renovationHidden('id',id)+
    renovationHidden('exchange',crypto.randomUUID())+renovationHidden('revision',revision)+
    renovationHidden('date',today())+renovationHidden('returns',JSON.stringify(returns))+
-   renovationHidden('stockRevisions',JSON.stringify(stockRevisions))+fields+replacements,
+   renovationHidden('stockRevisions',JSON.stringify(stockRevisions))+
+   '<p class="f-wide sub">На чек можна оформити один обмін. Раніше повернені одиниці не зараховуються повторно. Для старих повернень без партії потрібна ручна звірка.</p>'+fields+replacements,
    'Підтвердити повернення для обміну'));
  }catch(_){if(profile===profileIdentity())homeFail('Не вдалося відкрити обмін. Синхронізуйте список.')}
 };

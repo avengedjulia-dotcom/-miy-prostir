@@ -175,7 +175,7 @@ start_batch() {
 select public.mp_exchange_batch_start(
  '20000000-0000-4000-8000-000000000001','shop:race-batch','30000000-0000-4000-8000-000000000014',1,
  '[{"line":"race-batch","revision":1,"operation":"30000000-0000-4000-8000-000000000015","stock":"homeItems:race-batch-stock","stockRevision":2,"parts":[{"lot":"$batch_lot","quantity":"4000000"}]}]',
- '[{"stock":"homeItems:race-new","revision":1,"quantity":"4000000","price":"40000"}]','2026-12-09')->>'returnedValue';
+ '[{"stock":"homeItems:race-new","revision":1,"quantity":"4000000","price":"42000"}]','2026-12-09')->>'returnedValue';
 SQL
 }
 return_batch() {
@@ -196,6 +196,67 @@ grep -q 23514 "$scratch/b"
 [[ $({ actor 1; start_batch; } | psql | tail -1) == 40000 ]]
 [[ $(psql -c "select count(*) from public.mp_shopping_links where shop_id='shop:race-batch' and mode='return'") == 1 ]]
 echo 'PostgreSQL 16: a partial exchange and ordinary return race use the stock once; the stale return and overdraw after refresh are both rejected'
+{ actor 1; cat <<'SQL'
+select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001','[
+ {"id":"finTx:race-surcharge","kind":"finTx","data":{"id":"race-surcharge","type":"expense","date":"2026-12-09","cur":"UAH","amount":2000,"accId":"race-account"},"private":true,"deleted":false}
+]');
+SQL
+} | psql >"$scratch/settlement"
+
+pay_batch() {
+ printf "select public.mp_exchange_batch_finish('20000000-0000-4000-8000-000000000001','shop:race-batch','30000000-0000-4000-8000-000000000014','payment',null,'finTx:race-surcharge',1)->>'paid';\n"
+}
+race_a pay_batch &
+a=$!
+wait_for_lock_holder
+{ actor 1; pay_batch; } | psql >"$scratch/b" 2>&1
+wait "$a"
+grep -qx true "$scratch/a"
+grep -qx true "$scratch/b"
+[[ $(psql -c "select count(*) from public.mp_protected_exchange_batches where payment_id='finTx:race-surcharge'") == 1 ]]
+[[ $({ actor 1; pay_batch; } | psql | tail -1) == true ]]
+echo 'PostgreSQL 16: two connections settle the same surcharge once; retry after commit returns paid'
+
+{ actor 1; cat <<'SQL'
+select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001','[
+ {"id":"shop:race-credit","kind":"shop","data":{"id":"race-credit","name":"Batch original","list":"bought","qty":"5 шт","shoppingListId":"race","shoppingReceiptId":"race-credit","shoppingReceipt":{"currency":"UAH","date":"2026-12-09","total":50000,"lines":[{"id":"race-credit","net":50000}]}},"private":false,"deleted":false},
+ {"id":"homeItems:race-credit-stock","kind":"homeItems","data":{"id":"race-credit-stock","title":"Batch original","inventory":{"group":"house","unit":"шт","moves":[]}},"private":false,"deleted":false},
+ {"id":"finTx:race-credit-expense","kind":"finTx","data":{"id":"race-credit-expense","type":"expense","date":"2026-12-09","cur":"UAH","amount":50000,"accId":"race-account"},"private":true,"deleted":false}
+]');
+select public.mp_shopping_link_commit('20000000-0000-4000-8000-000000000001','shop:race-credit','payment','finTx:race-credit-expense','30000000-0000-4000-8000-000000000022',1,1,null,null);
+select public.mp_shopping_link_commit('20000000-0000-4000-8000-000000000001','shop:race-credit','stock','homeItems:race-credit-stock','30000000-0000-4000-8000-000000000023',1,1,'5000000','2026-12-09');
+SQL
+} | psql >"$scratch/batch"
+credit_lot=$(psql -c "select move_id from public.mp_shopping_links where shop_id='shop:race-credit' and mode='stock'")
+[[ $credit_lot =~ ^[0-9a-f-]{36}$ ]]
+start_credit() {
+ cat <<SQL
+select public.mp_exchange_batch_start(
+ '20000000-0000-4000-8000-000000000001','shop:race-credit','30000000-0000-4000-8000-000000000024',1,
+ '[{"line":"race-credit","revision":1,"operation":"30000000-0000-4000-8000-000000000025","stock":"homeItems:race-credit-stock","stockRevision":2,"parts":[{"lot":"$credit_lot","quantity":"4000000"}]}]',
+ '[{"stock":"homeItems:race-new","revision":1,"quantity":"4000000","price":"38000"}]','2026-12-09')->>'returnedValue';
+SQL
+}
+{ actor 1; start_credit; cat <<'SQL'
+select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001','[
+ {"id":"finTx:race-refund","kind":"finTx","data":{"id":"race-refund","type":"refund","date":"2026-12-09","cur":"UAH","amount":2000,"accId":"race-account","refundOf":"race-credit-expense"},"private":true,"deleted":false}
+]');
+SQL
+} | psql >"$scratch/refund"
+credit_payment() {
+ echo "select public.mp_exchange_batch_finish('20000000-0000-4000-8000-000000000001','shop:race-credit','30000000-0000-4000-8000-000000000024','payment',null,'finTx:race-refund',1)->>'paid';"
+}
+race_a credit_payment &
+a=$!
+wait_for_lock_holder
+{ actor 1; credit_payment; } | psql >"$scratch/b" 2>&1
+wait "$a"
+grep -qx true "$scratch/a"
+grep -qx true "$scratch/b"
+[[ $(psql -c "select count(*) from public.mp_protected_exchange_batches where payment_id='finTx:race-refund'") == 1 ]]
+[[ $({ actor 1; credit_payment; } | psql | tail -1) == true ]]
+echo 'PostgreSQL 16: two connections settle the same refund once; retry after commit returns paid'
+
 revoke_access() {
  cat <<'SQL'
 select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001','[
@@ -203,15 +264,80 @@ select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001','[
 ]');
 SQL
 }
-race_a revoke_access &
+{ actor 1; cat <<'SQL'
+select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001','[
+ {"id":"shop:race-revoke","kind":"shop","data":{"id":"race-revoke","name":"Batch original","list":"bought","qty":"5 шт","shoppingListId":"race","shoppingReceiptId":"race-revoke","shoppingReceipt":{"currency":"UAH","date":"2026-12-09","total":50000,"lines":[{"id":"race-revoke","net":50000}]}},"private":false,"deleted":false},
+ {"id":"homeItems:race-revoke-stock","kind":"homeItems","data":{"id":"race-revoke-stock","title":"Batch original","inventory":{"group":"house","unit":"шт","moves":[]}},"private":false,"deleted":false},
+ {"id":"finTx:race-revoke-expense","kind":"finTx","data":{"id":"race-revoke-expense","type":"expense","date":"2026-12-09","cur":"UAH","amount":50000,"accId":"race-account"},"private":true,"deleted":false}
+]');
+select public.mp_shopping_link_commit('20000000-0000-4000-8000-000000000001','shop:race-revoke','payment','finTx:race-revoke-expense','30000000-0000-4000-8000-000000000032',1,1,null,null);
+select public.mp_shopping_link_commit('20000000-0000-4000-8000-000000000001','shop:race-revoke','stock','homeItems:race-revoke-stock','30000000-0000-4000-8000-000000000033',1,1,'5000000','2026-12-09');
+SQL
+} | psql >"$scratch/batch"
+revocable_lot=$(psql -c "select move_id from public.mp_shopping_links where shop_id='shop:race-revoke' and mode='stock'")
+[[ $revocable_lot =~ ^[0-9a-f-]{36}$ ]]
+start_revocable() {
+ cat <<SQL
+select public.mp_exchange_batch_start(
+ '20000000-0000-4000-8000-000000000001','shop:race-revoke','30000000-0000-4000-8000-000000000034',1,
+ '[{"line":"race-revoke","revision":1,"operation":"30000000-0000-4000-8000-000000000035","stock":"homeItems:race-revoke-stock","stockRevision":2,"parts":[{"lot":"$revocable_lot","quantity":"4000000"}]}]',
+ '[{"stock":"homeItems:race-new","revision":1,"quantity":"4000000","price":"38000"}]','2026-12-09')->>'returnedValue';
+SQL
+}
+start_revocable_as_b() { actor 2; start_revocable; }
+race_a start_revocable_as_b &
 a=$!
 wait_for_lock_holder
-if { actor 2; acquire revoke-need 3; } | psql -v VERBOSITY=verbose >"$scratch/b" 2>&1; then
- echo 'Revoked acquisition unexpectedly accepted'; exit 1
+{ actor 1; revoke_access; } | psql >"$scratch/b" 2>&1
+wait "$a"
+grep -qx 40000 "$scratch/a"
+[[ $(psql -c "select count(*) from public.mp_shopping_links where shop_id='shop:race-revoke' and mode='return'") == 1 ]]
+if { actor 2; start_revocable; } | psql -v VERBOSITY=verbose >"$scratch/b" 2>&1; then
+ echo 'Previously accepted exchange was writable after revocation'; exit 1
+fi
+grep -q 42501 "$scratch/b"
+# Restore the editor role for the reverse-order test below.
+{ actor 1; revoke_access | sed 's/"access":{}/"access":{"10000000-0000-4000-8000-000000000002":"editor"}/; s/"expected":1/"expected":2/'; } | psql >"$scratch/b" 2>&1
+revoke_again() { revoke_access | sed 's/"expected":1/"expected":3/'; }
+race_a revoke_again &
+a=$!
+wait_for_lock_holder
+if { actor 2; start_credit; } | psql -v VERBOSITY=verbose >"$scratch/b" 2>&1; then
+ echo 'Revoked exchange unexpectedly accepted'; exit 1
 fi
 wait "$a"
 grep -q 42501 "$scratch/b"
 [[ $(psql -c "select count(*) from public.mp_shopping_links where mode='acquire'") == 2 ]]
 [[ $(psql -c "select count(*) from public.items where kind='shop' and data->>'inventoryId'='race-stock'") == 1 ]]
-echo 'PostgreSQL 16: independent connections verified acquisition conflict, replay, simultaneous refill and revocation during a purchase'
+echo 'PostgreSQL 16: independent connections verified acquisition conflict, replay, simultaneous refill and both exchange/revocation orders'
 echo 'PostgreSQL 16: concurrent menu purchase and date change reject stale forecasts; retry preserves 200 g acquired and 300 g open'
+
+# Server-side recovery is exercised separately from browser profile encryption.
+# The disposable second database has no network access and shares only local roles.
+docker exec "$container" pg_dump -U postgres -Fc postgres >"$scratch/server.dump"
+psql -c 'create database shopping_restore' >/dev/null
+docker exec -i "$container" pg_restore -U postgres -d shopping_restore --exit-on-error <"$scratch/server.dump"
+graph_digest() {
+ psql -d "$1" <<'SQL'
+select md5(string_agg(to_jsonb(r)::text, '|' order by household_id,id)) from public.items r;
+select md5(string_agg(to_jsonb(s)::text, '|' order by household_id,item_id)) from public.mp_shopping_access_scope s;
+select md5(string_agg(to_jsonb(l)::text, '|' order by household_id,operation)) from public.mp_shopping_links l;
+select md5(string_agg(to_jsonb(b)::text, '|' order by household_id,id)) from public.mp_protected_exchange_batches b;
+select md5(string_agg(to_jsonb(n)::text, '|' order by household_id,operation)) from public.mp_menu_need_adjustments n;
+select md5(string_agg(to_jsonb(m)::text, '|' order by household_id,user_id)) from public.members m;
+SQL
+}
+[[ "$(graph_digest postgres)" == "$(graph_digest shopping_restore)" ]]
+batch_view() {
+ printf "select public.mp_exchange_batch_view('20000000-0000-4000-8000-000000000001','shop:race-batch')->>'paid';\n"
+}
+[[ $({ actor 1; batch_view; } | psql -d shopping_restore | tail -1) == true ]]
+if { actor 2; batch_view; } | psql -d shopping_restore -v VERBOSITY=verbose >"$scratch/b" 2>&1; then
+ echo 'Revoked exchange unexpectedly visible in restored database'; exit 1
+fi
+grep -q 42501 "$scratch/b"
+if { actor 2; pay_batch; } | psql -d shopping_restore -v VERBOSITY=verbose >"$scratch/b" 2>&1; then
+ echo 'Revoked exchange unexpectedly writable in restored database'; exit 1
+fi
+grep -q 42501 "$scratch/b"
+echo 'PostgreSQL 16: server dump restored byte-equivalent logical snapshots of records, ACL, purchases, exchange and reconciliation journals; revocation still applies'

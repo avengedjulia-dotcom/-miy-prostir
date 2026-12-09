@@ -999,6 +999,8 @@ try {
  await load('supabase-stage56-shopping-exchange-lines.sql');
  await load('supabase-stage56-shopping-settlement.sql');
  await load('supabase-stage56-shopping-exchange-lines.sql');
+ await load('supabase-stage56-shopping-history.sql');
+ await load('supabase-stage56-shopping-history.sql');
  await as(0);
  const cheaperPurchase=item('shop','cheaper-purchase',{...finalPurchase.data,shoppingReceiptId:'cheaper-purchase',
   shoppingReceipt:{currency:'UAH',date,total:80000,lines:[{id:'cheaper-purchase',net:80000}]}});
@@ -1170,6 +1172,17 @@ try {
  const settledRefund=await finishBatch(partialBatch,'payment',null,partialRefund.id,1);
  assert.equal(settledRefund.paid,true);
  assert.deepEqual(await finishBatch(partialBatch,'payment',null,partialRefund.id,1),settledRefund);
+ const priorBatch=await batchFixture('batch-prior-return',280);
+ const priorPart=JSON.stringify([{lot:priorBatch.lot,quantity:'2000000'}]);
+ await db.query('select public.mp_shopping_return_stock($1,$2,$3,$4,1,2,$5,$6)',
+  [house,priorBatch.root.id,priorBatch.originalStock.id,finalKey(285),priorPart,date]);
+ const priorReplacement=[{stock:secondReplacement.id,revision:1,quantity:'2000000',price:'24000'}];
+ await assert.rejects(beginBatch(priorBatch,'4000000',priorReplacement,3),{code:'23514'});
+ const afterPrior=await beginBatch(priorBatch,'2000000',priorReplacement,3);
+ assert.equal(afterPrior.returnedValue,'24000');
+ assert.equal(afterPrior.adjustment,'0');
+ const priorStock=(await read()).rows.find(row=>row.id===priorBatch.originalStock.id);
+ assert.deepEqual(priorStock.data.inventory.moves.filter(move=>move.kind==='decrease').map(move=>move.qty),['2000000','2000000']);
  const twoSource=await batchFixture('batch-two-source',260);
  const secondLot=(await db.query('select public.mp_shopping_link_commit($1,$2,$3,$4,$5,1,2,$6,$7) data',
   [house,twoSource.secondLine.id,'stock',twoSource.originalStock.id,finalKey(264),'1000000',date])).rows[0].data.availableLots[0].id;
@@ -1183,6 +1196,43 @@ try {
  assert.equal(twoSourceState.adjustment,'0');
  assert.equal(twoSourceState.paid,true);
  console.log('Protected exchange batches: 1000 receipt, 600 returned, 750 replacement, 150 surcharge; partial 2/5, reservations, refund, replay, A/B/C/D');
+ const migrationList=item('templates','direct-history-list',{name:'Historical payment list',shoppingList:{}});
+ const historicalPayment=item('finTx','direct-history-payment',{type:'expense',date,cur:'UAH',amount:13300,accId:'exchange-account'},{private:true});
+ const historyRecord=item('shop','direct-history-receipt',{list:'bought',name:'Historical receipt',
+  shoppingListId:migrationList.data.id,shoppingReceiptId:'direct-history-receipt',txId:historicalPayment.data.id,
+  shoppingReceipt:{currency:'UAH',date,total:13300,lines:[{id:'direct-history-receipt',net:13300}]}});
+ await write(migrationList,historicalPayment,historyRecord);
+ const migratePayment=(review,key=290,receipt=historyRecord.id)=>db.query(
+  'select public.mp_shopping_migrate_payment($1,$2,$3,1,$4,$5,$6)',
+  [house,migrationList.id,receipt,JSON.stringify({[users[1]]:'viewer'}),review,finalKey(key)]);
+ await assert.rejects(migratePayment('stale'),{code:'40001'});
+ await assert.rejects(migratePayment((await historicPreview(migrationList)).review,290,fullBatch.root.id),{code:'23514'});
+ const historicalReview=(await historicPreview(migrationList)).review;
+ await migratePayment(historicalReview);
+ await migratePayment(historicalReview);
+ assert.deepEqual((await read()).rows.find(row=>row.id===historicalPayment.id).data,historicalPayment.data);
+ await as(1);
+ const migratedHistory=(await read()).rows;
+ assert.deepEqual(migratedHistory.find(row=>row.id===historyRecord.id).data.shoppingReceipt,historyRecord.data.shoppingReceipt);
+ assert.equal(migratedHistory.find(row=>row.id===historyRecord.id).data.txId,undefined);
+ assert.ok(!migratedHistory.some(row=>row.id===historicalPayment.id));
+ assert.equal((await db.query('select public.mp_shopping_link_summary($1,$2) data',[house,historyRecord.id])).rows[0].data.paid,true);
+ await as(0);
+ const rollbackList=item('templates','rollback-history-list',{name:'Rollback history',shoppingList:{}});
+ const rollbackReceipt=item('shop','rollback-history-receipt',{...historyRecord.data,
+  shoppingListId:rollbackList.data.id,shoppingReceiptId:'rollback-history-receipt',
+  shoppingReceipt:{currency:'UAH',date,total:14400,lines:[{id:'rollback-history-receipt',net:14400}]}});
+ await write(rollbackList,rollbackReceipt);
+ const rollbackReview=(await historicPreview(rollbackList)).review;
+ await assert.rejects(db.query('select public.mp_shopping_migrate_payment($1,$2,$3,1,$4,$5,$6)',
+  [house,rollbackList.id,rollbackReceipt.id,JSON.stringify({[users[1]]:'viewer'}),rollbackReview,finalKey(291)]),{code:'23514'});
+ assert.equal((await historicPreview(rollbackList)).review,rollbackReview);
+ await as(3);
+ const afterRollback=(await read()).rows;
+ assert.equal(afterRollback.find(row=>row.id===rollbackReceipt.id).data.txId,historicalPayment.data.id);
+ assert.equal(afterRollback.find(row=>row.id===rollbackList.id).data.shoppingList.access,undefined);
+ await as(0);
+ console.log('Shopping history: exact private payment migration, stale review, unrelated receipt denial and no duplicate on replay');
  console.log('Shopping settlement SQL: 800-650 refund, original receipt, idempotence, private roles, 500-200 adjustment and zero clamp');
 
  if(process.env.MP_LINKS_CHROMIUM_URL){
@@ -1224,13 +1274,14 @@ try {
      if(url.origin!==new URL(base).origin)return route.abort();
      if(url.pathname==='/'&&route.request().isNavigationRequest())return route.fulfill({contentType:'text/html',body:source});
      if(url.pathname==='/config.js')return route.fulfill({contentType:'text/javascript',
-      body:'window.MP_CONFIG={shoppingACL:true,smartShopping:true,shoppingLinks:true,shoppingFinal:true,shoppingSettlement:true,shoppingExchangeLines:true};'});
+      body:'window.MP_CONFIG={shoppingACL:true,smartShopping:true,shoppingLinks:true,shoppingFinal:true,shoppingSettlement:true,shoppingExchangeLines:true,shoppingHistory:true};'});
      return route.continue();
     });
     const page=await context.newPage();
     page.setDefaultTimeout(8000);
     await page.exposeFunction('__exchangeRead',(name,args)=>withActor(index,async()=>{
      if(name==='mp_protected_menu_status')return (await db.query('select public.mp_protected_menu_status($1,$2,$3) data',[house,args.p_list,args.p_menu])).rows[0].data;
+     if(name==='mp_shopping_access_preview')return (await db.query('select public.mp_shopping_access_preview($1,$2) data',[house,args.p_list])).rows[0].data;
      if(name==='fixture-snapshot')return (await read()).rows;
      if(name==='mp_shopping_link_summary')return (await db.query('select public.mp_shopping_link_summary($1,$2) data',[house,args.p_shop])).rows[0].data;
      if(name==='mp_exchange_batch_start')return (await db.query('select public.mp_exchange_batch_start($1,$2,$3,$4,$5,$6,$7) data',
@@ -1280,6 +1331,16 @@ try {
      await page.keyboard.press('Escape');
     }
     await page.locator('[data-act="ss-tab"][data-v="lists"]').click();
+    if(index===0){
+     await page.locator('[data-act="ss-list-open"][data-id="rollback-history-list"]').click();
+     await page.locator('[data-act="ss-access"][data-id="rollback-history-list"]').click();
+     await modal.getByText(/Оплата історичного чека/).waitFor();
+     assert.equal(await modal.locator('select[name="historicalReceipt"] option').count(),2);
+     assert.ok(!(await modal.innerText()).includes('direct-history-payment'));
+     if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+'/desktop-history-review.png'});
+     await page.keyboard.press('Escape');
+     await page.locator('[data-act="ss-tab"][data-v="lists"]').click();
+    }
     await page.locator('[data-act="ss-list-open"][data-id="final-list"]').click();
     await page.locator('[data-act="ss-menu-need"][data-id="final-list"]').click();
     const previewOption=page.locator('[data-form="ss-menu-calculate"] option[value="menu:final-preview-menu"]');
