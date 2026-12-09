@@ -2171,7 +2171,7 @@ const recordFingerprint=(data,priv)=>{
 const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const authReturnUrl=()=>new URL('./',location.href).href;
-const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homePets:c.homePets===true,homeRecipes:c.homeRecipes===true,homeMealPlans:c.homeMealPlans===true,smartShopping:c.smartShopping===true,shoppingACL:c.shoppingACL===true,shoppingLinks:c.shoppingLinks===true,shoppingFinal:c.shoppingFinal===true,homeInventory:c.homeInventory===true,homePlants:c.homePlants===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,homeUtilities:c.homeUtilities===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
+const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homePets:c.homePets===true,homeRecipes:c.homeRecipes===true,homeMealPlans:c.homeMealPlans===true,smartShopping:c.smartShopping===true,shoppingACL:c.shoppingACL===true,shoppingLinks:c.shoppingLinks===true,shoppingFinal:c.shoppingFinal===true,shoppingSettlement:c.shoppingSettlement===true,homeInventory:c.homeInventory===true,homePlants:c.homePlants===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,homeUtilities:c.homeUtilities===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
 const SYNC_TXT={local:'Лише цей пристрій',out:'Не виконано вхід',nohh:'Без родини',ok:'Синхронізовано',sync:'Синхронізація…',offline:'Офлайн — зміни збережуться',err:'Помилка синхронізації',boot:'Підключення…'};
 const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:null,conflicts:[],profile:null,bootId:0,timer:null,running:null,chan:null,pendingJoin:'',lastErr:'',
  storeLocal(){localStorage.setItem(this.profile||KEY,JSON.stringify(this.profile?{state:S,snap:this.snap,ledger:this.ledger}:S))},
@@ -15071,16 +15071,19 @@ FORMS['ss-menu-calculate']=async fd=>{
  if(profile!==profileIdentity()||!Cloud.hh||!CFG.shoppingFinal||!list||!ssRestricted(list)||!menu?.startsWith('menu:'))return;
  const forecast=ssMenuForecast(menu.slice(5));
  if(!forecast)return homeFail('Запланована страва недоступна');
- const {data:known,error}=await Cloud.sb.rpc('mp_protected_menu_status',{p_household:Cloud.hh.id,p_list:'templates:'+id,p_menu:menu});
+ const {data:known,error}=await Cloud.sb.rpc(CFG.shoppingSettlement?'mp_protected_menu_review':'mp_protected_menu_status',{p_household:Cloud.hh.id,p_list:'templates:'+id,p_menu:menu});
  if(profile!==profileIdentity()||!find(ssLists(),id))return;
  if(error)return homeFail('Синхронізуйте наявні потреби перед розрахунком');
  openModal('Розрахована потреба',forecast.products.map(line=>{
   const product='homeItems:'+line.stock.id,prior=known.find(item=>item.product===product);
   const detail='<p>'+esc(line.stock.title+' · потрібно '+invShow(line.stock,line.need)+' · підтверджено запасом '+
    invShow(line.stock,line.covered)+' · бракує '+invShow(line.stock,line.missing))+'</p>';
-  if(prior)return detail+'<p>'+esc('Потребу вже створено: '+prior.planned+' · придбано '+
-   invShow(line.stock,BigInt(prior.acquired))+' · залишок після перерахунку '+invShow(line.stock,line.missing>BigInt(prior.acquired)?
-    line.missing-BigInt(prior.acquired):0n))+'</p>';
+  if(prior){
+   const pending=BigInt(prior.unstocked??prior.acquired),remaining=line.missing>pending?line.missing-pending:0n;
+   return detail+'<p>'+esc('Було відкрито: '+prior.planned+' · ще не оприбутковано '+invShow(line.stock,pending)+
+    ' · пропонується '+invShow(line.stock,remaining))+'</p>'+
+    (CFG.shoppingSettlement&&!line.review?ssNeedAdjustForm(id,menu,product,prior.revision,line.missing):'');
+  }
   if(line.review)return detail+'<p>Перевірте невідомий або непідтверджений запас.</p>';
   if(!line.missing)return detail;
   return detail+utilityForm('ss-menu-need',renovationHidden('id',id)+renovationHidden('menu',menu)+renovationHidden('product',product)+
@@ -15089,8 +15092,32 @@ FORMS['ss-menu-calculate']=async fd=>{
  }).join('')+forecast.issues.map(issue=>'<p>'+esc((issue.name||'Інгредієнт')+' · '+(mpIssues[issue.reason]||'Потребує перевірки'))+'</p>').join('')+
  known.filter(item=>!forecast.products.some(line=>'homeItems:'+line.stock.id===item.product)).map(item=>{
   const stock=invRow(String(item.product).slice('homeItems:'.length));
-  return '<p>'+esc((stock?.title||'Наявна позиція')+' · '+item.planned+' · без активного нового розрахунку. Історію збережено.')+'</p>';
+  return '<p>'+esc((stock?.title||'Наявна позиція')+' · '+item.planned+' · без активного нового розрахунку. Історію збережено.')+'</p>'+
+   (CFG.shoppingSettlement&&mpData(mpRow(menu.slice(5))).status==='cancelled'?ssNeedAdjustForm(id,menu,item.product,item.revision,0n):'');
  }).join('')+(!forecast.products.length&&!forecast.issues.length&&!known.length?'<p>Немає активної розраховуваної потреби.</p>':''));
+};
+function ssNeedAdjustForm(list,menu,product,revision,shortage){
+ return utilityForm('ss-need-adjust',renovationHidden('list',list)+renovationHidden('menu',menu)+
+  renovationHidden('product',product)+renovationHidden('revision',revision)+renovationHidden('shortage',String(shortage))+
+  renovationHidden('operation',crypto.randomUUID()),'Застосувати перерахунок');
+}
+FORMS['ss-need-adjust']=async(fd,form)=>{
+ const profile=fd.get('profile'),menu=fd.get('menu'),product=fd.get('product'),dish=mpRow(menu?.slice(5));
+ if(form.dataset.busy||profile!==profileIdentity()||!Cloud.hh||!CFG.shoppingSettlement||!dish||!product)return;
+ const exact=ssMenuForecast(dish.id)?.products.find(line=>'homeItems:'+line.stock.id===product);
+ const shortage=mpData(dish).status==='cancelled'?0n:exact&&!exact.review?exact.missing:null;
+ if(shortage===null||String(shortage)!==fd.get('shortage'))return homeFail('Розрахунок змінився. Відкрийте його знову.');
+ form.dataset.busy='1';
+ try{
+  const {error}=await Cloud.sb.rpc('mp_reconcile_protected_need',{p_household:Cloud.hh.id,p_list:'templates:'+fd.get('list'),
+   p_menu:menu,p_product:product,p_operation:fd.get('operation'),p_menu_revision:Cloud.snap[menu]?.revision,
+   p_product_revision:Cloud.snap[product]?.revision,p_need_revision:Number(fd.get('revision')),p_shortage:String(shortage)});
+  if(profile!==profileIdentity())return;
+  if(error)return homeFail('Потребу змінено або її треба звірити. Синхронізуйте записи.');
+  await Cloud.sync();
+  if(profile===profileIdentity()){closeModal();ACT['ss-list-open'](null,fd.get('list'))}
+ }catch(_){if(profile===profileIdentity())homeFail('Сервер недоступний. Повторіть з цієї форми.')}
+ finally{delete form.dataset.busy}
 };
 ACT['ss-menu-need']=(_button,id)=>{
  const list=find(ssLists(),id);
@@ -15182,9 +15209,10 @@ ACT['ss-exchange-protected']=async(_button,id)=>{
   if(exchange){
    const controls=ssListWritable(list)?
     (!exchange.collected?homeButton('ss-exchange-protected-collect','Підтвердити отримання заміни',id):'')+
-    (!exchange.paid?homeButton('ss-exchange-protected-payment','Пов’язати проведену доплату',id):''):'';
-   return openModal('Захищений обмін','<p>'+esc('Доплата: '+money(Number(exchange.adjustment),exchange.currency))+'</p>'+
-    '<p>'+esc(exchange.paid?'Доплату підтверджено':'Очікує доплати')+' · '+
+    (!exchange.paid?homeButton('ss-exchange-protected-payment',Number(exchange.adjustment)<0?'Пов’язати проведене відшкодування':'Пов’язати проведену доплату',id):''):'';
+   const refund=Number(exchange.adjustment)<0;
+   return openModal('Захищений обмін','<p>'+esc((refund?(exchange.paid?'Відшкодування: ':'Очікуване відшкодування: '):'Доплата: ')+money(Math.abs(Number(exchange.adjustment)),exchange.currency))+'</p>'+
+    '<p>'+esc(refund?(exchange.paid?'Відшкодування підтверджено':'Очікує відшкодування'):(exchange.paid?'Доплату підтверджено':'Очікує доплати'))+' · '+
     esc(exchange.collected?'Заміну отримано':'Очікує отримання')+'</p>'+controls+
     (exchange.replacement?homeButton('ss-link-summary','Оприбуткування заміни',exchange.replacement.slice(5)):''));
   }
@@ -15214,12 +15242,15 @@ ACT['ss-exchange-protected-payment']=async(_button,id)=>{
  try{
   const state=await ssExchangeState(id);
   if(!state||state.paid||profile!==profileIdentity())return;
-  openModal('Проведена доплата',utilityForm('ss-exchange-protected',
+  const refund=Number(state.adjustment)<0;
+  const ops=refund?S.finTx.filter(tx=>searchable('finTx',tx)&&Cloud.isPriv('finTx',tx)&&financeLedger.posted(tx)&&
+   tx.type==='refund'&&tx.cur===state.currency&&tx.amount===Math.abs(Number(state.adjustment))):
+   ssReceiptCandidates({total:Number(state.adjustment),currency:state.currency},true);
+  openModal(refund?'Проведене відшкодування':'Проведена доплата',utilityForm('ss-exchange-protected',
    renovationHidden('id',id)+renovationHidden('exchange',state.id)+renovationHidden('action','payment')+
-   homeSelect('Особиста витрата · '+money(Number(state.adjustment),state.currency),'target',
-    ssReceiptCandidates({total:Number(state.adjustment),currency:state.currency},true)
-     .map(tx=>['finTx:'+tx.id,tx.date+' · '+money(tx.amount,tx.cur)]),'','Оберіть проведену доплату')+
-   '<p class="f-wide sub">Зв’язування підтверджує лише різницю між цінами. Витрата створюється окремо у фінансовому журналі.</p>'));
+   homeSelect((refund?'Особисте відшкодування · ':'Особиста витрата · ')+money(Math.abs(Number(state.adjustment)),state.currency),'target',
+    ops.map(tx=>['finTx:'+tx.id,tx.date+' · '+money(tx.amount,tx.cur)]),'',refund?'Оберіть проведене відшкодування':'Оберіть проведену доплату')+
+   '<p class="f-wide sub">Зв’яжіть проведену операцію з фінансового журналу, щоб підтвердити різницю між цінами.</p>'));
  }catch(_){homeFail('Стан оплати недоступний')}
 };
 FORMS['ss-exchange-protected']=async(fd,form)=>{

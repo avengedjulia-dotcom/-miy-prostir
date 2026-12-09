@@ -963,6 +963,61 @@ try {
  console.log('Shopping final SQL: protected 800+150 exchange, delayed replacement, private roles and two-session refill deduplication');
 
 
+
+ await db.exec('reset role');
+ await load('supabase-stage56-shopping-settlement.sql');
+ await load('supabase-stage56-shopping-settlement.sql');
+ await as(0);
+ const cheaperPurchase=item('shop','cheaper-purchase',{...finalPurchase.data,shoppingReceiptId:'cheaper-purchase',
+  shoppingReceipt:{currency:'UAH',date,total:80000,lines:[{id:'cheaper-purchase',net:80000}]}});
+ const cheaperStock=item('homeItems','cheaper-stock',{title:'Original cheaper scenario',inventory:{group:'house',unit:'шт',moves:[]}});
+ const cheaperExpense=item('finTx','cheaper-expense',{type:'expense',date,cur:'UAH',amount:80000,accId:'exchange-account'},{private:true});
+ const cheaperRefund=item('finTx','cheaper-refund',{type:'refund',date,cur:'UAH',amount:15000,accId:'exchange-account',
+  refundOf:'cheaper-expense'},{private:true});
+ await write(cheaperPurchase,cheaperStock,cheaperExpense,cheaperRefund);
+ const linkCheaper=(mode,target,key,quantity=null,day=null)=>db.query(
+  'select public.mp_shopping_link_commit($1,$2,$3,$4,$5,1,1,$6,$7) data',
+  [house,cheaperPurchase.id,mode,target,finalKey(key),quantity,day]);
+ await linkCheaper('payment',cheaperExpense.id,100);
+ const cheaperArrival=(await linkCheaper('stock',cheaperStock.id,101,'1000000',date)).rows[0].data;
+ await db.query('select public.mp_shopping_return_stock($1,$2,$3,$4,1,2,$5,$6)',[house,cheaperPurchase.id,cheaperStock.id,finalKey(102),
+  JSON.stringify([{lot:cheaperArrival.availableLots[0].id,quantity:'1000000'}]),date]);
+ const settle=async(action,target=null,qty=null,price=null)=>db.query(
+  'select public.mp_protected_exchange($1,$2,$3,$4,1,$5,$6,$7,$8) data',[house,cheaperPurchase.id,finalKey(103),action,target,
+   (await read()).rows.find(row=>row.id===target)?.revision??null,qty,price]);
+ const pendingRefund=(await settle('start',replacementStock.id,'1000000','65000')).rows[0].data;
+ assert.equal(pendingRefund.adjustment,'-15000');
+ assert.equal(pendingRefund.paid,false);
+ await assert.rejects(settle('payment',cheaperExpense.id),{code:'23514'});
+ const paidRefund=(await settle('payment',cheaperRefund.id)).rows[0].data;
+ assert.equal(paidRefund.paid,true);
+ const alternateExpense=item('finTx','alternate-cheaper-expense',cheaperExpense.data,{private:true});
+ await write(alternateExpense);
+ await assert.rejects(write({...cheaperRefund,expected:1,data:{...cheaperRefund.data,
+  refundOf:'alternate-cheaper-expense'}}),{code:'23514'});
+ assert.deepEqual((await settle('payment',cheaperRefund.id)).rows[0].data,paidRefund);
+ assert.equal((await read()).rows.find(row=>row.id===cheaperPurchase.id).data.shoppingReceipt.total,80000);
+ await as(1);
+ assert.ok(!(await read()).rows.some(row=>row.id===cheaperRefund.id));
+ await as(3);
+ await assert.rejects(db.query('select public.mp_protected_exchange_summary($1,$2)',[house,cheaperPurchase.id]),{code:'42501'});
+ await as(0);
+ const currentPlan=(await read()).rows.find(row=>row.id===planned);
+ const partialMenu=(await db.query('select public.mp_shopping_acquire($1,$2,$3,$4,$5) id',
+  [house,planned,finalKey(104),currentPlan.revision,'200000000'])).rows[0].id;
+ const afterPartial=(await read()).rows.find(row=>row.id===planned);
+ const reconcile=(key,rev,shortage)=>db.query('select public.mp_reconcile_protected_need($1,$2,$3,$4,$5,1,1,$6,$7) qty',
+  [house,bridgeList.id,bridgeMenu.id,bridgeFood.id,finalKey(key),rev,shortage]);
+ assert.equal((await reconcile(105,afterPartial.revision,'500000000')).rows[0].qty,'300 г');
+ assert.equal((await reconcile(105,afterPartial.revision,'500000000')).rows[0].qty,'300 г');
+ await assert.rejects(reconcile(106,afterPartial.revision,'500000000'),{code:'40001'});
+ const afterIncrease=(await read()).rows.find(row=>row.id===planned);
+ assert.equal((await reconcile(107,afterIncrease.revision,'0')).rows[0].qty,'0 г');
+ const afterCancel=(await read()).rows;
+ assert.equal(afterCancel.find(row=>row.id===partialMenu).data.qty,'200 г');
+ assert.equal(afterCancel.find(row=>row.id===planned).data.qty,'0 г');
+ console.log('Shopping settlement SQL: 800-650 refund, original receipt, idempotence, private roles, 500-200 adjustment and zero clamp');
+
  if(process.env.MP_LINKS_CHROMIUM_URL){
   const {chromium}=await import('playwright-core'),base=process.env.MP_LINKS_CHROMIUM_URL;
   await as(0);
@@ -1001,13 +1056,14 @@ try {
      if(url.origin!==new URL(base).origin)return route.abort();
      if(url.pathname==='/'&&route.request().isNavigationRequest())return route.fulfill({contentType:'text/html',body:source});
      if(url.pathname==='/config.js')return route.fulfill({contentType:'text/javascript',
-      body:'window.MP_CONFIG={shoppingACL:true,smartShopping:true,shoppingLinks:true,shoppingFinal:true};'});
+      body:'window.MP_CONFIG={shoppingACL:true,smartShopping:true,shoppingLinks:true,shoppingFinal:true,shoppingSettlement:true};'});
      return route.continue();
     });
     const page=await context.newPage();
     page.setDefaultTimeout(8000);
     await page.exposeFunction('__exchangeRead',(name,args)=>withActor(index,async()=>{
      if(name==='mp_protected_menu_status')return (await db.query('select public.mp_protected_menu_status($1,$2,$3) data',[house,args.p_list,args.p_menu])).rows[0].data;
+     if(name==='mp_protected_menu_review')return (await db.query('select public.mp_protected_menu_review($1,$2,$3) data',[house,args.p_list,args.p_menu])).rows[0].data;
      assert.equal(name,'mp_protected_exchange_summary');
      return (await db.query('select public.mp_protected_exchange_summary($1,$2) data',[house,args.p_source])).rows[0].data;
     }));
@@ -1024,6 +1080,13 @@ try {
     assert.match(text,/150/);
     assert.ok(!text.includes('exchange-account'));
     if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+(index?'/mobile-exchange.png':'/desktop-exchange.png')});
+    await page.keyboard.press('Escape');
+    await page.locator('[data-act="ss-exchange-protected"][data-id="cheaper-purchase"]').click();
+    await modal.getByText(/Відшкодування підтверджено/).waitFor();
+    const refundText=await modal.innerText();
+    assert.match(refundText,/150/);
+    assert.ok(!refundText.includes('exchange-account'));
+    if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+(index?'/mobile-refund-exchange.png':'/desktop-refund-exchange.png')});
     await page.keyboard.press('Escape');
     await page.locator('[data-act="ss-tab"][data-v="lists"]').click();
     await page.locator('[data-act="ss-list-open"][data-id="final-list"]').click();
