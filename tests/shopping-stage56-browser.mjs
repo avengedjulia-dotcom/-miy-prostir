@@ -273,17 +273,22 @@ try{
  await field('daily-backup','password').fill('fictional-shopping-backup');
  const [download]=await Promise.all([page.waitForEvent('download'),page.locator('[data-form="daily-backup"] button').click()]);
  const bytes=await readFile(await download.path());
+ const backupSource=await snapshot();
  const clean=await browser.newContext();
  await clean.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.abort());
  const restored=await clean.newPage();
  await restored.goto(base+'#shop');
- await restored.evaluate(()=>document.querySelector('#setBtn').click());
- await restored.locator('#mb [data-act="export"]').click();
- await restored.locator('#mb [data-act="daily-backup"]').click();
- await restored.locator('[data-form="daily-restore"] [name="file"]').setInputFiles({name:'shopping.json',mimeType:'application/json',buffer:bytes});
- await restored.locator('[data-form="daily-restore"] [name="password"]').fill('fictional-shopping-backup');
- await restored.locator('[data-form="daily-restore"] button').first().click();
- await restored.locator('#askYes').click();
+ async function restoreCopy(){
+  await restored.evaluate(()=>document.querySelector('#setBtn').click());
+  await restored.locator('#mb [data-act="export"]').click();
+  await restored.locator('#mb [data-act="daily-backup"]').click();
+  await restored.locator('[data-form="daily-restore"] [name="file"]').setInputFiles({name:'shopping.json',mimeType:'application/json',buffer:bytes});
+  await restored.locator('[data-form="daily-restore"] [name="password"]').fill('fictional-shopping-backup');
+  await restored.locator('[data-form="daily-restore"] button').first().click();
+  await restored.locator('#askYes').click();
+  await restored.locator('#modal').waitFor({state:'hidden'});
+ }
+ await restoreCopy();
  await restored.waitForFunction(id=>JSON.parse(localStorage.getItem('miy-prostir-test-v1'))?.shop?.some(row=>row.id===id&&row.shoppingReceipt?.total===25015),anchor.id);
  const restoredState=await restored.evaluate(()=>JSON.parse(localStorage.getItem('miy-prostir-test-v1')));
  assert.equal(restoredState.shop.find(row=>row.id==='legacy').shoppingEvents.length,1);
@@ -291,6 +296,19 @@ try{
  assert.equal(restoredState.shop.find(row=>row.id===child.id).shoppingReturns[0].quantity,'1000000');
  assert.equal(restoredState.shop.find(row=>row.id===pending.id).shoppingReturns[0].parts.length,2);
  assert.ok(restoredState.templates.some(row=>row.name==='Сімейний список'));
+ for(const key of ['shop','homeItems','finTx','finAccounts','recipes','menu','templates']){
+  for(const original of backupSource[key]||[]){
+   const recovered=restoredState[key].find(row=>row.id===original.id);
+   assert.ok(recovered,key+':'+original.id);
+   for(const field of ['shoppingReceipt','shoppingEvents','shoppingReturns','inventory','amount','cur','refundOf','mealPlan']){
+    if(Object.hasOwn(original,field))assert.deepEqual(recovered[field],original[field],key+':'+original.id+':'+field);
+   }
+  }
+ }
+ await restoreCopy();
+ const repeated=await restored.evaluate(()=>JSON.parse(localStorage.getItem('miy-prostir-test-v1')));
+ for(const key of ['shop','homeItems','finTx','finAccounts','recipes','menu','templates'])
+  assert.deepEqual(repeated[key],restoredState[key],key+' changed after repeating restore');
  assert.deepEqual(errors,[]);
  if(process.env.MP_RECEIPT_OCR==='1')console.log('Chromium receipt OCR: real local Tesseract recognizes a PNG receipt and excludes the total from draft lines');
  console.log('Chromium 5.6: aisle order, five-line receipt, exact discount, preserved legacy ID and priority, templates, recurring needs, named list and assignment, partial package purchase and receipt, return, text import, vault lock, offline restart and encrypted restoration');

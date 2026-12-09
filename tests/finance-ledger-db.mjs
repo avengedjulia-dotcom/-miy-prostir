@@ -850,8 +850,12 @@ try {
       restoreDailyBackup(data);
      },
      restoredView(){
+      const widgets=Object.keys(WR).filter(id=>WLINK[id]==='#shop').map(id=>WR[id]());
       return {receipt:ssReceipts().some(row=>row.id==='bridge-purchase'),
+       list:ssLists().some(row=>row.id==='bridge-list'),
        search:recordsFor('shop').some(row=>row.id==='bridge-purchase'),
+       widgets:widgets.some(html=>/bridge-(purchase|list|widget)|Protected cups/.test(html)),
+       shared:!!invRow('bridge-stock'),
        own:recordsFor('notes').some(row=>row.id==='bridge-b-own'),
        pendingWrite:Cloud.diff().some(row=>row.id==='shop:bridge-purchase')};
      }
@@ -886,10 +890,13 @@ try {
     linkedContexts.push({page,index});
    }
    const b=linkedContexts.at(-1).page;
+   await as(0);
+   await write(item('shop','bridge-widget',{list:'all',prio:'high',shoppingListId:'bridge-list',name:'Protected widget fixture'}));
    await as(1);
    const ownNote=item('notes','bridge-b-own',{title:'Own recovery note'},{private:true});
    await write(ownNote);
    await b.evaluate(rows=>window.__linksTest.merge(rows),(await read()).rows);
+   assert.equal((await b.evaluate(()=>window.__linksTest.restoredView())).widgets,true);
    const encrypted=await b.evaluate(()=>window.__linksTest.backup());
    assert.equal(encrypted.includes('Protected cups'),false);
    await as(0);
@@ -904,7 +911,7 @@ try {
    await b.evaluate(copy=>window.__linksTest.restore(copy),encrypted);
    await b.evaluate(rows=>window.__linksTest.merge(rows),currentRows);
    assert.deepEqual(await b.evaluate(()=>window.__linksTest.restoredView()),{
-    receipt:false, search:false, own:true, pendingWrite:false
+    receipt:false, list:false, search:false, widgets:false, shared:true, own:true, pendingWrite:false
    });
    if(process.env.MP_LINKS_SHOTS)await b.screenshot({path:process.env.MP_LINKS_SHOTS+'/mobile-revocation-after-restore.png'});
    console.log('Chromium protected links: separate profiles, projections and revocation after encrypted profile restore');
@@ -1000,7 +1007,9 @@ try {
  await load('supabase-stage56-shopping-settlement.sql');
  await load('supabase-stage56-shopping-exchange-lines.sql');
  await load('supabase-stage56-shopping-history.sql');
+ await load('supabase-stage56-shopping-history-graph.sql');
  await load('supabase-stage56-shopping-history.sql');
+ await load('supabase-stage56-shopping-history-graph.sql');
  await as(0);
  const cheaperPurchase=item('shop','cheaper-purchase',{...finalPurchase.data,shoppingReceiptId:'cheaper-purchase',
   shoppingReceipt:{currency:'UAH',date,total:80000,lines:[{id:'cheaper-purchase',net:80000}]}});
@@ -1233,6 +1242,63 @@ try {
  assert.equal(afterRollback.find(row=>row.id===rollbackList.id).data.shoppingList.access,undefined);
  await as(0);
  console.log('Shopping history: exact private payment migration, stale review, unrelated receipt denial and no duplicate on replay');
+ const graphList=item('templates','history-graph',{name:'History graph',shoppingList:{}});
+ const graphStock=item('homeItems','history-graph-stock',{title:'Historical rice',inventory:{group:'food',unit:'г',moves:[
+  {id:'graph-lot-one',lot:'graph-lot-one',kind:'receive',qty:'200000000',date,actor:users[0],meta:{}},
+  {id:'graph-lot-two',lot:'graph-lot-two',kind:'receive',qty:'300000000',date,actor:users[0],meta:{}},
+  {id:'graph-reserve',lot:'graph-lot-two',kind:'reserve',qty:'50000000',date,actor:users[0]},
+  {id:'graph-return',lot:'graph-lot-one',kind:'decrease',qty:'25000000',date,actor:users[0]}
+ ]}});
+ const graphRecipe=item('recipes','history-graph-recipe',{title:'A private recipe',serves:4,ingredients:[],steps:[],
+  book:{version:1,ingredients:[{id:'rice',name:'Rice',quantity:'600',unit:'г',productId:graphStock.data.id}],steps:[]}});
+ const graphMenu=item('menu','history-graph-dish',{date,meal:'dinner',recipeId:graphRecipe.data.id,
+  mealPlan:{servings:4,status:'planned'}});
+ const graphDemand={source:'meal-plan',key:'stable-need-key',productId:graphStock.data.id,amount:'300000000',
+  unit:'г',list:'all',firstUse:date,dishIds:[graphMenu.data.id]};
+ const graphNeed=item('shop','history-graph-need',{name:'Historical rice',list:'all',qty:'300 г',shoppingListId:graphList.data.id,
+  inventoryId:graphStock.data.id,inventoryNeed:'300000000',mealDemand:graphDemand,shoppingSources:{[graphDemand.key]:graphDemand}});
+ const graphShop=item('shop','history-graph-shop',{name:'Rice',list:'bought',qty:'500 г',shoppingListId:graphList.data.id,
+  inventoryId:graphStock.data.id,shoppingEvents:[
+   {id:'graph-lot-one',productId:graphStock.data.id,amount:'200',unit:'г',actor:users[0]},
+   {id:'graph-lot-two',productId:graphStock.data.id,amount:'300',unit:'г',actor:users[0]}
+  ]});
+ const graphPayment=item('finTx','history-graph-payment',{type:'expense',date,cur:'UAH',amount:9000,accId:'exchange-account'},{private:true});
+ const graphReceipt=item('shop','history-graph-receipt',{list:'bought',name:'Graph receipt',shoppingListId:graphList.data.id,
+  shoppingReceiptId:'history-graph-receipt',txId:graphPayment.data.id,
+  shoppingReceipt:{currency:'UAH',date,total:9000,lines:[{id:'history-graph-receipt',net:9000}]}});
+ await write(graphList,graphStock,graphRecipe,graphMenu,graphNeed,graphShop,graphPayment,graphReceipt);
+ const graphReview=(await historicPreview(graphList)).review;
+ const migrateGraph=(review,key)=>db.query('select public.mp_shopping_history_graph($1,$2,1,$3,$4,$5) count',
+  [house,graphList.id,JSON.stringify({[users[1]]:'viewer'}),review,finalKey(key)]).then(result=>result.rows[0].count);
+ await assert.rejects(migrateGraph('stale',305),{code:'40001'});
+ assert.equal(await migrateGraph(graphReview,306),4);
+ assert.equal(await migrateGraph(graphReview,306),4);
+ const graphRows=(await read()).rows;
+ assert.deepEqual(graphRows.find(row=>row.id===graphStock.id).data,graphStock.data);
+ assert.equal(graphRows.find(row=>row.id===graphStock.id).revision,1);
+ assert.equal(graphRows.find(row=>row.id===graphNeed.id).data.qty,'300 г');
+ await write({...graphRecipe,expected:1,private:true},{...graphMenu,expected:1,private:true});
+ await as(1);
+ const graphShared=(await read()).rows;
+ assert.ok(!graphShared.some(row=>[graphMenu.id,graphRecipe.id].includes(row.id)));
+ assert.doesNotMatch(JSON.stringify(graphShared.find(row=>row.id===graphNeed.id).data),/history-graph-(dish|recipe|stock)/);
+ const graphStockSummary=(await db.query('select public.mp_shopping_link_summary($1,$2) data',[house,graphShop.id])).rows[0].data;
+ assert.equal(graphStockSummary.received,'500000000');
+ assert.equal(graphStockSummary.availableLots.length,2);
+ await as(3);
+ assert.ok(!(await read()).rows.some(row=>row.id===graphShop.id));
+ assert.ok(!graphShared.some(row=>row.id===graphPayment.id));
+ await as(0);
+ const wrongList=item('templates','history-graph-wrong',{name:'Unproven graph',shoppingList:{}});
+ const wrongShop=item('shop','history-graph-wrong-row',{...graphShop.data,shoppingListId:wrongList.data.id,
+  shoppingEvents:[{...graphShop.data.shoppingEvents[0],id:'unknown-movement'}]});
+ await write(wrongList,wrongShop);
+ const wrongReview=(await historicPreview(wrongList)).review;
+ await assert.rejects(db.query('select public.mp_shopping_history_graph($1,$2,1,$3,$4,$5)',
+  [house,wrongList.id,'{}',wrongReview,finalKey(307)]),{code:'23514'});
+ assert.equal((await historicPreview(wrongList)).review,wrongReview);
+ assert.equal((await read()).rows.find(row=>row.id===wrongShop.id).data.inventoryId,graphStock.data.id);
+ console.log('Shopping history graph: two exact stock movements, private menu source, unchanged stock revision, idempotent replay');
  console.log('Shopping settlement SQL: 800-650 refund, original receipt, idempotence, private roles, 500-200 adjustment and zero clamp');
 
  if(process.env.MP_LINKS_CHROMIUM_URL){
@@ -1274,7 +1340,7 @@ try {
      if(url.origin!==new URL(base).origin)return route.abort();
      if(url.pathname==='/'&&route.request().isNavigationRequest())return route.fulfill({contentType:'text/html',body:source});
      if(url.pathname==='/config.js')return route.fulfill({contentType:'text/javascript',
-      body:'window.MP_CONFIG={shoppingACL:true,smartShopping:true,shoppingLinks:true,shoppingFinal:true,shoppingSettlement:true,shoppingExchangeLines:true,shoppingHistory:true};'});
+      body:'window.MP_CONFIG={shoppingACL:true,smartShopping:true,shoppingLinks:true,shoppingFinal:true,shoppingSettlement:true,shoppingExchangeLines:true,shoppingHistory:true,shoppingHistoryGraph:true};'});
      return route.continue();
     });
     const page=await context.newPage();
@@ -1335,6 +1401,7 @@ try {
      await page.locator('[data-act="ss-list-open"][data-id="rollback-history-list"]').click();
      await page.locator('[data-act="ss-access"][data-id="rollback-history-list"]').click();
      await modal.getByText(/Оплата історичного чека/).waitFor();
+     await modal.getByText(/Звірити всі історичні зв’язки/).waitFor();
      assert.equal(await modal.locator('select[name="historicalReceipt"] option').count(),2);
      assert.ok(!(await modal.innerText()).includes('direct-history-payment'));
      if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+'/desktop-history-review.png'});

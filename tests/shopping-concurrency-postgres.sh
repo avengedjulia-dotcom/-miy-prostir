@@ -312,6 +312,22 @@ grep -q 42501 "$scratch/b"
 echo 'PostgreSQL 16: independent connections verified acquisition conflict, replay, simultaneous refill and both exchange/revocation orders'
 echo 'PostgreSQL 16: concurrent menu purchase and date change reject stale forecasts; retry preserves 200 g acquired and 300 g open'
 
+{ actor 1; cat <<'SQL'
+select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001','[
+ {"id":"templates:restore-history","kind":"templates","data":{"id":"restore-history","name":"Restore history","shoppingList":{}},"private":false,"deleted":false},
+ {"id":"homeItems:restore-lot","kind":"homeItems","data":{"id":"restore-lot","title":"Fixture stock","inventory":{"group":"house","unit":"шт","moves":[
+  {"id":"restore-receive","lot":"restore-receive","kind":"receive","date":"2026-12-09","actor":"10000000-0000-4000-8000-000000000001","qty":"1000000","meta":{}}]}},"private":false,"deleted":false},
+ {"id":"shop:restore-purchase","kind":"shop","data":{"id":"restore-purchase","name":"Fixture stock","shoppingListId":"restore-history","list":"bought","qty":"1 шт","inventoryId":"restore-lot","shoppingEvents":[
+  {"id":"restore-receive","amount":"1","unit":"шт","productId":"restore-lot","actor":"10000000-0000-4000-8000-000000000001"}]},"private":false,"deleted":false}
+]');
+select public.mp_shopping_history_graph('20000000-0000-4000-8000-000000000001','templates:restore-history',1,'{}',
+ public.mp_shopping_access_preview('20000000-0000-4000-8000-000000000001','templates:restore-history')->>'review',
+ '30000000-0000-4000-8000-000000000040');
+SQL
+} | psql >"$scratch/restore-history"
+[[ $(tail -1 "$scratch/restore-history") == 1 ]]
+[[ $(psql -c "select revision from public.items where id='homeItems:restore-lot'") == 1 ]]
+
 # Server-side recovery is exercised separately from browser profile encryption.
 # The disposable second database has no network access and shares only local roles.
 docker exec "$container" pg_dump -U postgres -Fc postgres >"$scratch/server.dump"
@@ -323,6 +339,7 @@ select md5(string_agg(to_jsonb(r)::text, '|' order by household_id,id)) from pub
 select md5(string_agg(to_jsonb(s)::text, '|' order by household_id,item_id)) from public.mp_shopping_access_scope s;
 select md5(string_agg(to_jsonb(l)::text, '|' order by household_id,operation)) from public.mp_shopping_links l;
 select md5(string_agg(to_jsonb(b)::text, '|' order by household_id,id)) from public.mp_protected_exchange_batches b;
+select md5(string_agg(to_jsonb(x)::text, '|' order by household_id,operation)) from public.mp_shopping_history_runs x;
 select md5(string_agg(to_jsonb(n)::text, '|' order by household_id,operation)) from public.mp_menu_need_adjustments n;
 select md5(string_agg(to_jsonb(m)::text, '|' order by household_id,user_id)) from public.members m;
 SQL

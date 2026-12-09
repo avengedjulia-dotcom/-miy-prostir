@@ -2171,7 +2171,7 @@ const recordFingerprint=(data,priv)=>{
 const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const authReturnUrl=()=>new URL('./',location.href).href;
-const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homePets:c.homePets===true,homeRecipes:c.homeRecipes===true,homeMealPlans:c.homeMealPlans===true,smartShopping:c.smartShopping===true,shoppingACL:c.shoppingACL===true,shoppingLinks:c.shoppingLinks===true,shoppingFinal:c.shoppingFinal===true,shoppingSettlement:c.shoppingSettlement===true,shoppingExchangeLines:c.shoppingExchangeLines===true,shoppingHistory:c.shoppingHistory===true,homeInventory:c.homeInventory===true,homePlants:c.homePlants===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,homeUtilities:c.homeUtilities===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
+const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homePets:c.homePets===true,homeRecipes:c.homeRecipes===true,homeMealPlans:c.homeMealPlans===true,smartShopping:c.smartShopping===true,shoppingACL:c.shoppingACL===true,shoppingLinks:c.shoppingLinks===true,shoppingFinal:c.shoppingFinal===true,shoppingSettlement:c.shoppingSettlement===true,shoppingExchangeLines:c.shoppingExchangeLines===true,shoppingHistory:c.shoppingHistory===true,shoppingHistoryGraph:c.shoppingHistoryGraph===true,homeInventory:c.homeInventory===true,homePlants:c.homePlants===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,homeUtilities:c.homeUtilities===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
 const SYNC_TXT={local:'Лише цей пристрій',out:'Не виконано вхід',nohh:'Без родини',ok:'Синхронізовано',sync:'Синхронізація…',offline:'Офлайн — зміни збережуться',err:'Помилка синхронізації',boot:'Підключення…'};
 const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:null,conflicts:[],profile:null,bootId:0,timer:null,running:null,chan:null,pendingJoin:'',lastErr:'',
  storeLocal(){localStorage.setItem(this.profile||KEY,JSON.stringify(this.profile?{state:S,snap:this.snap,ledger:this.ledger}:S))},
@@ -14211,6 +14211,9 @@ ACT['ss-access']=async(_button,id)=>{
    ' · фінансові зв’язки: '+data.financeLinks+' · джерела меню: '+data.menuLinks)+'</p>';
   if(CFG.shoppingFinal){
    const rows=ssListRows(id);
+   if(CFG.shoppingHistoryGraph&&!ssRestricted(list))preview+=renovationHidden('graphOperation',crypto.randomUUID())+
+    '<label class="cb f-wide"><input type="checkbox" name="historyGraph"> Звірити всі історичні зв’язки перед обмеженням доступу</label>'+
+    '<p class="f-wide sub">Переносяться точні оплати, складські партії та джерела меню. Учасники бачать стан і кількість. Рахунки та особисті рецепти зберігають окремий доступ. Якщо хоча б один обов’язковий зв’язок потребує звірки, доступ і записи збережуться.</p>';
    const directPayments=CFG.shoppingHistory&&!ssRestricted(list)?rows.filter(row=>row.shoppingReceipt&&row.txId):[];
    if(directPayments.length)preview+=renovationHidden('operation',crypto.randomUUID())+
     homeSelect('Оплата історичного чека','historicalReceipt',directPayments.map(row=>
@@ -14261,8 +14264,10 @@ FORMS['ss-access']=async(fd,form)=>{
      profile!==profileIdentity())return;
    const receipt=CFG.shoppingHistory?fd.get('historicalReceipt'):null;
    const args={p_household:Cloud.hh.id,p_list:'templates:'+id,p_revision:revision,p_roles:access,p_review:fd.get('review')};
-   const {error}=await Cloud.sb.rpc(receipt?'mp_shopping_migrate_payment':'mp_shopping_access_apply',
-    receipt?{...args,p_receipt:receipt,p_operation:fd.get('operation')}:args);
+   const graph=CFG.shoppingHistoryGraph&&fd.has('historyGraph');
+   const {error}=await Cloud.sb.rpc(graph?'mp_shopping_history_graph':receipt?'mp_shopping_migrate_payment':'mp_shopping_access_apply',
+    graph?{...args,p_operation:fd.get('graphOperation')}:
+     receipt?{...args,p_receipt:receipt,p_operation:fd.get('operation')}:args);
    if(profile!==profileIdentity())return;
    if(error)return homeFail(error.code==='40001'?'Список змінено. Відкрийте перевірку знову.':
     'Доступ не змінено. Перевірте спільні зв’язки та історію позицій.');
