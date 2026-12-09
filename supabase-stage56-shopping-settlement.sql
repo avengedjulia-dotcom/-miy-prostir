@@ -160,4 +160,63 @@ begin
 end $$;
 revoke all on function public.mp_reconcile_protected_need(uuid,text,text,text,uuid,integer,integer,integer,text) from public,anon;
 grant execute on function public.mp_reconcile_protected_need(uuid,text,text,text,uuid,integer,integer,integer,text) to authenticated;
+-- Report only counts of data already associated with the owner's own list.
+-- The original apply transaction still enforces reverse references atomically.
+create or replace function public.mp_shopping_access_preview(p_household uuid,p_list text)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare result jsonb;
+begin
+ if not public.is_member(p_household) or not exists(
+  select from public.items r where r.household_id=p_household and r.id=p_list and r.kind='templates' and not r.deleted
+   and r.owner_id=auth.uid() and not r.private and r.data ? 'shoppingList'
+ ) then raise exception 'Only the list owner manages access' using errcode='42501'; end if;
+ select jsonb_build_object('items',count(*),
+  'receipts',count(*) filter(where r.data ? 'shoppingReceipt'),
+  'stockLinks',count(*) filter(where nullif(r.data->>'inventoryId','') is not null or r.data ? 'shoppingPurchase'),
+  'financeLinks',count(*) filter(where nullif(r.data->>'txId','') is not null or r.data ? 'shoppingRefund'),
+  'menuLinks',count(*) filter(where r.data ? 'mealDemand' or r.data ? 'shoppingSources'),
+  'unstableItems',count(*) filter(where nullif(r.data->>'id','') is null or r.id is distinct from 'shop:'||(r.data->>'id')),
+  'legacyReturnLinks',count(*) filter(where r.data ? 'shoppingLegacyReturns'),
+  'legacyExchangeLinks',count(*) filter(where r.data ? 'shoppingExchange'),
+  'budgetLink',exists(select from public.items root where root.household_id=p_household and root.id=p_list
+    and nullif(root.data->'shoppingList'->>'budgetId','') is not null),
+  'review',md5(coalesce(string_agg(r.id||':'||r.revision::text,',' order by r.id),'')))
+ into result from public.items r where r.household_id=p_household and r.kind='shop' and not r.deleted
+  and 'templates:'||(r.data->>'shoppingListId')=p_list;
+ return result;
+end $$;
+revoke all on function public.mp_shopping_access_preview(uuid,text) from public,anon;
+grant execute on function public.mp_shopping_access_preview(uuid,text) to authenticated;
+
+create or replace function public.mp_shopping_access_apply(p_household uuid,p_list text,p_revision integer,p_roles jsonb,p_review text)
+returns void language plpgsql security definer set search_path='' as $$
+declare root public.items%rowtype; review jsonb;
+begin
+ perform from public.households h where h.id=p_household for update;
+ perform from public.members m where m.household_id=p_household and m.user_id=auth.uid() for share;
+ if not found then raise exception 'Shopping list unavailable' using errcode='42501'; end if;
+ review:=public.mp_shopping_access_preview(p_household,p_list);
+ if review->>'review' is distinct from p_review then
+  raise exception 'Shopping list changed; review access again' using errcode='40001'; end if;
+ select * into root from public.items r where r.household_id=p_household and r.id=p_list;
+ if root.revision is distinct from p_revision then
+  raise exception 'Shopping list changed; review access again' using errcode='40001'; end if;
+ if (review->>'unstableItems')::integer>0 and not exists(select from public.mp_shopping_access_scope s
+  where s.household_id=p_household and s.item_id=p_list and s.list_id=p_list) then
+  raise exception 'Historical shopping items lack stable IDs' using errcode='23514';
+ end if;
+ if jsonb_typeof(p_roles) is distinct from 'object' then raise exception 'Invalid list roles' using errcode='22023'; end if;
+ insert into public.mp_shopping_access_scope(household_id,item_id,list_id) values(p_household,p_list,p_list) on conflict do nothing;
+ insert into public.mp_shopping_access_scope(household_id,item_id,list_id)
+  select p_household,r.id,p_list from public.items r where r.household_id=p_household and r.kind='shop' and not r.deleted
+   and 'templates:'||(r.data->>'shoppingListId')=p_list on conflict do nothing;
+ -- The existing ACL wrapper validates the final scope, all existing receipt
+ -- lines, reverse references and role membership before the transaction commits.
+ perform public.mp_sync_items(p_household,jsonb_build_array(jsonb_build_object(
+  'id',root.id,'kind',root.kind,'data',jsonb_set(root.data,'{shoppingList,access}',p_roles),
+  'expected',root.revision,'private',false,'deleted',false)));
+end $$;
+revoke all on function public.mp_shopping_access_apply(uuid,text,integer,jsonb,text) from public,anon;
+grant execute on function public.mp_shopping_access_apply(uuid,text,integer,jsonb,text) to authenticated;
+
 commit;

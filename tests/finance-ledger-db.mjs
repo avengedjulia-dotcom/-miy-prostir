@@ -839,7 +839,22 @@ try {
       Cloud.sb={rpc:(_name,args)=>window.__testSummary(args.p_shop)};
       this.merge(rows);
      },
-     merge(rows){Cloud.merge(rows);render()}
+     merge(rows){Cloud.merge(rows);render()},
+     backup(){
+      return Daily.encodeBackup({schema:1,scope:backupScope(),mode:backupMode(),state:S,prefs:S.prefs,
+       inbox:readInbox()||[],drafts:[],focus:null},'synthetic-backup-passphrase');
+     },
+     async restore(copy){
+      const data=await Daily.decodeBackup(copy,'synthetic-backup-passphrase');
+      if(!compatibleBackup(data))throw new Error('Incompatible fixture');
+      restoreDailyBackup(data);
+     },
+     restoredView(){
+      return {receipt:ssReceipts().some(row=>row.id==='bridge-purchase'),
+       search:recordsFor('shop').some(row=>row.id==='bridge-purchase'),
+       own:recordsFor('notes').some(row=>row.id==='bridge-b-own'),
+       pendingWrite:Cloud.diff().some(row=>row.id==='shop:bridge-purchase')};
+     }
     };`);
    for(const [index,viewport] of [[0,{width:1300,height:1000}],[1,{width:390,height:844}]]){
     await as(index);
@@ -870,14 +885,29 @@ try {
     if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+(index?'/mobile-protected-links.png':'/desktop-protected-links.png')});
     linkedContexts.push({page,index});
    }
-   await as(0);
-   await write({...bridgeList,expected:1,data:{...bridgeList.data,shoppingList:{access:{}}}});
    const b=linkedContexts.at(-1).page;
    await as(1);
+   const ownNote=item('notes','bridge-b-own',{title:'Own recovery note'},{private:true});
+   await write(ownNote);
    await b.evaluate(rows=>window.__linksTest.merge(rows),(await read()).rows);
+   const encrypted=await b.evaluate(()=>window.__linksTest.backup());
+   assert.equal(encrypted.includes('Protected cups'),false);
+   await as(0);
+   await write({...bridgeList,expected:1,data:{...bridgeList.data,shoppingList:{access:{}}}});
+   await as(1);
+   const currentRows=(await read()).rows;
+   assert.ok(!currentRows.some(row=>row.id===bridgePurchase.id));
+   await assert.rejects(write({...bridgePurchase,expected:1,data:{...bridgePurchase.data,name:'Stale backup edit'}}),{code:'42501'});
+   await b.evaluate(rows=>window.__linksTest.merge(rows),currentRows);
    assert.equal(await b.locator('[data-act="ss-link-summary"][data-id="bridge-purchase"]').count(),0);
    assert.equal(await b.locator('#modal').isVisible(),false);
-   console.log('Chromium protected links: two separate contexts with PGlite-backed projections, paid/received states and revocation purge');
+   await b.evaluate(copy=>window.__linksTest.restore(copy),encrypted);
+   await b.evaluate(rows=>window.__linksTest.merge(rows),currentRows);
+   assert.deepEqual(await b.evaluate(()=>window.__linksTest.restoredView()),{
+    receipt:false, search:false, own:true, pendingWrite:false
+   });
+   if(process.env.MP_LINKS_SHOTS)await b.screenshot({path:process.env.MP_LINKS_SHOTS+'/mobile-revocation-after-restore.png'});
+   console.log('Chromium protected links: separate profiles, projections and revocation after encrypted profile restore');
   }finally{await linkedBrowser.close()}
  }
  await as(0);
@@ -1016,6 +1046,41 @@ try {
  const afterCancel=(await read()).rows;
  assert.equal(afterCancel.find(row=>row.id===partialMenu).data.qty,'200 г');
  assert.equal(afterCancel.find(row=>row.id===planned).data.qty,'0 г');
+ const historyList=item('templates','history-valid',{name:'Historic two-line receipt',shoppingList:{}});
+ const historicalReceipt={currency:'UAH',total:100000,lines:[
+  {id:'history-anchor',net:60000},{id:'history-line',net:40000}]};
+ const historyAnchor=item('shop','history-anchor',{list:'bought',shoppingListId:'history-valid',
+  shoppingReceiptId:'history-anchor',shoppingReceipt:historicalReceipt});
+ const historyLine=item('shop','history-line',{list:'bought',shoppingListId:'history-valid',shoppingReceiptId:'history-anchor'});
+ await write(historyList,historyAnchor,historyLine);
+ const historicPreview=(list)=>db.query('select public.mp_shopping_access_preview($1,$2) data',[house,list.id])
+  .then(result=>result.rows[0].data);
+ const preview=await historicPreview(historyList);
+ assert.equal(preview.items,2);
+ assert.equal(preview.unstableItems,0);
+ assert.equal((await historicPreview(oldUnsafeList)).stockLinks,1);
+ await applyBridgeAccess(historyList,1,preview.review);
+ await assert.rejects(applyBridgeAccess(historyList,1,preview.review),{code:'40001'});
+ await as(1);
+ const historyRows=(await read()).rows;
+ assert.deepEqual(historyRows.find(row=>row.id===historyAnchor.id).data.shoppingReceipt,historicalReceipt);
+ assert.equal(historyRows.find(row=>row.id===historyLine.id).data.shoppingReceiptId,'history-anchor');
+ await as(3);
+ assert.ok(!(await read()).rows.some(row=>[historyAnchor.id,historyLine.id].includes(row.id)));
+ await as(0);
+ const unstableList=item('templates','history-unstable',{name:'Legacy inconsistent ID',shoppingList:{}});
+ const unstableLine=item('shop','history-unstable-line',{name:'Legacy line',list:'all',shoppingListId:'history-unstable'});
+ await write(unstableList,unstableLine);
+ await db.exec('reset role');
+ await db.query("update public.items set data=data-'id' where household_id=$1 and id=$2",[house,unstableLine.id]);
+ await as(0);
+ const unstablePreview=await historicPreview(unstableList);
+ assert.equal(unstablePreview.unstableItems,1);
+ await assert.rejects(applyBridgeAccess(unstableList,1,unstablePreview.review),{code:'23514'});
+ await as(3);
+ assert.ok((await read()).rows.some(row=>row.id===unstableLine.id));
+ await as(0);
+ console.log('Shopping migration: two historic receipt lines kept stable IDs and original amounts; stale replay rejected');
  console.log('Shopping settlement SQL: 800-650 refund, original receipt, idempotence, private roles, 500-200 adjustment and zero clamp');
 
  if(process.env.MP_LINKS_CHROMIUM_URL){

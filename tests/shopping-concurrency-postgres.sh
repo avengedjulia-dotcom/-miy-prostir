@@ -81,6 +81,83 @@ wait_for_lock_holder
 { actor 2; refill; } | psql >"$scratch/b" 2>&1
 wait "$a"
 [[ $(grep '^shop:refill:' "$scratch/a") == "$(grep '^shop:refill:' "$scratch/b")" ]]
+# Use a shared menu in the native race. Private menu access is exercised in PGlite.
+{ actor 1; cat <<'SQL'
+select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001','[
+ {"id":"menu:race-dish","kind":"menu","data":{"id":"race-dish","date":"2026-12-09","meal":"dinner","mealPlan":{"status":"planned","servings":4}},"private":false,"deleted":false}
+]');
+select public.mp_shopping_menu_need('20000000-0000-4000-8000-000000000001','templates:race','menu:race-dish',
+ 'homeItems:race-stock','30000000-0000-4000-8000-000000000004',1,1,1,'600000000');
+SQL
+} | psql >"$scratch/menu"
+menu_need=$(grep '^shop:menu-need:' "$scratch/menu")
+[[ -n "$menu_need" ]]
+purchase_menu() {
+ printf "select public.mp_shopping_acquire('20000000-0000-4000-8000-000000000001','%s','30000000-0000-4000-8000-000000000005',1,'200000000');\n" "$menu_need"
+}
+reconcile_menu() {
+ printf "select public.mp_reconcile_protected_need('20000000-0000-4000-8000-000000000001','templates:race','menu:race-dish','homeItems:race-stock','30000000-0000-4000-8000-000000000006',1,1,%s,'500000000');\n" "$1"
+}
+race_a purchase_menu &
+a=$!
+wait_for_lock_holder
+if { actor 2; reconcile_menu 1; } | psql -v VERBOSITY=verbose >"$scratch/b" 2>&1; then
+ echo 'Stale menu recalculation unexpectedly accepted'; exit 1
+fi
+wait "$a"
+grep -q 40001 "$scratch/b"
+[[ $({ actor 2; reconcile_menu 2; } | psql | tail -1) == '300 г' ]]
+[[ $({ actor 2; reconcile_menu 2; } | psql | tail -1) == '300 г' ]]
+[[ $(psql -c "select count(*) from public.mp_shopping_links where mode='acquire' and target_id='$menu_need' and quantity=200000000") == 1 ]]
+reschedule_menu() {
+ cat <<'SQL'
+select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001','[
+ {"id":"menu:race-dish","kind":"menu","data":{"id":"race-dish","date":"2026-12-10","meal":"dinner","mealPlan":{"status":"planned","servings":4}},"expected":1,"private":false,"deleted":false}
+]');
+SQL
+}
+race_a reschedule_menu &
+a=$!
+wait_for_lock_holder
+# A different operation key avoids the successful replay above.
+if { actor 2; reconcile_menu 3 | sed 's/000000000006/000000000007/'; } | psql -v VERBOSITY=verbose >"$scratch/b" 2>&1; then
+ echo 'Recalculation from a stale menu date unexpectedly accepted'; exit 1
+fi
+wait "$a"
+grep -q 40001 "$scratch/b"
+[[ $(psql -c "select count(*) from public.mp_menu_need_adjustments where shop_id='$menu_need'") == 1 ]]
+[[ $(psql -c "select data->>'qty' from public.items where id='$menu_need'") == '300 г' ]]
+
+{ actor 1; cat <<'SQL'
+select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001','[
+ {"id":"shop:race-exchange","kind":"shop","data":{"id":"race-exchange","name":"Exchange original","list":"bought","qty":"1 шт","shoppingListId":"race","shoppingReceiptId":"race-exchange","shoppingReceipt":{"currency":"UAH","date":"2026-12-09","total":80000,"lines":[{"id":"race-exchange","net":80000}]}},"private":false,"deleted":false},
+ {"id":"homeItems:race-old","kind":"homeItems","data":{"id":"race-old","title":"Original","inventory":{"group":"house","unit":"шт","moves":[]}},"private":false,"deleted":false},
+ {"id":"homeItems:race-new","kind":"homeItems","data":{"id":"race-new","title":"Replacement","inventory":{"group":"house","unit":"шт","moves":[]}},"private":false,"deleted":false},
+ {"id":"finAccounts:race-account","kind":"finAccounts","data":{"id":"race-account","title":"Personal account","cur":"UAH","initial":500000},"private":true,"deleted":false}
+]');
+select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001','[
+ {"id":"finTx:race-expense","kind":"finTx","data":{"id":"race-expense","type":"expense","date":"2026-12-09","cur":"UAH","amount":80000,"accId":"race-account"},"private":true,"deleted":false}
+]');
+select public.mp_shopping_link_commit('20000000-0000-4000-8000-000000000001','shop:race-exchange','payment','finTx:race-expense','30000000-0000-4000-8000-000000000008',1,1,null,null);
+select public.mp_shopping_link_commit('20000000-0000-4000-8000-000000000001','shop:race-exchange','stock','homeItems:race-old','30000000-0000-4000-8000-000000000009',1,1,'1000000','2026-12-09')->'availableLots'->0->>'id' original_lot \gset
+select public.mp_shopping_return_stock('20000000-0000-4000-8000-000000000001','shop:race-exchange','homeItems:race-old','30000000-0000-4000-8000-000000000010',1,2,jsonb_build_array(jsonb_build_object('lot',:'original_lot','quantity','1000000')),'2026-12-09');
+select public.mp_protected_exchange('20000000-0000-4000-8000-000000000001','shop:race-exchange','30000000-0000-4000-8000-000000000011','start',1,'homeItems:race-new',1,'1000000','80000');
+SQL
+} | psql >"$scratch/exchange"
+collect_exchange() {
+ echo "select public.mp_protected_exchange('20000000-0000-4000-8000-000000000001','shop:race-exchange','30000000-0000-4000-8000-000000000011','collect',1)->>'replacement';"
+}
+race_a collect_exchange &
+a=$!
+wait_for_lock_holder
+{ actor 2; collect_exchange; } | psql >"$scratch/b" 2>&1
+wait "$a"
+replacement=$(grep '^shop:exchange-purchase:' "$scratch/a")
+[[ "$replacement" == "$(grep '^shop:exchange-purchase:' "$scratch/b")" ]]
+[[ "$replacement" == "$({ actor 1; collect_exchange; } | psql | grep '^shop:exchange-purchase:')" ]]
+[[ $(psql -c "select count(*) from public.items where id like 'shop:exchange-purchase:%'") == 1 ]]
+[[ $(psql -c "select jsonb_array_length(data->'inventory'->'moves') from public.items where id='homeItems:race-new'") == 0 ]]
+echo 'PostgreSQL 16: two concurrent exchange collections and a lost-response retry return one replacement without receiving it into stock'
 revoke_access() {
  cat <<'SQL'
 select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001','[
@@ -96,6 +173,7 @@ if { actor 2; acquire revoke-need 3; } | psql -v VERBOSITY=verbose >"$scratch/b"
 fi
 wait "$a"
 grep -q 42501 "$scratch/b"
-[[ $(psql -c "select count(*) from public.mp_shopping_links where mode='acquire'") == 1 ]]
+[[ $(psql -c "select count(*) from public.mp_shopping_links where mode='acquire'") == 2 ]]
 [[ $(psql -c "select count(*) from public.items where kind='shop' and data->>'inventoryId'='race-stock'") == 1 ]]
 echo 'PostgreSQL 16: independent connections verified acquisition conflict, replay, simultaneous refill and revocation during a purchase'
+echo 'PostgreSQL 16: concurrent menu purchase and date change reject stale forecasts; retry preserves 200 g acquired and 300 g open'

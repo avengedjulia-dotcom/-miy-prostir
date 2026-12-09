@@ -14218,7 +14218,15 @@ ACT['ss-access']=async(_button,id)=>{
      localFinance?'Фінанси або обмін':'',source?'Джерело потреби':''].filter(Boolean);
     return '<p>'+esc(notes.join(' · '))+'</p>';
    }).join('')+'</details>'+
-    (data.stockLinks||data.financeLinks||data.menuLinks?'<p class="f-wide sub">Старі спільні зв’язки потребують звірки. Якщо їх не можна ізолювати, сервер збереже чинний доступ.</p>':'');
+    [
+     [data.stockLinks,'Прямі складські зв’язки: звірте надходження та партії.'],
+     [data.financeLinks,'Старі фінансові зв’язки: звірте платіж або відшкодування.'],
+     [data.legacyReturnLinks,'Старі повернення: звірте вихідні партії та кількість.'],
+     [data.legacyExchangeLinks,'Старі обміни: звірте отримання заміни та різницю цін.'],
+     [data.menuLinks,'Джерела меню: звірте посилання на страву й рецепт.'],
+     [data.budgetLink,'Спільний бюджет: зв’язок потрібно звірити перед обмеженням доступу.'],
+     [data.unstableItems,'Позиції без стабільного ID потребують ручної звірки.']
+    ].filter(([count])=>count).map(([,label])=>'<p class="f-wide sub">'+esc(label)+'</p>').join('');
   }
  }
  openModal('Доступ до списку',owner?utilityForm('ss-access',renovationHidden('id',id)+renovationHidden('revision',Cloud.snap['templates:'+id]?.revision??'')+preview+roles+
