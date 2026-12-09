@@ -996,7 +996,9 @@ try {
 
  await db.exec('reset role');
  await load('supabase-stage56-shopping-settlement.sql');
+ await load('supabase-stage56-shopping-exchange-lines.sql');
  await load('supabase-stage56-shopping-settlement.sql');
+ await load('supabase-stage56-shopping-exchange-lines.sql');
  await as(0);
  const cheaperPurchase=item('shop','cheaper-purchase',{...finalPurchase.data,shoppingReceiptId:'cheaper-purchase',
   shoppingReceipt:{currency:'UAH',date,total:80000,lines:[{id:'cheaper-purchase',net:80000}]}});
@@ -1081,6 +1083,106 @@ try {
  assert.ok((await read()).rows.some(row=>row.id===unstableLine.id));
  await as(0);
  console.log('Shopping migration: two historic receipt lines kept stable IDs and original amounts; stale replay rejected');
+ async function batchFixture(prefix,sequence){
+  const anchor=prefix+'-anchor',second=prefix+'-second',stock=prefix+'-stock';
+  const receipt={currency:'UAH',date,total:100000,lines:[
+   {id:anchor,name:'Five packs',net:60000},{id:second,name:'Retained original',net:40000}]};
+  const root=item('shop',anchor,{name:'Five packs',list:'bought',qty:'5 шт',shoppingListId:'final-list',
+   shoppingReceiptId:anchor,shoppingReceipt:receipt});
+  const secondLine=item('shop',second,{name:'Retained original',list:'bought',qty:'1 шт',shoppingListId:'final-list',shoppingReceiptId:anchor});
+  const originalStock=item('homeItems',stock,{title:'Five packs',inventory:{group:'house',unit:'шт',moves:[]}});
+  const expense=item('finTx',prefix+'-expense',{type:'expense',date,cur:'UAH',amount:100000,accId:'exchange-account'},{private:true});
+  await write(root,secondLine,originalStock,expense);
+  const link=(mode,target,key,qty=null)=>db.query('select public.mp_shopping_link_commit($1,$2,$3,$4,$5,1,1,$6,$7) data',
+   [house,root.id,mode,target,finalKey(sequence+key),qty,date]);
+  await link('payment',expense.id,0);
+  const lot=(await link('stock',originalStock.id,1,'5000000')).rows[0].data.availableLots[0].id;
+  return {root,secondLine,originalStock,expense,receipt,lot,sequence,prefix};
+ }
+ const replacementRevision=(await read()).rows.find(row=>row.id===replacementStock.id).revision;
+ const secondReplacement=item('homeItems','batch-extra-stock',{title:'Second replacement',inventory:{group:'house',unit:'шт',moves:[]}});
+ await write(secondReplacement);
+ const fullBatch=await batchFixture('batch-full',200),partialBatch=await batchFixture('batch-partial',220);
+ const browserBatch=process.env.MP_LINKS_CHROMIUM_URL?await batchFixture('batch-browser',240):null;
+ const beginBatch=(fixture,qty,replacements,revision=2)=>db.query(
+  'select public.mp_exchange_batch_start($1,$2,$3,1,$4,$5,$6) data',[house,fixture.root.id,finalKey(fixture.sequence+2),
+   JSON.stringify([{line:fixture.root.data.id,revision:1,operation:finalKey(fixture.sequence+3),stock:fixture.originalStock.id,
+    stockRevision:revision,parts:[{lot:fixture.lot,quantity:qty}]}]),JSON.stringify(replacements),date])
+  .then(result=>result.rows[0].data);
+ const fullReplacements=[{stock:replacementStock.id,revision:replacementRevision,quantity:'1000000',price:'45000'},
+  {stock:secondReplacement.id,revision:1,quantity:'1000000',price:'30000'}];
+ await assert.rejects(beginBatch(fullBatch,'6000000',fullReplacements),{code:'23514'});
+ const fullState=await beginBatch(fullBatch,'5000000',fullReplacements);
+ assert.equal(fullState.returnedValue,'60000');
+ assert.equal(fullState.adjustment,'15000');
+ assert.equal(fullState.paid,false);
+ assert.deepEqual(await beginBatch(fullBatch,'5000000',fullReplacements),fullState);
+ assert.equal(fullState.replacements.length,2);
+ const finishBatch=(fixture,action,replacement=null,payment=null,revision=null)=>db.query(
+  'select public.mp_exchange_batch_finish($1,$2,$3,$4,$5,$6,$7) data',
+  [house,fixture.root.id,finalKey(fixture.sequence+2),action,replacement,payment,revision]).then(result=>result.rows[0].data);
+ const surcharge=item('finTx','batch-surcharge',{type:'expense',date,cur:'UAH',amount:15000,accId:'exchange-account'},{private:true});
+ await write(surcharge);
+ assert.equal((await finishBatch(fullBatch,'payment',null,surcharge.id,1)).paid,true);
+ await as(1);
+ const firstCollection=await finishBatch(fullBatch,'collect',fullState.replacements[0].id);
+ assert.ok(firstCollection.replacements[0].purchase);
+ assert.equal(firstCollection.replacements[1].purchase,undefined);
+ assert.deepEqual(await finishBatch(fullBatch,'collect',fullState.replacements[0].id),firstCollection);
+ const fullCollected=await finishBatch(fullBatch,'collect',fullState.replacements[1].id);
+ assert.ok(fullCollected.replacements[1].purchase);
+ const partialReceiptArgs=[house,fullCollected.replacements[0].purchase,'stock',replacementStock.id,finalKey(208),
+  replacementRevision,'500000',date];
+ const stockReplacement=()=>db.query('select public.mp_shopping_link_commit($1,$2,$3,$4,$5,1,$6,$7,$8) data',partialReceiptArgs)
+  .then(result=>result.rows[0].data);
+ assert.equal((await stockReplacement()).received,'500000');
+ assert.equal((await stockReplacement()).received,'500000');
+ assert.ok(!JSON.stringify(fullCollected).includes('exchange-account'));
+ assert.ok(!(await read()).rows.some(row=>row.id===surcharge.id));
+ const retained=(await read()).rows;
+ assert.deepEqual(retained.find(row=>row.id===fullBatch.root.id).data.shoppingReceipt,fullBatch.receipt);
+ assert.equal(retained.find(row=>row.id===fullBatch.secondLine.id).data.qty,'1 шт');
+ for(const index of [2,3]){
+  await as(index);
+  await assert.rejects(db.query('select public.mp_exchange_batch_view($1,$2)',[house,fullBatch.root.id]),{code:'42501'});
+  await assert.rejects(finishBatch(fullBatch,'collect',fullState.replacements[0].id),{code:'42501'});
+ }
+ await as(0);
+ const partialReplacement=[{stock:replacementStock.id,revision:replacementRevision+1,quantity:'2000000',price:'22000'}];
+ const reservation={id:'batch-reservation',lot:partialBatch.lot,kind:'reserve',qty:'4000000',date,actor:users[0]};
+ const partiallyReceived=(await read()).rows.find(row=>row.id===partialBatch.originalStock.id);
+ const addStockMove=(row,move)=>write({...partialBatch.originalStock,expected:row.revision,data:{...row.data,
+  inventory:{...row.data.inventory,moves:[...row.data.inventory.moves,move]}}});
+ await addStockMove(partiallyReceived,reservation);
+ await assert.rejects(beginBatch(partialBatch,'2000000',partialReplacement,3),{code:'23514'});
+ const reservedStock=(await read()).rows.find(row=>row.id===partialBatch.originalStock.id);
+ await addStockMove(reservedStock,{...reservation,id:'batch-release',reserve:reservation.id,kind:'release'});
+ const partialState=await beginBatch(partialBatch,'2000000',partialReplacement,4);
+ assert.equal(partialState.returnedValue,'24000');
+ assert.equal(partialState.adjustment,'-2000');
+ assert.equal(partialState.paid,false);
+ assert.deepEqual(await beginBatch(partialBatch,'2000000',partialReplacement,4),partialState);
+ const afterStock=(await read()).rows.find(row=>row.id===partialBatch.originalStock.id);
+ assert.deepEqual(afterStock.data.inventory.moves.filter(move=>move.kind==='decrease').map(move=>move.qty),['2000000']);
+ const partialRefund=item('finTx','batch-refund',{type:'refund',date,cur:'UAH',amount:2000,accId:'exchange-account',
+  refundOf:partialBatch.expense.data.id},{private:true});
+ await write(partialRefund);
+ const settledRefund=await finishBatch(partialBatch,'payment',null,partialRefund.id,1);
+ assert.equal(settledRefund.paid,true);
+ assert.deepEqual(await finishBatch(partialBatch,'payment',null,partialRefund.id,1),settledRefund);
+ const twoSource=await batchFixture('batch-two-source',260);
+ const secondLot=(await db.query('select public.mp_shopping_link_commit($1,$2,$3,$4,$5,1,2,$6,$7) data',
+  [house,twoSource.secondLine.id,'stock',twoSource.originalStock.id,finalKey(264),'1000000',date])).rows[0].data.availableLots[0].id;
+ const selectedLines=[[twoSource.root,twoSource.lot,'1000000',265],[twoSource.secondLine,secondLot,'1000000',266]]
+  .map(([row,lot,quantity,key])=>({line:row.data.id,revision:1,operation:finalKey(key),stock:twoSource.originalStock.id,
+   stockRevision:3,parts:[{lot,quantity}]}));
+ const twoSourceState=(await db.query('select public.mp_exchange_batch_start($1,$2,$3,1,$4,$5,$6) data',
+  [house,twoSource.root.id,finalKey(267),JSON.stringify(selectedLines),
+   JSON.stringify([{stock:secondReplacement.id,revision:1,quantity:'2000000',price:'52000'}]),date])).rows[0].data;
+ assert.equal(twoSourceState.returnedValue,'52000');
+ assert.equal(twoSourceState.adjustment,'0');
+ assert.equal(twoSourceState.paid,true);
+ console.log('Protected exchange batches: 1000 receipt, 600 returned, 750 replacement, 150 surcharge; partial 2/5, reservations, refund, replay, A/B/C/D');
  console.log('Shopping settlement SQL: 800-650 refund, original receipt, idempotence, private roles, 500-200 adjustment and zero clamp');
 
  if(process.env.MP_LINKS_CHROMIUM_URL){
@@ -1101,6 +1203,7 @@ try {
    window.__exchangeFixture=(user,house,rows)=>{
     Cloud.user={id:user};Cloud.hh={id:house};Cloud.profile='exchange-test:'+user;
     Cloud.sb={rpc:(name,args)=>window.__exchangeRead(name,args)};
+    Cloud.sync=async()=>Cloud.merge((await window.__exchangeRead('fixture-snapshot',{})).data);
     Cloud.merge(rows);render();
    };`);
   const browser=await chromium.launch({executablePath:process.env.MP_CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
@@ -1121,13 +1224,18 @@ try {
      if(url.origin!==new URL(base).origin)return route.abort();
      if(url.pathname==='/'&&route.request().isNavigationRequest())return route.fulfill({contentType:'text/html',body:source});
      if(url.pathname==='/config.js')return route.fulfill({contentType:'text/javascript',
-      body:'window.MP_CONFIG={shoppingACL:true,smartShopping:true,shoppingLinks:true,shoppingFinal:true,shoppingSettlement:true};'});
+      body:'window.MP_CONFIG={shoppingACL:true,smartShopping:true,shoppingLinks:true,shoppingFinal:true,shoppingSettlement:true,shoppingExchangeLines:true};'});
      return route.continue();
     });
     const page=await context.newPage();
     page.setDefaultTimeout(8000);
     await page.exposeFunction('__exchangeRead',(name,args)=>withActor(index,async()=>{
      if(name==='mp_protected_menu_status')return (await db.query('select public.mp_protected_menu_status($1,$2,$3) data',[house,args.p_list,args.p_menu])).rows[0].data;
+     if(name==='fixture-snapshot')return (await read()).rows;
+     if(name==='mp_shopping_link_summary')return (await db.query('select public.mp_shopping_link_summary($1,$2) data',[house,args.p_shop])).rows[0].data;
+     if(name==='mp_exchange_batch_start')return (await db.query('select public.mp_exchange_batch_start($1,$2,$3,$4,$5,$6,$7) data',
+      [house,args.p_source,args.p_id,args.p_revision,JSON.stringify(args.p_returns),JSON.stringify(args.p_replacements),args.p_date])).rows[0].data;
+     if(name==='mp_exchange_batch_view')return (await db.query('select public.mp_exchange_batch_view($1,$2) data',[house,args.p_source])).rows[0].data;
      if(name==='mp_protected_menu_review')return (await db.query('select public.mp_protected_menu_review($1,$2,$3) data',[house,args.p_list,args.p_menu])).rows[0].data;
      assert.equal(name,'mp_protected_exchange_summary');
      return (await db.query('select public.mp_protected_exchange_summary($1,$2) data',[house,args.p_source])).rows[0].data;
@@ -1153,6 +1261,24 @@ try {
     assert.ok(!refundText.includes('exchange-account'));
     if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+(index?'/mobile-refund-exchange.png':'/desktop-refund-exchange.png')});
     await page.keyboard.press('Escape');
+    await page.locator('[data-act="ss-exchange-lines"][data-id="batch-full-anchor"]').click();
+    await modal.getByText(/Розрахунок підтверджено/).waitFor();
+    assert.equal(await modal.getByText(/Отримано/).count(),2);
+    assert.match(await modal.innerText(),/150/);
+    assert.ok(!(await modal.innerText()).includes('exchange-account'));
+    if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+(index?'/mobile-exchange-lines.png':'/desktop-exchange-lines.png')});
+    await page.keyboard.press('Escape');
+    if(index===0){
+     await page.locator('[data-act="ss-exchange-lines"][data-id="batch-browser-anchor"]').click();
+     const form=modal.locator('[data-form="ss-exchange-lines"]');
+     await form.locator('[name="return:0:0"]').fill('2');
+     await form.locator('[name="stock:0"]').selectOption(secondReplacement.id);
+     await form.locator('[name="qty:0"]').fill('2');
+     await form.locator('[name="price:0"]').fill('240');
+     await form.locator('button.pri').click();
+     await modal.getByText(/Рівноцінний обмін/).waitFor();
+     await page.keyboard.press('Escape');
+    }
     await page.locator('[data-act="ss-tab"][data-v="lists"]').click();
     await page.locator('[data-act="ss-list-open"][data-id="final-list"]').click();
     await page.locator('[data-act="ss-menu-need"][data-id="final-list"]').click();
@@ -1170,6 +1296,8 @@ try {
    const results=await Promise.all(requests);
    assert.equal(results.filter(row=>row.data).length,1);
    assert.equal(results.find(row=>row.error)?.error,'40001');
+   await as(0);
+   assert.equal((await db.query('select public.mp_exchange_batch_view($1,$2) data',[house,browserBatch.root.id])).rows[0].data.adjustment,'0');
    console.log('Chromium final exchange: authorized desktop/mobile projection, private recipe forecast 600-250=350 and two independent submissions from revision 1');
   }finally{await browser.close()}
  }

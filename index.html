@@ -2171,7 +2171,7 @@ const recordFingerprint=(data,priv)=>{
 const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const authReturnUrl=()=>new URL('./',location.href).href;
-const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homePets:c.homePets===true,homeRecipes:c.homeRecipes===true,homeMealPlans:c.homeMealPlans===true,smartShopping:c.smartShopping===true,shoppingACL:c.shoppingACL===true,shoppingLinks:c.shoppingLinks===true,shoppingFinal:c.shoppingFinal===true,shoppingSettlement:c.shoppingSettlement===true,homeInventory:c.homeInventory===true,homePlants:c.homePlants===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,homeUtilities:c.homeUtilities===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
+const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homePets:c.homePets===true,homeRecipes:c.homeRecipes===true,homeMealPlans:c.homeMealPlans===true,smartShopping:c.smartShopping===true,shoppingACL:c.shoppingACL===true,shoppingLinks:c.shoppingLinks===true,shoppingFinal:c.shoppingFinal===true,shoppingSettlement:c.shoppingSettlement===true,shoppingExchangeLines:c.shoppingExchangeLines===true,homeInventory:c.homeInventory===true,homePlants:c.homePlants===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,homeUtilities:c.homeUtilities===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
 const SYNC_TXT={local:'Лише цей пристрій',out:'Не виконано вхід',nohh:'Без родини',ok:'Синхронізовано',sync:'Синхронізація…',offline:'Офлайн — зміни збережуться',err:'Помилка синхронізації',boot:'Підключення…'};
 const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:null,conflicts:[],profile:null,bootId:0,timer:null,running:null,chan:null,pendingJoin:'',lastErr:'',
  storeLocal(){localStorage.setItem(this.profile||KEY,JSON.stringify(this.profile?{state:S,snap:this.snap,ledger:this.ledger}:S))},
@@ -13871,7 +13871,8 @@ V.shop=()=>{
      homeButton('ss-tax-export','Експорт чека',row.id)+homeButton('ss-receipt-vault',documentCurrent()?'Вкладення чека':'Відкрити сейф',row.id)+
      (!ssRestricted(row)?homeButton('ss-finance',tx?'Відкрити витрату':'Передати у фінанси',row.id):
        Cloud.hh&&CFG.shoppingLinks?homeButton('ss-link-summary','Зв’язки покупки',row.id)+
-        (CFG.shoppingFinal?homeButton('ss-exchange-protected','Захищений обмін',row.id):''):'')+'</section>';
+        (CFG.shoppingFinal?homeButton('ss-exchange-protected','Захищений обмін',row.id):'')+
+        (CFG.shoppingExchangeLines?homeButton('ss-exchange-lines','Обмін позицій',row.id):''):'')+'</section>';
    }).join('')||'<p>Збережених чеків немає.</p>');
  }
  const prefs=S.prefs.shoppingStore||{},configured=smartShopping.aisleOrder(ssStores().find(row=>row.name===U.smartStore)?.aisles||prefs.aisles);
@@ -15200,6 +15201,113 @@ FORMS['ss-link-return']=async(fd,form)=>{
   await Cloud.sync();
   if(profile===profileIdentity())await ssLinkSummary(id);
  }catch(_){if(profile===profileIdentity())homeFail('Сервер недоступний. Повторіть спробу з цієї форми.')}
+ finally{delete form.dataset.busy}
+};
+
+async function ssBatchRpc(name,args){
+ const {data,error}=await Cloud.sb.rpc(name,{p_household:Cloud.hh.id,...args});
+ if(error)throw error;
+ return data;
+}
+ACT['ss-exchange-lines']=async(_button,id)=>{
+ const row=find(ssRows(),id),list=row&&find(ssLists(),row.shoppingListId),profile=profileIdentity();
+ if(!row?.shoppingReceipt||!list||!ssRestricted(row)||!Cloud.hh||!CFG.shoppingExchangeLines)return;
+ const source='shop:'+id,revision=Cloud.snap[source]?.revision;
+ try{
+  const batch=await ssBatchRpc('mp_exchange_batch_view',{p_source:source});
+  if(profile!==profileIdentity()||find(ssRows(),id)!==row)return;
+  const writable=ssListWritable(list);
+  if(batch){
+   const amount=Number(batch.adjustment),common=renovationHidden('id',id)+renovationHidden('exchange',batch.id);
+   const paymentType=amount<0?'refund':'expense';
+   const paymentChoices=S.finTx.filter(tx=>searchable('finTx',tx)&&Cloud.isPriv('finTx',tx)&&financeLedger.posted(tx)&&
+    tx.type===paymentType&&tx.cur===batch.currency&&tx.amount===Math.abs(amount))
+    .map(tx=>['finTx:'+tx.id,tx.date+' · '+money(tx.amount,tx.cur)]);
+   const amountLabel=amount<0?'Відшкодування':amount>0?'Доплата':'Рівноцінний обмін';
+   return openModal('Обмін позицій чека','<p>'+esc(amountLabel+' · '+money(Math.abs(amount),batch.currency))+'</p>'+
+    '<p>'+esc(batch.paid?'Розрахунок підтверджено':'Очікує проведеної операції')+'</p>'+
+    batch.replacements.map(line=>'<p>'+esc(line.name+' · '+inventory.format(BigInt(line.quantity))+' '+line.unit+' · '+(line.purchase?'Отримано':'Очікує отримання'))+'</p>'+
+     (line.purchase?homeButton('ss-link-summary','Оприбуткувати заміну',line.purchase.slice(5)):
+      writable?utilityForm('ss-exchange-lines-finish',common+renovationHidden('action','collect')+
+       renovationHidden('replacement',line.id),'Підтвердити отримання'):'' )).join('')+
+    (writable&&!batch.paid?utilityForm('ss-exchange-lines-finish',common+renovationHidden('action','payment')+
+     homeSelect(amountLabel,'payment',paymentChoices,'','Оберіть проведену операцію'),'Пов’язати операцію'):''));
+  }
+  if(!writable||!revision)return homeFail('Обмін ще не оформлено');
+  const batches=await Promise.all(row.shoppingReceipt.lines.map(async line=>{
+   const sourceLine='shop:'+line.id,lineRevision=Cloud.snap[sourceLine]?.revision;
+   if(!lineRevision)return null;
+   const state=await ssBatchRpc('mp_shopping_link_summary',{p_shop:sourceLine});
+   if(state.returned!=='0')return null;
+   return {line:line.id,label:line.name||find(ssRows(),line.id)?.name||'Позиція чека',
+    revision:lineRevision,operation:crypto.randomUUID(),lots:state.availableLots.filter(lot=>Cloud.snap[lot.stock]?.revision)
+     .map(lot=>({...lot,revision:Cloud.snap[lot.stock].revision})),unit:state.unit};
+  }));
+  if(profile!==profileIdentity()||find(ssRows(),id)!==row)return;
+  const returns=batches.filter(line=>line?.lots.length);
+  if(!returns.length)return homeFail('Спочатку оприбуткуйте хоча б одну позицію цього чека.');
+  const choices=ssLinkChoices(row,'stock');
+  const stockRevisions=Object.fromEntries(choices.map(([key])=>[key,Cloud.snap[key]?.revision]));
+  const fields=returns.map((line,i)=>'<fieldset class="f-wide"><legend>'+esc(line.label)+'</legend>'+
+   line.lots.map((lot,j)=>homeInput(esc('Партія '+(j+1)+' · '+line.unit),'return:'+i+':'+j,'','text','inputmode="decimal"')).join('')+
+   '</fieldset>').join('');
+  const replacements=Array.from({length:5},(_,i)=>'<fieldset class="f-wide"><legend>Заміна '+(i+1)+'</legend>'+
+   homeSelect('Товар','stock:'+i,choices,'','Оберіть товар')+
+   homeInput('Кількість в основній одиниці','qty:'+i,'','text','inputmode="decimal"')+
+   homeInput(esc('Ціна всієї позиції · '+row.shoppingReceipt.currency),'price:'+i,'','text','inputmode="decimal"')+'</fieldset>').join('');
+  openModal('Обмін позицій чека',utilityForm('ss-exchange-lines',renovationHidden('id',id)+
+   renovationHidden('exchange',crypto.randomUUID())+renovationHidden('revision',revision)+
+   renovationHidden('date',today())+renovationHidden('returns',JSON.stringify(returns))+
+   renovationHidden('stockRevisions',JSON.stringify(stockRevisions))+fields+replacements,
+   'Підтвердити повернення для обміну'));
+ }catch(_){if(profile===profileIdentity())homeFail('Не вдалося відкрити обмін. Синхронізуйте список.')}
+};
+FORMS['ss-exchange-lines']=async(fd,form)=>{
+ const id=fd.get('id'),profile=fd.get('profile'),row=find(ssRows(),id);
+ if(form.dataset.busy||profile!==profileIdentity()||!Cloud.hh||!row?.shoppingReceipt)return;
+ const returns=[],replacements=[],stockRevisions=JSON.parse(fd.get('stockRevisions'));
+ for(const [i,line] of JSON.parse(fd.get('returns')).entries()){
+  const parts=[];
+  for(const [j,lot] of line.lots.entries()){
+   const text=String(fd.get('return:'+i+':'+j)||'').trim();
+   if(!text)continue;
+   const quantity=inventory.quantity(text);
+   if(!quantity||quantity<0n)return homeFail('Перевірте кількість повернення.');
+   parts.push({lot:lot.id,quantity:String(quantity)});
+  }
+  if(parts.length)returns.push({line:line.line,revision:line.revision,operation:line.operation,
+   stock:line.lots[0].stock,stockRevision:line.lots[0].revision,parts});
+ }
+ for(let i=0;i<5;i++){
+  const stock=fd.get('stock:'+i),rawQty=fd.get('qty:'+i),rawPrice=fd.get('price:'+i);
+  if(!stock&&!rawQty&&!rawPrice)continue;
+  const qty=inventory.quantity(rawQty),price=financeLedger.parse(rawPrice,row.shoppingReceipt.currency);
+  const revision=stockRevisions[stock];
+  if(!stock||!qty||qty<0n||!String(rawPrice||'').trim()||!Number.isSafeInteger(price)||price<0||!revision)
+   return homeFail('Заповніть товар, кількість і ціну кожної заміни.');
+  replacements.push({stock,revision,quantity:String(qty),price:String(price)});
+ }
+ if(!returns.length||!replacements.length)return homeFail('Вкажіть повернення і товари на заміну.');
+ form.dataset.busy='1';
+ try{
+  await ssBatchRpc('mp_exchange_batch_start',{p_source:'shop:'+id,p_id:fd.get('exchange'),
+   p_revision:Number(fd.get('revision')),p_returns:returns,p_replacements:replacements,p_date:fd.get('date')});
+  await Cloud.sync();
+  if(profile===profileIdentity())ACT['ss-exchange-lines'](null,id);
+ }catch(error){if(profile===profileIdentity())homeFail(error.code==='40001'?'Дані змінилися. Відкрийте обмін знову.':
+  'Повернення не підтверджено. Перевірте партії, доступну кількість і оплату чека.')}
+ finally{delete form.dataset.busy}
+};
+FORMS['ss-exchange-lines-finish']=async(fd,form)=>{
+ const id=fd.get('id'),profile=fd.get('profile'),payment=fd.get('payment')||null;
+ if(form.dataset.busy||profile!==profileIdentity()||!Cloud.hh||!find(ssRows(),id))return;
+ form.dataset.busy='1';
+ try{
+  await ssBatchRpc('mp_exchange_batch_finish',{p_source:'shop:'+id,p_id:fd.get('exchange'),p_action:fd.get('action'),
+   p_replacement:fd.get('replacement')||null,p_payment:payment,p_revision:payment?Cloud.snap[payment]?.revision:null});
+  await Cloud.sync();
+  if(profile===profileIdentity())ACT['ss-exchange-lines'](null,id);
+ }catch(_){if(profile===profileIdentity())homeFail('Операцію не підтверджено. Перевірте доступ і проведений платіж.')}
  finally{delete form.dataset.busy}
 };
 

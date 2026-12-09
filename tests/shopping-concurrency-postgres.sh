@@ -158,6 +158,44 @@ replacement=$(grep '^shop:exchange-purchase:' "$scratch/a")
 [[ $(psql -c "select count(*) from public.items where id like 'shop:exchange-purchase:%'") == 1 ]]
 [[ $(psql -c "select jsonb_array_length(data->'inventory'->'moves') from public.items where id='homeItems:race-new'") == 0 ]]
 echo 'PostgreSQL 16: two concurrent exchange collections and a lost-response retry return one replacement without receiving it into stock'
+{ actor 1; cat <<'SQL'
+select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001','[
+ {"id":"shop:race-batch","kind":"shop","data":{"id":"race-batch","name":"Batch original","list":"bought","qty":"5 шт","shoppingListId":"race","shoppingReceiptId":"race-batch","shoppingReceipt":{"currency":"UAH","date":"2026-12-09","total":50000,"lines":[{"id":"race-batch","net":50000}]}},"private":false,"deleted":false},
+ {"id":"homeItems:race-batch-stock","kind":"homeItems","data":{"id":"race-batch-stock","title":"Batch original","inventory":{"group":"house","unit":"шт","moves":[]}},"private":false,"deleted":false},
+ {"id":"finTx:race-batch-expense","kind":"finTx","data":{"id":"race-batch-expense","type":"expense","date":"2026-12-09","cur":"UAH","amount":50000,"accId":"race-account"},"private":true,"deleted":false}
+]');
+select public.mp_shopping_link_commit('20000000-0000-4000-8000-000000000001','shop:race-batch','payment','finTx:race-batch-expense','30000000-0000-4000-8000-000000000012',1,1,null,null);
+select public.mp_shopping_link_commit('20000000-0000-4000-8000-000000000001','shop:race-batch','stock','homeItems:race-batch-stock','30000000-0000-4000-8000-000000000013',1,1,'5000000','2026-12-09');
+SQL
+} | psql >"$scratch/batch"
+batch_lot=$(psql -c "select move_id from public.mp_shopping_links where shop_id='shop:race-batch' and mode='stock'")
+[[ $batch_lot =~ ^[0-9a-f-]{36}$ ]]
+start_batch() {
+ cat <<SQL
+select public.mp_exchange_batch_start(
+ '20000000-0000-4000-8000-000000000001','shop:race-batch','30000000-0000-4000-8000-000000000014',1,
+ '[{"line":"race-batch","revision":1,"operation":"30000000-0000-4000-8000-000000000015","stock":"homeItems:race-batch-stock","stockRevision":2,"parts":[{"lot":"$batch_lot","quantity":"4000000"}]}]',
+ '[{"stock":"homeItems:race-new","revision":1,"quantity":"4000000","price":"40000"}]','2026-12-09')->>'returnedValue';
+SQL
+}
+return_batch() {
+ printf "select public.mp_shopping_return_stock('20000000-0000-4000-8000-000000000001','shop:race-batch','homeItems:race-batch-stock','30000000-0000-4000-8000-000000000016',1,%s,'[{\"lot\":\"%s\",\"quantity\":\"2000000\"}]','2026-12-09');\n" "$1" "$batch_lot"
+}
+race_a start_batch &
+a=$!
+wait_for_lock_holder
+if { actor 2; return_batch 2; } | psql -v VERBOSITY=verbose >"$scratch/b" 2>&1; then
+ echo 'Simultaneous ordinary return unexpectedly accepted'; exit 1
+fi
+wait "$a"
+grep -q 40001 "$scratch/b"
+if { actor 2; return_batch 3; } | psql -v VERBOSITY=verbose >"$scratch/b" 2>&1; then
+ echo 'Ordinary return exceeded remaining quantity after refresh'; exit 1
+fi
+grep -q 23514 "$scratch/b"
+[[ $({ actor 1; start_batch; } | psql | tail -1) == 40000 ]]
+[[ $(psql -c "select count(*) from public.mp_shopping_links where shop_id='shop:race-batch' and mode='return'") == 1 ]]
+echo 'PostgreSQL 16: a partial exchange and ordinary return race use the stock once; the stale return and overdraw after refresh are both rejected'
 revoke_access() {
  cat <<'SQL'
 select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001','[
