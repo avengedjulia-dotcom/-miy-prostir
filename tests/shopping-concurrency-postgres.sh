@@ -335,6 +335,8 @@ psql -c 'create database shopping_restore' >/dev/null
 docker exec -i "$container" pg_restore -U postgres -d shopping_restore --exit-on-error <"$scratch/server.dump"
 graph_digest() {
  psql -d "$1" <<'SQL'
+select md5(string_agg(to_jsonb(h)::text, '|' order by id)) from public.households h;
+select md5(string_agg(to_jsonb(x)::text, '|' order by household_id,id)) from public.mp_protected_exchanges x;
 select md5(string_agg(to_jsonb(r)::text, '|' order by household_id,id)) from public.items r;
 select md5(string_agg(to_jsonb(s)::text, '|' order by household_id,item_id)) from public.mp_shopping_access_scope s;
 select md5(string_agg(to_jsonb(l)::text, '|' order by household_id,operation)) from public.mp_shopping_links l;
@@ -357,4 +359,8 @@ if { actor 2; pay_batch; } | psql -d shopping_restore -v VERBOSITY=verbose >"$sc
  echo 'Revoked exchange unexpectedly writable in restored database'; exit 1
 fi
 grep -q 42501 "$scratch/b"
+# Re-delivery must return the same settlement and remain a no-op after restore.
+[[ $({ actor 1; pay_batch; } | psql -d shopping_restore | tail -1) == true ]]
+[[ $({ actor 1; credit_payment; } | psql -d shopping_restore | tail -1) == true ]]
+[[ "$(graph_digest postgres)" == "$(graph_digest shopping_restore)" ]]
 echo 'PostgreSQL 16: server dump restored byte-equivalent logical snapshots of records, ACL, purchases, exchange and reconciliation journals; revocation still applies'

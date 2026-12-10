@@ -849,6 +849,19 @@ try {
       if(!compatibleBackup(data))throw new Error('Incompatible fixture');
       restoreDailyBackup(data);
      },
+     entryPoints(){
+      const routes=['today','shop','inbox','recipes','supplies','fin','storage','calendar'];
+      const previous=U.smartShopping,views=[];
+      for(const route of routes){if(V[route])views.push([route,V[route]()]);}
+      for(const tab of ['lists','receipts','history']){
+       U.smartShopping=tab;views.push(['shop:'+tab,V.shop()]);
+      }
+      U.smartShopping=previous;
+      ACT.bell();
+      views.push(['notifications',document.querySelector('#mb').innerHTML]);
+      closeModal();
+      return views.map(([where,html])=>({where,leak:/bridge-(purchase|list|widget)|Protected cups|Protected widget fixture/.test(html)}));
+     },
      restoredView(){
       const widgets=Object.keys(WR).filter(id=>WLINK[id]==='#shop').map(id=>WR[id]());
       return {receipt:ssReceipts().some(row=>row.id==='bridge-purchase'),
@@ -913,6 +926,10 @@ try {
    assert.deepEqual(await b.evaluate(()=>window.__linksTest.restoredView()),{
     receipt:false, list:false, search:false, widgets:false, shared:true, own:true, pendingWrite:false
    });
+   assert.deepEqual((await b.evaluate(()=>window.__linksTest.entryPoints())).filter(point=>point.leak),[]);
+   for(const mode of ['mp_shopping_link_summary']){
+    await assert.rejects(db.query('select public.'+mode+'($1,$2)',[house,bridgePurchase.id]),{code:'42501'});
+   }
    if(process.env.MP_LINKS_SHOTS)await b.screenshot({path:process.env.MP_LINKS_SHOTS+'/mobile-revocation-after-restore.png'});
    console.log('Chromium protected links: separate profiles, projections and revocation after encrypted profile restore');
   }finally{await linkedBrowser.close()}
@@ -1010,6 +1027,7 @@ try {
  await load('supabase-stage56-shopping-history-graph.sql');
  await load('supabase-stage56-shopping-history.sql');
  await load('supabase-stage56-shopping-history-graph.sql');
+ await load('supabase-stage56-shopping-history-review.sql');
  await as(0);
  const cheaperPurchase=item('shop','cheaper-purchase',{...finalPurchase.data,shoppingReceiptId:'cheaper-purchase',
   shoppingReceipt:{currency:'UAH',date,total:80000,lines:[{id:'cheaper-purchase',net:80000}]}});
@@ -1268,11 +1286,21 @@ try {
   shoppingReceipt:{currency:'UAH',date,total:9000,lines:[{id:'history-graph-receipt',net:9000}]}});
  await write(graphList,graphStock,graphRecipe,graphMenu,graphNeed,graphShop,graphPayment,graphReceipt);
  const graphReview=(await historicPreview(graphList)).review;
- const migrateGraph=(review,key)=>db.query('select public.mp_shopping_history_graph($1,$2,1,$3,$4,$5) count',
-  [house,graphList.id,JSON.stringify({[users[1]]:'viewer'}),review,finalKey(key)]).then(result=>result.rows[0].count);
+ const probe=()=>db.query('select public.mp_shopping_history_review($1,$2) data',[house,graphList.id]).then(r=>r.rows[0].data);
+ const inspected=await probe();
+ assert.deepEqual(inspected.links.map(({kind,status,proof})=>[kind,status,proof]).sort(),
+  [['menu','confirmed',1],['payment','confirmed',1],['stock','confirmed',2]]);
+ assert.equal((await historicPreview(graphList)).review,graphReview);
+ const migrateGraph=(review,key,token=inspected.review)=>db.query('select public.mp_shopping_confirm_history($1,$2,1,$3,$4,$5,$6) count',
+  [house,graphList.id,JSON.stringify({[users[1]]:'viewer'}),review,finalKey(key),token]).then(result=>result.rows[0].count);
  await assert.rejects(migrateGraph('stale',305),{code:'40001'});
- assert.equal(await migrateGraph(graphReview,306),4);
- assert.equal(await migrateGraph(graphReview,306),4);
+ await write({...graphPayment,expected:1,data:{...graphPayment.data,note:'Payment source advanced after review'}});
+ await assert.rejects(migrateGraph(graphReview,305),{code:'40001'});
+ const currentReview=await probe();
+ assert.notEqual(currentReview.review,inspected.review);
+ assert.equal(await migrateGraph(graphReview,306,currentReview.review),4);
+ assert.equal(await migrateGraph(graphReview,306,currentReview.review),4);
+ assert.ok((await probe()).links.every(link=>link.status==='migrated'));
  const graphRows=(await read()).rows;
  assert.deepEqual(graphRows.find(row=>row.id===graphStock.id).data,graphStock.data);
  assert.equal(graphRows.find(row=>row.id===graphStock.id).revision,1);
@@ -1321,7 +1349,22 @@ try {
     Cloud.sb={rpc:(name,args)=>window.__exchangeRead(name,args)};
     Cloud.sync=async()=>Cloud.merge((await window.__exchangeRead('fixture-snapshot',{})).data);
     Cloud.merge(rows);render();
-   };`);
+   };
+   window.__shoppingRecovery={
+    prepare(){
+     S.prefs.shoppingRules=[{id:'recovery-rule',title:'Fixture rule',next:'2026-12-15'}];
+     S.prefs.shoppingDrafts=[{id:'recovery-refill',kind:'ssRefill',original:'Fixture refill'}];
+    },
+    async restore(bytes){
+     const archive=await Daily.decodeBackup(bytes,'complete-shopping-fixture');
+     if(!compatibleBackup(archive))throw new Error('Wrong fixture scope');
+     restoreDailyBackup(archive);
+    },
+    view(ids){return {rows:ids.map(([kind,id])=>find(S[kind],id)),
+     rules:S.prefs.shoppingRules||[],drafts:S.prefs.shoppingDrafts||[]}},
+    open(){ACT['daily-backup']()}
+   };
+`);
   const browser=await chromium.launch({executablePath:process.env.MP_CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
   try{
    let queue=Promise.resolve();
@@ -1340,13 +1383,14 @@ try {
      if(url.origin!==new URL(base).origin)return route.abort();
      if(url.pathname==='/'&&route.request().isNavigationRequest())return route.fulfill({contentType:'text/html',body:source});
      if(url.pathname==='/config.js')return route.fulfill({contentType:'text/javascript',
-      body:'window.MP_CONFIG={shoppingACL:true,smartShopping:true,shoppingLinks:true,shoppingFinal:true,shoppingSettlement:true,shoppingExchangeLines:true,shoppingHistory:true,shoppingHistoryGraph:true};'});
+      body:'window.MP_CONFIG={shoppingACL:true,smartShopping:true,shoppingLinks:true,shoppingFinal:true,shoppingSettlement:true,shoppingExchangeLines:true,shoppingHistory:true,shoppingHistoryGraph:true,shoppingHistoryReview:true};'});
      return route.continue();
     });
     const page=await context.newPage();
     page.setDefaultTimeout(8000);
     await page.exposeFunction('__exchangeRead',(name,args)=>withActor(index,async()=>{
      if(name==='mp_protected_menu_status')return (await db.query('select public.mp_protected_menu_status($1,$2,$3) data',[house,args.p_list,args.p_menu])).rows[0].data;
+     if(name==='mp_shopping_history_review')return (await db.query('select public.mp_shopping_history_review($1,$2) data',[house,args.p_list])).rows[0].data;
      if(name==='mp_shopping_access_preview')return (await db.query('select public.mp_shopping_access_preview($1,$2) data',[house,args.p_list])).rows[0].data;
      if(name==='fixture-snapshot')return (await read()).rows;
      if(name==='mp_shopping_link_summary')return (await db.query('select public.mp_shopping_link_summary($1,$2) data',[house,args.p_shop])).rows[0].data;
@@ -1400,9 +1444,8 @@ try {
     if(index===0){
      await page.locator('[data-act="ss-list-open"][data-id="rollback-history-list"]').click();
      await page.locator('[data-act="ss-access"][data-id="rollback-history-list"]').click();
-     await modal.getByText(/Оплата історичного чека/).waitFor();
      await modal.getByText(/Звірити всі історичні зв’язки/).waitFor();
-     assert.equal(await modal.locator('select[name="historicalReceipt"] option').count(),2);
+     await modal.getByText(/Несумісно/).waitFor();
      assert.ok(!(await modal.innerText()).includes('direct-history-payment'));
      if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+'/desktop-history-review.png'});
      await page.keyboard.press('Escape');
@@ -1417,6 +1460,40 @@ try {
      await page.locator('[data-form="ss-menu-calculate"] button.pri').click();
      await page.getByText(/бракує 350 мл/i).waitFor();
      if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+'/desktop-protected-menu.png'});
+    }
+    if(index===0){
+     const recoveryIds=[['templates',graphList.data.id],['shop',graphShop.data.id],['shop',graphNeed.data.id],
+      ['shop',fullBatch.root.data.id],['shop',partialBatch.root.data.id],['finTx',surcharge.data.id],
+      ['finTx',partialRefund.data.id],['homeItems',graphStock.data.id],['menu',graphMenu.data.id],['recipes',graphRecipe.data.id]];
+     await page.evaluate(()=>window.__shoppingRecovery.prepare());
+     const beforeRecovery=await page.evaluate(ids=>window.__shoppingRecovery.view(ids),recoveryIds);
+     assert.ok(beforeRecovery.rows.every(Boolean));
+     await page.evaluate(()=>window.__shoppingRecovery.open());
+     await page.locator('[data-form="daily-backup"] [name="password"]').fill('complete-shopping-fixture');
+     const [file]=await Promise.all([page.waitForEvent('download'),page.locator('[data-form="daily-backup"] button').click()]);
+     const bytes=await readFile(await file.path(),'utf8');
+     const isolated=await browser.newContext();
+     try{
+      await isolated.route('**/*',route=>{
+       const url=new URL(route.request().url());
+       if(url.origin!==new URL(base).origin)return route.abort();
+       if(url.pathname==='/'&&route.request().isNavigationRequest())return route.fulfill({contentType:'text/html',body:source});
+       if(url.pathname==='/config.js')return route.fulfill({contentType:'text/javascript',body:'window.MP_CONFIG={};'});
+       return route.continue();
+      });
+      const restored=await isolated.newPage();
+      await restored.goto(base+'#shop');
+      await restored.evaluate(([user,house])=>window.__exchangeFixture(user,house,[]),[users[index],house]);
+      await restored.evaluate(copy=>window.__shoppingRecovery.restore(copy),bytes);
+      assert.ok((await restored.evaluate(ids=>window.__shoppingRecovery.view(ids),recoveryIds)).rows.every(row=>!row));
+      const latestRows=(await withActor(index,async()=>(await read()).rows)).data;
+      await restored.evaluate(([user,house,rows])=>window.__exchangeFixture(user,house,rows),[users[index],house,latestRows]);
+      assert.deepEqual(await restored.evaluate(ids=>window.__shoppingRecovery.view(ids),recoveryIds),beforeRecovery);
+      await restored.evaluate(copy=>window.__shoppingRecovery.restore(copy),bytes);
+      assert.deepEqual(await restored.evaluate(ids=>window.__shoppingRecovery.view(ids),recoveryIds),beforeRecovery);
+      console.log('Chromium recovery: encrypted profile preferences restore once while current server rehydrates the authorized purchasing graph');
+     }finally{await isolated.close()}
+     await page.keyboard.press('Escape');
     }
     pages.push(page);
    }

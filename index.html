@@ -2171,7 +2171,7 @@ const recordFingerprint=(data,priv)=>{
 const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const authReturnUrl=()=>new URL('./',location.href).href;
-const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homePets:c.homePets===true,homeRecipes:c.homeRecipes===true,homeMealPlans:c.homeMealPlans===true,smartShopping:c.smartShopping===true,shoppingACL:c.shoppingACL===true,shoppingLinks:c.shoppingLinks===true,shoppingFinal:c.shoppingFinal===true,shoppingSettlement:c.shoppingSettlement===true,shoppingExchangeLines:c.shoppingExchangeLines===true,shoppingHistory:c.shoppingHistory===true,shoppingHistoryGraph:c.shoppingHistoryGraph===true,homeInventory:c.homeInventory===true,homePlants:c.homePlants===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,homeUtilities:c.homeUtilities===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
+const CFG=(()=>{const c=window.MP_CONFIG||{},o=lsGet('mp-cloud-cfg',{});return{homeSpace:c.homeSpace===true,homePets:c.homePets===true,homeRecipes:c.homeRecipes===true,homeMealPlans:c.homeMealPlans===true,smartShopping:c.smartShopping===true,shoppingACL:c.shoppingACL===true,shoppingLinks:c.shoppingLinks===true,shoppingFinal:c.shoppingFinal===true,shoppingSettlement:c.shoppingSettlement===true,shoppingExchangeLines:c.shoppingExchangeLines===true,shoppingHistory:c.shoppingHistory===true,shoppingHistoryGraph:c.shoppingHistoryGraph===true,shoppingHistoryReview:c.shoppingHistoryReview===true,homeInventory:c.homeInventory===true,homePlants:c.homePlants===true,homeChores:c.homeChores===true,homeAppliances:c.homeAppliances===true,homeRenovation:c.homeRenovation===true,homeUtilities:c.homeUtilities===true,financeExchange:c.financeExchange===true,financeRecurring:c.financeRecurring===true,financeObligations:c.financeObligations===true,financeReserves:c.financeReserves===true,financeLedger:c.financeLedger===true,url:String(c.supabaseUrl||o.url||'').trim(),key:String(c.supabasePublishableKey||c.supabaseAnonKey||o.key||'').trim(),fromFile:!!(c.supabaseUrl&&(c.supabasePublishableKey||c.supabaseAnonKey))}})();
 const SYNC_TXT={local:'Лише цей пристрій',out:'Не виконано вхід',nohh:'Без родини',ok:'Синхронізовано',sync:'Синхронізація…',offline:'Офлайн — зміни збережуться',err:'Помилка синхронізації',boot:'Підключення…'};
 const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:null,conflicts:[],profile:null,bootId:0,timer:null,running:null,chan:null,pendingJoin:'',lastErr:'',
  storeLocal(){localStorage.setItem(this.profile||KEY,JSON.stringify(this.profile?{state:S,snap:this.snap,ledger:this.ledger}:S))},
@@ -14214,7 +14214,26 @@ ACT['ss-access']=async(_button,id)=>{
    if(CFG.shoppingHistoryGraph&&!ssRestricted(list))preview+=renovationHidden('graphOperation',crypto.randomUUID())+
     '<label class="cb f-wide"><input type="checkbox" name="historyGraph"> Звірити всі історичні зв’язки перед обмеженням доступу</label>'+
     '<p class="f-wide sub">Переносяться точні оплати, складські партії та джерела меню. Учасники бачать стан і кількість. Рахунки та особисті рецепти зберігають окремий доступ. Якщо хоча б один обов’язковий зв’язок потребує звірки, доступ і записи збережуться.</p>';
-   const directPayments=CFG.shoppingHistory&&!ssRestricted(list)?rows.filter(row=>row.shoppingReceipt&&row.txId):[];
+   if(CFG.shoppingHistoryReview){
+    const review=await Cloud.sb.rpc('mp_shopping_history_review',{p_household:Cloud.hh.id,p_list:'templates:'+id});
+    if(profile!==profileIdentity()||find(ssLists(),id)!==list)return;
+    if(review.error)return homeFail('Не вдалося перевірити історичні зв’язки');
+    const states={confirmed:'Підтверджено',manual:'Потрібна ручна звірка',incompatible:'Несумісно',
+     migrated:'У захищеному журналі',unavailable:'Немає доступу'};
+    const kinds={payment:'Оплата',stock:'Партії',menu:'Меню',legacy:'Повернення або обмін',budget:'Бюджет',refund:'Відшкодування',
+     acquire:'Придбання',return:'Повернення'};
+    const reasons={verified:'Підтвердні записи знайдено',missing:'Бракує підтвердних записів',
+     evidence:'Дані не підтверджують безпечне перенесення',
+     movement:'Рух партії не відповідає події або вже пов’язаний',multiple:'Потрібне одне підтверджене джерело',
+     menu:'Страву змінено, видалено або вже пов’язано',payment:'Оплата не відповідає сумі, валюті або стану чека',
+     immutable:'Потрібно зберегти історичні записи',
+     access:'Джерело недоступне для перевірки',journal:'Існує захищений запис'};
+    preview+=renovationHidden('graphToken',review.data.review)+'<section class="f-wide"><h3>Перевірка зв’язків</h3>'+
+     review.data.links.map(link=>'<p><strong>'+esc(link.label||'Позиція')+'</strong> · '+esc(kinds[link.kind]||'Зв’язок')+
+      '<br>'+esc(states[link.status])+' · '+esc(reasons[link.reason])+
+      (link.proof?' ('+esc(String(link.proof))+')':'')+'</p>').join('')+'</section>';
+   }
+   const directPayments=CFG.shoppingHistory&&!CFG.shoppingHistoryReview&&!ssRestricted(list)?rows.filter(row=>row.shoppingReceipt&&row.txId):[];
    if(directPayments.length)preview+=renovationHidden('operation',crypto.randomUUID())+
     homeSelect('Оплата історичного чека','historicalReceipt',directPayments.map(row=>
      ['shop:'+row.id,[row.shoppingReceipt.date,row.shoppingReceipt.store||row.name,
@@ -14265,8 +14284,10 @@ FORMS['ss-access']=async(fd,form)=>{
    const receipt=CFG.shoppingHistory?fd.get('historicalReceipt'):null;
    const args={p_household:Cloud.hh.id,p_list:'templates:'+id,p_revision:revision,p_roles:access,p_review:fd.get('review')};
    const graph=CFG.shoppingHistoryGraph&&fd.has('historyGraph');
-   const {error}=await Cloud.sb.rpc(graph?'mp_shopping_history_graph':receipt?'mp_shopping_migrate_payment':'mp_shopping_access_apply',
-    graph?{...args,p_operation:fd.get('graphOperation')}:
+   const checked=graph&&CFG.shoppingHistoryReview;
+   const {error}=await Cloud.sb.rpc(checked?'mp_shopping_confirm_history':graph?'mp_shopping_history_graph':receipt?'mp_shopping_migrate_payment':'mp_shopping_access_apply',
+    checked?{...args,p_operation:fd.get('graphOperation'),p_token:fd.get('graphToken')}:
+     graph?{...args,p_operation:fd.get('graphOperation')}:
      receipt?{...args,p_receipt:receipt,p_operation:fd.get('operation')}:args);
    if(profile!==profileIdentity())return;
    if(error)return homeFail(error.code==='40001'?'Список змінено. Відкрийте перевірку знову.':

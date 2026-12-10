@@ -14,8 +14,8 @@ create table if not exists public.mp_shopping_history_runs (
 alter table public.mp_shopping_history_runs enable row level security;
 revoke all on public.mp_shopping_history_runs from public,anon,authenticated;
 
-create or replace function public.mp_shopping_history_graph(p_household uuid,p_list text,
- p_revision integer,p_roles jsonb,p_review text,p_operation uuid)
+create or replace function public.mp_shopping_history_graph_impl(p_household uuid,p_list text,
+ p_revision integer,p_roles jsonb,p_review text,p_operation uuid,p_probe text,p_kind text)
 returns integer language plpgsql security definer set search_path='' as $$
 declare actor uuid:=auth.uid(); root public.items%rowtype; item public.items%rowtype;
  target public.items%rowtype; meal public.items%rowtype; previous public.mp_shopping_history_runs%rowtype;
@@ -39,9 +39,16 @@ begin
   raise exception 'Historical list changed' using errcode='40001'; end if;
 
  for item in select r.* from public.items r where r.household_id=p_household and r.kind='shop'
-  and not r.deleted and r.data->>'shoppingListId'=root.data->>'id' order by r.id
+  and not r.deleted and r.data->>'shoppingListId'=root.data->>'id' and (p_probe is null or r.id=p_probe) order by r.id
  loop
   payload:=item.data;
+  if p_probe is not null then
+   if p_kind<>'payment' then payload:=payload-'txId'; end if;
+   if p_kind<>'stock' and p_kind<>'menu' then
+    payload:=payload-array['inventoryId','mealDemand','shoppingSources','shoppingPurchase','shoppingReceipts'];
+   end if;
+   if p_kind<>'legacy' then payload:=payload-array['shoppingRefund','shoppingExchange','shoppingLegacyReturns']; end if;
+  end if;
   demand:=payload->'mealDemand';
   stock_id:='homeItems:'||nullif(payload->>'inventoryId','');
   if payload ?| array['shoppingRefund','shoppingExchange','shoppingLegacyReturns'] then
@@ -50,7 +57,16 @@ begin
   if nullif(payload->>'txId','') is not null then
    select * into target from public.items r where r.household_id=p_household and r.id='finTx:'||(payload->>'txId')
     and r.kind='finTx' and r.owner_id=actor and r.private and not r.deleted;
-   if target.id is null or not payload ? 'shoppingReceipt' or item.owner_id<>actor then
+   if target.id is null then raise exception 'Personal payment unavailable' using errcode='42501'; end if;
+   if not payload ? 'shoppingReceipt' or item.owner_id<>actor
+    or target.data->>'type' is distinct from 'expense' or coalesce(target.data->>'status','posted')<>'posted'
+    or target.data->>'amount' is distinct from payload->'shoppingReceipt'->>'total'
+    or target.data->>'cur' is distinct from payload->'shoppingReceipt'->>'currency'
+    or target.data ? 'shoppingPrivateReceipt' or coalesce(target.data->'shopIds','[]')<>'[]'
+    or not exists(select from public.items a where a.household_id=p_household
+     and a.id='finAccounts:'||(target.data->>'accId') and a.private and a.owner_id=actor and not a.deleted)
+    or exists(select from public.mp_shopping_links l where l.household_id=p_household and l.mode='payment' and l.target_id=target.id)
+   then
     raise exception 'Historical payment requires reconciliation' using errcode='23514'; end if;
    links:=links||jsonb_build_array(jsonb_build_object('mode','payment','source',item.id,'target',target.id,'revision',target.revision));
    payload:=payload-'txId';
@@ -59,6 +75,9 @@ begin
   if stock_id is not null or demand is not null or payload ?| array['shoppingPurchase','shoppingReceipts','shoppingSources'] then
    select * into target from public.items r where r.household_id=p_household and r.id=stock_id
     and r.kind='homeItems' and not r.private and not r.deleted;
+   if not public.mp_exchange_visible(p_household,stock_id) and exists(
+    select from public.items r where r.household_id=p_household and r.id=stock_id and not r.deleted)
+   then raise exception 'Stock source unavailable' using errcode='42501'; end if;
    units:=target.data->'inventory'->>'unit';
    qty_parts:=regexp_match(coalesce(payload->>'qty',''),'^([0-9]{1,12})(?:[.,]([0-9]{1,6}))? (.+)$');
    if item.private or item.owner_id<>actor or units is null or qty_parts is null or qty_parts[3]<>units
@@ -77,7 +96,10 @@ begin
     then raise exception 'Historical menu needs exact single-source reconciliation' using errcode='23514'; end if;
     menu_id:='menu:'||(demand->'dishIds'->>0);
     select * into meal from public.items r where r.household_id=p_household and r.id=menu_id and r.kind='menu' and not r.deleted;
-    if meal.id is null or not public.mp_exchange_visible(p_household,menu_id)
+    if meal.id is not null and (not public.mp_exchange_visible(p_household,menu_id)
+     or not public.mp_exchange_visible(p_household,'recipes:'||(meal.data->>'recipeId')))
+    then raise exception 'Menu or recipe unavailable' using errcode='42501'; end if;
+    if meal.id is null
      or meal.data->>'date' is distinct from demand->>'firstUse'
      or coalesce(meal.data->'mealPlan'->>'status','') not in ('planned','partial')
      or not public.mp_exchange_visible(p_household,'recipes:'||(meal.data->>'recipeId'))
@@ -132,6 +154,7 @@ begin
   end if;
  end loop;
 
+ if p_probe is not null then return jsonb_array_length(links); end if;
  if jsonb_array_length(changes)>0 then perform public.mp_sync_items(p_household,changes); end if;
  -- Existing list validation rejects all still-unresolved outgoing and reverse references.
  perform public.mp_shopping_access_apply(p_household,p_list,p_revision,p_roles,
@@ -151,6 +174,13 @@ begin
  insert into public.mp_shopping_history_runs values(p_household,p_operation,p_list,actor,p_roles,count_links);
  return count_links;
 end $$;
+revoke all on function public.mp_shopping_history_graph_impl(uuid,text,integer,jsonb,text,uuid,text,text) from public,anon,authenticated;
+
+create or replace function public.mp_shopping_history_graph(p_household uuid,p_list text,
+ p_revision integer,p_roles jsonb,p_review text,p_operation uuid)
+returns integer language sql security definer set search_path='' as $$
+ select public.mp_shopping_history_graph_impl(p_household,p_list,p_revision,p_roles,p_review,p_operation,null,null);
+$$;
 revoke all on function public.mp_shopping_history_graph(uuid,text,integer,jsonb,text,uuid) from public,anon;
 grant execute on function public.mp_shopping_history_graph(uuid,text,integer,jsonb,text,uuid) to authenticated;
 commit;
