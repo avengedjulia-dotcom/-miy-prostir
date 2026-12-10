@@ -26,9 +26,13 @@ try {
   alter default privileges in schema public grant all on tables to authenticated, anon;
  `);
  async function load(path){await db.exec(await readFile(new URL('../'+path,import.meta.url),'utf8'))}
+ await assert.rejects(load('supabase-stage56-shopping-final.sql'),/Install protected shopping links first/);
+ await db.exec('rollback');
+ await assert.rejects(load('supabase-stage56-shopping-links.sql'),/Install shopping access first/);
+ await db.exec('rollback');
  await load('schema.sql');
  await load('supabase-test-sync.sql');
- const users=['00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003'];
+ const users=['00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004'];
  for(const user of users)await db.query('insert into auth.users values ($1)',[user]);
  async function as(index){
   await db.exec('reset role; set role authenticated');
@@ -466,6 +470,1042 @@ try {
  await as(2);
  assert.equal((await db.query('select id from public.items where id in ($1,$2)',[fern.id,fernCare.id])).rows.length,0);
  console.log('Plants SQL: migration replay, shared author, private scope, stale revision and incompatible stock units');
+ await db.exec('reset role');
+ await load('supabase-stage51-inventory.sql');
+ await load('supabase-stage51-inventory.sql');
+ await as(0);
+ const receipt={id:'receipt',lot:'a',kind:'receive',qty:'500000000',date,actor:users[0],meta:{}};
+ const rice=item('homeItems','rice',{title:'Test stock',private:false,inventory:{unit:'г',moves:[receipt]}});
+ const personalStock=item('homeItems','personal-rice',{title:'Private test stock',private:true,inventory:{unit:'г',moves:[]}},{private:true});
+ await write(rice,personalStock);
+ const used={id:'used',lot:'a',kind:'use',qty:'400000000',date,actor:users[0]};
+ const afterUse={...rice,expected:1,data:{...rice.data,inventory:{unit:'г',moves:[receipt,used]}}};
+ const acceptedUse=await write(afterUse);
+ assert.deepEqual((await write(afterUse)).rows,acceptedUse.rows);
+ await as(1);
+ assert.equal((await db.query('select id from public.items where id=$1',[rice.id])).rows.length,1);
+ assert.equal((await db.query('select id from public.items where id=$1',[personalStock.id])).rows.length,0);
+ const competing={...used,id:'competing',actor:users[1]};
+ await assert.rejects(write({...afterUse,data:{...rice.data,inventory:{unit:'г',moves:[receipt,competing]}}}),{code:'40001'});
+ await assert.rejects(write({...afterUse,expected:2,data:{...rice.data,inventory:{unit:'г',moves:[receipt,used,competing]}}}),{code:'23514'});
+ await assert.rejects(write({...afterUse,expected:2,data:{...rice.data,inventory:{unit:'г',moves:[receipt]}}}),{code:'23514'});
+ await assert.rejects(write(item('homeItems','linked-private-stock',{title:'Private cross-link denial',private:false,
+  inventory:{unit:'г',links:['personal-rice'],moves:[]}})),{code:'23514'});
+ await as(2);
+ assert.equal((await db.query('select id from public.items where id in ($1,$2)',[rice.id,personalStock.id])).rows.length,0);
+ console.log('Inventory SQL: migration replay, append-only journal, retry, stale and overdrawn second writes, visibility and link rejection');
+ await db.exec('reset role');
+ await load('supabase-stage52-food.sql');
+ await load('supabase-stage52-food.sql');
+ await as(0);
+ const milkReceipt={id:'receipt',lot:'milk-sealed',kind:'receive',qty:'750000000',date,actor:users[0],
+  meta:{expiry:'2027-01-01',food:{state:'sealed',mark:'best'}}};
+ const milk=item('homeItems','food-milk',{title:'Fixture milk',private:false,inventory:{group:'food',unit:'мл',moves:[milkReceipt]}});
+ const personalFood=item('homeItems','food-personal',{title:'Personal fixture food',private:true,inventory:{group:'food',unit:'г',moves:[]}},{private:true});
+ await write(milk,personalFood);
+ const openedMilk={id:'open/0',lot:'milk-sealed',to:'open/0',kind:'foodSplit',foodAction:'open',qty:'250000000',date,actor:users[0],
+  meta:{place:'',food:{state:'open',mark:'best',opened:date,openUntil:date}}};
+ const updateMilk=(moves,expected)=>({...milk,expected,data:{...milk.data,inventory:{...milk.data.inventory,moves}}});
+ const opened=updateMilk([milkReceipt,openedMilk],1);
+ const milkAccepted=await write(opened);
+ assert.deepEqual((await write(opened)).rows,milkAccepted.rows);
+ await assert.rejects(write(updateMilk([milkReceipt,openedMilk,{...openedMilk,id:'other',to:'other',qty:'600000000'}],2)),{code:'23514'});
+ await assert.rejects(write(updateMilk([milkReceipt,openedMilk,{...openedMilk,id:'rewrite',to:'rewrite',meta:{food:{state:'open',mark:'use'}}}],2)),{code:'23514'});
+ const corrected={id:'review',kind:'foodUpdate',foodAction:'review',lot:'open/0',qty:'0',date,actor:users[0],
+  meta:{food:{...openedMilk.meta.food,reviewUntil:date}}};
+ await write(updateMilk([milkReceipt,openedMilk,corrected],2));
+ await as(1);
+ await assert.rejects(write(updateMilk([milkReceipt,{...openedMilk,id:'competing',to:'competing',actor:users[1]}],1)),{code:'40001'});
+ assert.equal((await db.query('select id from public.items where id=$1',[milk.id])).rows.length,1);
+ assert.equal((await db.query('select id from public.items where id=$1',[personalFood.id])).rows.length,0);
+ await assert.rejects(write(item('events','private-food-calendar',{title:'forbidden',foodStockId:'food-personal',foodLotId:'missing'})),{code:'23514'});
+ await as(2);
+ assert.equal((await db.query('select id from public.items where id in ($1,$2)',[milk.id,personalFood.id])).rows.length,0);
+ console.log('Food SQL: replay, immutable label provenance, split balance and duplicate, signed quantities, private calendar link and household isolation');
+ await db.exec('reset role');
+ await load('supabase-stage53-recipes.sql');
+ await load('supabase-stage53-recipes.sql');
+ await as(0);
+ const recipeFixture=item('recipes','test-recipe',{title:'Test recipe',book:{version:1,ingredients:[{productId:'food-milk'}],steps:[]}});
+ const privateRecipeFixture=item('recipes','private-recipe',{title:'Private recipe',private:true,book:{version:1,ingredients:[{productId:'food-personal'}],steps:[]}},{private:true});
+ await write(recipeFixture,privateRecipeFixture);
+ await assert.rejects(write({...recipeFixture,expected:1,data:{...recipeFixture.data,book:{...recipeFixture.data.book,description:'overwrite'}}}),{code:'23514'});
+ const updatedFixture={...recipeFixture,expected:1,data:{...recipeFixture.data,book:{...recipeFixture.data.book,version:2,versions:[recipeFixture.data.book]}}};
+ await write(updatedFixture);
+ await assert.rejects(write(item('menu','private-menu-leak',{title:'Wrong scope',recipeId:'private-recipe'})),{code:'23514'});
+
+ await assert.rejects(write(item('recipes','leak-recipe',{title:'Wrong scope',book:{version:1,ingredients:[{productId:'food-personal'}],steps:[]}})),{code:'23514'});
+ await as(1);
+ assert.equal((await db.query('select id from public.items where id=$1',[recipeFixture.id])).rows.length,1);
+ assert.equal((await db.query('select id from public.items where id=$1',[privateRecipeFixture.id])).rows.length,0);
+ await as(0);
+ const session=item('homeItems','test-session',{title:'Cook',private:true,cook:{recipeId:'test-recipe',snapshot:{version:1},completedAt:1,
+  activity:[{productId:'food-milk',id:'test-session:input:0',lot:'milk-sealed',qty:'280000000'}]}},{private:true});
+ const debit={id:'test-session:input:0',lot:'milk-sealed',kind:'use',qty:'280000000',date,actor:users[0],source:'cooking',event:'test-session'};
+ const batch=updateMilk([milkReceipt,openedMilk,corrected,debit],3);
+ await assert.rejects(write(session),{code:'23514'});
+ await assert.rejects(write(batch),{code:'23514'});
+ const acceptedCook=await write(session,batch);
+ assert.deepEqual((await write(session,batch)).rows.sort((a,b)=>a.id.localeCompare(b.id)),acceptedCook.rows.sort((a,b)=>a.id.localeCompare(b.id)));
+ await assert.rejects(write({...session,expected:1,data:{...session.data,cook:{...session.data.cook,note:'Changed history'}}}),{code:'23514'});
+ await as(1);
+ assert.equal((await db.query('select id from public.items where id=$1',[session.id])).rows.length,0);
+ await assert.rejects(write({...batch,data:{...batch.data,title:'Conflict'}}),{code:'40001'});
+ await as(2);
+ assert.equal((await db.query('select id from public.items where id in ($1,$2)',[recipeFixture.id,session.id])).rows.length,0);
+ console.log('Recipes SQL: migration replay, visibility, private-link denial, atomic session and movement, duplicate delivery and immutable history');
+ await db.exec('reset role');
+ await load('supabase-stage55-meal-plans.sql');
+ await load('supabase-stage55-meal-plans.sql');
+ await as(0);
+ const menuTest=item('menu','menu-test',{date,meal:'dinner',recipeId:'test-recipe',mealPlan:{servings:3,status:'planned'}});
+ const secretMenu=item('menu','menu-private',{private:true,date,meal:'snack',recipeId:'private-recipe',mealPlan:{servings:1,status:'planned'}},{private:true});
+ const openingMeal={id:'opening',lot:'flour-lot',kind:'receive',qty:'400000000',date,actor:users[0],meta:{expiry:'2027-01-01'}};
+ const mealStock=item('homeItems','meal-stock',{title:'Meal stock',inventory:{group:'food',unit:'г',moves:[openingMeal]}});
+ await write(menuTest,secretMenu,mealStock);
+ const holdMeal={id:'menu-hold',lot:'flour-lot',kind:'reserve',qty:'300000000',date,actor:users[0],source:'meal-plan',event:'menu-test',need:'one'};
+ const updateMealStock=(moves,expected)=>({...mealStock,expected,data:{...mealStock.data,inventory:{...mealStock.data.inventory,moves}}});
+ const heldMeal=updateMealStock([openingMeal,holdMeal],1);
+ const acceptedMeal=await write(heldMeal);
+ assert.deepEqual((await write(heldMeal)).rows,acceptedMeal.rows);
+ await assert.rejects(write(updateMealStock([openingMeal,holdMeal,{...holdMeal,id:'duplicate',qty:'100000000'}],2)),{code:'23514'});
+ await as(1);
+ assert.equal((await db.query('select id from public.items where id=$1',[menuTest.id])).rows.length,1);
+ assert.equal((await db.query('select id from public.items where id=$1',[secretMenu.id])).rows.length,0);
+ await assert.rejects(write(updateMealStock([openingMeal,holdMeal,{...holdMeal,id:'race',qty:'100000000',actor:users[1]}],1)),{code:'40001'});
+ await assert.rejects(write(updateMealStock([openingMeal,holdMeal,{...holdMeal,id:'too-much',qty:'110000000',actor:users[1]}],2)),{code:'23514'});
+ await as(0);
+ const cancelledMenu={...menuTest,expected:1,data:{...menuTest.data,mealPlan:{...menuTest.data.mealPlan,status:'cancelled'}}};
+ await assert.rejects(write(cancelledMenu),{code:'23514'});
+ const releaseMeal={id:'menu-release',lot:'flour-lot',reserve:'menu-hold',kind:'release',qty:'300000000',date,actor:users[0],source:'meal-plan',event:'menu-test'};
+ await write(cancelledMenu,updateMealStock([openingMeal,holdMeal,releaseMeal],2));
+ await assert.rejects(write(item('tasks','meal-task-leak',{title:'Forbidden prep',mealPlanId:'menu-private'})),{code:'23514'});
+ await as(2);
+ assert.equal((await db.query('select id from public.items where id in ($1,$2)',[menuTest.id,secretMenu.id])).rows.length,0);
+ console.log('Meal SQL: migration replay, A/B/C isolation, link scope, stable duplicate rejection, revision conflicts, overreservation and atomic cancel/release');
+ await db.exec('reset role');
+ await load('supabase-stage56-shopping.sql');
+ await load('supabase-stage56-shopping.sql');
+ await as(0);
+ const shoppingReceipt={currency:'UAH',total:900,lines:[{id:'receipt-a',net:300},{id:'receipt-b',net:600}]};
+ const receiptA=item('shop','receipt-a',{list:'bought',shoppingReceiptId:'receipt-a',shoppingReceipt,shoppingEvents:[{id:'original'}]});
+ const receiptB=item('shop','receipt-b',{list:'bought',shoppingReceiptId:'receipt-a'});
+ await assert.rejects(write(receiptA),{code:'23514'});
+ const receiptWrite=await write(receiptA,receiptB);
+ await as(1);
+ await assert.rejects(write({...receiptA,expected:receiptWrite.rows.find(row=>row.id===receiptA.id).revision,
+  data:{...receiptA.data,shoppingEvents:[]}}),{code:'23514'});
+ await assert.rejects(write(item('shop','receipt-private',{shoppingReceiptId:'receipt-a'},{private:true})),{code:'23514'});
+ await as(0);
+ await assert.rejects(write(item('finTx','partial-receipt',{type:'expense',date:'2026-01-01',cur:'UAH',
+  accId:'common',amount:300,shopIds:['receipt-a']})),{code:'23514'});
+ console.log('Shopping SQL: migration replay, atomic receipt creation, immutable history, scope and partial financial link rejection');
+ await db.exec('reset role');
+ await load('supabase-stage56-shopping-completion.sql');
+ await load('supabase-stage56-shopping-completion.sql');
+ await as(0);
+ const named=item('templates','named-trip',{name:'Test list',items:[],shoppingList:{name:'Test list'}});
+ const purchaseParent=item('shop','shopping-need',{name:'Test purchase',list:'all',inventoryId:'shopping-stock',inventoryNeed:'2000000',
+  shoppingListId:'named-trip',shoppingEvents:[{id:'purchase-operation'}]});
+ const move={id:'purchase-operation',lot:'purchase-operation',qty:'2000000',kind:'receive',date,actor:users[0],meta:{shop:'shopping-need'}};
+ const purchasedStock=item('homeItems','shopping-stock',{title:'Stock',inventory:{group:'house',unit:'шт',moves:[move]}});
+ const shoppingPurchaseRow=item('shop','shopping-event:purchase-operation',{name:'Purchase',list:'bought',inventoryId:'shopping-stock',
+  shoppingListId:'named-trip',shoppingPurchase:{id:'purchase-operation',sourceId:'shopping-need',quantity:'2000000',cover:'2000000',lot:move.lot}});
+ const changes=[named,purchaseParent,purchasedStock,shoppingPurchaseRow];
+ const savedPurchase=await write(...changes);
+ const ordered=rows=>rows.slice().sort((a,b)=>a.id.localeCompare(b.id));
+ assert.deepEqual(ordered((await write(...changes)).rows),ordered(savedPurchase.rows));
+ await as(1);
+ await assert.rejects(write(item('shop','private-shopping-list-link',{shoppingListId:'named-trip'},{private:true})),{code:'23514'});
+ const updatedPurchase={...shoppingPurchaseRow,expected:savedPurchase.rows.find(row=>row.id===shoppingPurchaseRow.id).revision,
+  data:{...shoppingPurchaseRow.data,shoppingReturns:[{id:'return-one',quantity:'1000000'}]}};
+ await assert.rejects(write(updatedPurchase),{code:'23514'});
+ await as(0);
+ const returnDebit={id:'shopping-return:return-one',lot:move.lot,qty:'1000000',kind:'decrease',date,actor:users[0]};
+ await write(updatedPurchase,{...purchasedStock,expected:savedPurchase.rows.find(row=>row.id===purchasedStock.id).revision,
+  data:{...purchasedStock.data,inventory:{...purchasedStock.data.inventory,moves:[move,returnDebit]}}});
+ await as(2);
+ assert.equal((await db.query('select id from public.items where id=$1',[shoppingPurchaseRow.id])).rows.length,0);
+ console.log('Shopping completion SQL: named-list scope, atomic purchase and return, replay and outsider isolation');
+ await db.exec('reset role');
+ await load('supabase-stage56-shopping-events.sql');
+ await load('supabase-stage56-shopping-events.sql');
+ await as(0);
+ const deferNeed=item('shop','deferred-need',{inventoryId:'deferred-stock',list:'all',inventoryNeed:'2000000',
+  shoppingEvents:[{id:'deferred-acquisition'}]});
+ const deferStock=item('homeItems','deferred-stock',{title:'Cups',inventory:{group:'house',unit:'шт',moves:[]}});
+ const deferPurchase=item('shop','shopping-event:deferred-acquisition',{inventoryId:'deferred-stock',list:'bought',
+  shoppingPurchase:{id:'deferred-acquisition',sourceId:'deferred-need',quantity:'2000000',cover:'2000000',lot:'',deferred:true}});
+ const deferred=await write(deferNeed,deferStock,deferPurchase);
+ const deferRevision=id=>deferred.rows.find(row=>row.id===id).revision;
+ const receiptMove={id:'deferred-receipt',lot:'deferred-receipt',qty:'1000000',kind:'receive',date,actor:users[0],
+  meta:{shop:deferPurchase.data.id}};
+ const receivedPurchase={...deferPurchase,expected:deferRevision(deferPurchase.id),data:{...deferPurchase.data,
+  shoppingReceipts:[{id:receiptMove.id,lot:receiptMove.lot,quantity:receiptMove.qty}]}};
+ const receivedStock={...deferStock,expected:deferRevision(deferStock.id),
+  data:{...deferStock.data,inventory:{...deferStock.data.inventory,moves:[receiptMove]}}};
+ await assert.rejects(write(receivedPurchase),{code:'23514'});
+ await assert.rejects(write(receivedStock),{code:'23514'});
+ const receivedDeferred=await write(receivedPurchase,receivedStock);
+ assert.deepEqual(ordered((await write(receivedPurchase,receivedStock)).rows),ordered(receivedDeferred.rows));
+
+ const receiptMove2={...receiptMove,id:'deferred-receipt-two',lot:'deferred-receipt-two'};
+ const receivedRevision=id=>receivedDeferred.rows.find(row=>row.id===id).revision;
+ const completePurchase={...receivedPurchase,expected:receivedRevision(deferPurchase.id),data:{...receivedPurchase.data,
+  shoppingReceipts:[...receivedPurchase.data.shoppingReceipts,{id:receiptMove2.id,lot:receiptMove2.lot,quantity:receiptMove2.qty}]}};
+ const completeStock={...receivedStock,expected:receivedRevision(deferStock.id),data:{...receivedStock.data,
+  inventory:{...receivedStock.data.inventory,moves:[receiptMove,receiptMove2]}}};
+ const complete=await write(completePurchase,completeStock);
+ const debits=[receiptMove,receiptMove2].map((move,index)=>({id:'shopping-return:split-return:'+index,
+  lot:move.lot,qty:'1000000',kind:'decrease',date,actor:users[0]}));
+ const distributedReturn={...completePurchase,expected:complete.rows.find(row=>row.id===deferPurchase.id).revision,
+  data:{...completePurchase.data,shoppingReturns:[{id:'split-return',quantity:'2000000',parts:debits.map(move=>
+   ({lot:move.lot,quantity:move.qty,move:move.id}))}]}};
+ const distributedStock={...completeStock,expected:complete.rows.find(row=>row.id===deferStock.id).revision,
+  data:{...completeStock.data,inventory:{...completeStock.data.inventory,moves:[receiptMove,receiptMove2,...debits]}}};
+ await assert.rejects(write(distributedReturn),{code:'23514'});
+ const distributed=await write(distributedReturn,distributedStock);
+ assert.deepEqual(ordered((await write(distributedReturn,distributedStock)).rows),ordered(distributed.rows));
+ console.log('Shopping return SQL: two source lots, atomic rejection and replay');
+ const exchangeReceiptRecord=item('shop','exchange-receipt',{list:'bought',shoppingReceiptId:'exchange-receipt',
+  shoppingReceipt:{currency:'UAH',total:80000,lines:[{id:'exchange-receipt',net:80000}]}});
+ const exchangeBill=item('finTx','exchange-original',{type:'expense',date,cur:'UAH',accId:'common',amount:80000,
+  shopIds:['exchange-receipt']});
+ const exchangeFee=item('finTx','exchange-fee',{type:'expense',date,cur:'UAH',accId:'common',amount:15000});
+ const exchangeFigures=await write(exchangeReceiptRecord,exchangeBill,exchangeFee);
+ const exchangePatch={...exchangeReceiptRecord,expected:exchangeFigures.rows.find(row=>row.id===exchangeReceiptRecord.id).revision,
+  data:{...exchangeReceiptRecord.data,shoppingExchange:{paymentId:'exchange-fee',currency:'UAH',adjustment:15000}}};
+ const exchangeBound=await write(exchangePatch);
+ assert.deepEqual((await write(exchangePatch)).rows,exchangeBound.rows);
+ await assert.rejects(write({...exchangeFee,expected:exchangeFigures.rows.find(row=>row.id===exchangeFee.id).revision,
+  data:{...exchangeFee.data,amount:95000}}),{code:'23514'});
+ console.log('Shopping exchange SQL: original 800 and delta 150, immutable matching amount and replay');
+
+ const personalReceipt=item('shop','private-receipt',{list:'bought',shoppingReceiptId:'private-receipt',
+  shoppingReceipt:{currency:'USD',total:2500,lines:[{id:'private-receipt',net:2500}]}},{private:true});
+ await write(personalReceipt);
+ const personalReceiptTx=item('finTx','private-receipt-expense',{type:'expense',date,cur:'USD',accId:'private-card',amount:2500,
+  shoppingPrivateReceipt:'private-receipt'},{private:true});
+ await write(personalReceiptTx);
+ await assert.rejects(write({...personalReceiptTx,id:'finTx:private-receipt-expense-copy',
+  data:{...personalReceiptTx.data,id:'private-receipt-expense-copy'}}),{code:'23514'});
+ await as(1);
+ assert.equal((await db.query('select id from public.items where id in ($1,$2)',[personalReceipt.id,personalReceiptTx.id])).rows.length,0);
+ console.log('Shopping event SQL: acquisition without stock, atomic partial receipt, replay and private expense isolation');
+
+
+
+
+ await db.exec('reset role');
+ await load('supabase-stage56-shopping-access.sql');
+ await load('supabase-stage56-shopping-access.sql');
+ for(const priorMigration of ['supabase-stage56-shopping.sql','supabase-stage56-shopping-events.sql']){
+  await assert.rejects(load(priorMigration),/do not overwrite its entry point/);
+  await db.exec('rollback');
+ }
+ await as(0);
+ const dInvite=(await db.query('select public.create_invite($1) code',[house])).rows[0].code;
+ await as(3);
+ await db.query('select public.join_household($1, $$D$$)',[dInvite]);
+ await as(0);
+ const protectedList=item('templates','acl-list',{name:'Restricted list',shoppingList:{access:{[users[1]]:'editor'}}});
+ const protectedRow=item('shop','acl-item',{name:'Restricted purchase',shoppingListId:'acl-list',list:'all'});
+ const createdACL=await write(protectedList,protectedRow);
+ const byRevision=(result,id)=>result.rows.find(row=>row.id===id).revision;
+ await as(1);
+ assert.ok((await read()).rows.some(row=>row.id===protectedRow.id));
+ const aclEdited={...protectedRow,expected:byRevision(createdACL,protectedRow.id),data:{...protectedRow.data,name:'B edit'}};
+ const changedACL=await write(aclEdited);
+
+ const aclReceiptPatch={...aclEdited,expected:byRevision(changedACL,protectedRow.id),data:{...aclEdited.data,list:'bought',
+  shoppingReceiptId:'acl-item',shoppingReceipt:{currency:'UAH',total:1000,lines:[{id:'acl-item',net:1000}]}}};
+ const aclReceiptWrite=await write(aclReceiptPatch);
+ await assert.rejects(write(item('finTx','acl-spend',{type:'expense',date,cur:'UAH',accId:'common',amount:1000,
+  shopIds:['acl-item']})),{code:'23514'});
+ assert.ok((await read()).rows.find(row=>row.id===protectedRow.id).data.shoppingReceipt);
+ await assert.rejects(write({...protectedList,expected:byRevision(createdACL,protectedList.id),data:{...protectedList.data,
+  shoppingList:{access:{[users[1]]:'editor',[users[3]]:'editor'}}}}),{code:'42501'});
+ for(const index of [2,3]){
+  await as(index);
+  assert.equal((await db.query('select id from public.items where id=$1',[protectedRow.id])).rows.length,0);
+  const snapshot=(await db.query('select public.mp_finance_snapshot($1) data',[house])).rows[0].data;
+  assert.ok(!snapshot?.rows?.some(row=>[protectedList.id,protectedRow.id].includes(row.id)));
+  await assert.rejects(write({...aclEdited,expected:byRevision(aclReceiptWrite,protectedRow.id)},item('notes','acl-atomic-'+index,{title:'Must roll back'})),{code:'42501'});
+  await assert.rejects(db.query('select * from public.mp_sync_items_v56_access_prior($1,$2)',[house,'[]']),{code:'42501'});
+ }
+ await as(0);
+ assert.equal((await db.query("select count(*)::int n from public.items where id like 'notes:acl-atomic-%'")).rows[0].n,0);
+ await assert.rejects(write(item('notes','acl-leak',{title:'Outside',relatedId:protectedRow.data.id})),{code:'23514'});
+ const revoked={...protectedList,expected:byRevision(createdACL,protectedList.id),data:{...protectedList.data,shoppingList:{access:{}}}};
+ const changedList=await write(revoked);
+ await as(1);
+ assert.ok(!(await read()).rows.some(row=>row.id===protectedRow.id));
+ await assert.rejects(write({...aclEdited,expected:byRevision(changedACL,protectedRow.id)}),{code:'42501'});
+ await as(0);
+ await write({...revoked,expected:byRevision(changedList,protectedList.id),data:{...revoked.data,shoppingList:{access:{[users[1]]:'viewer'}}}});
+ await as(1);
+ assert.ok((await read()).rows.some(row=>row.id===protectedRow.id));
+ await assert.rejects(write({...aclEdited,expected:byRevision(changedACL,protectedRow.id)}),{code:'42501'});
+ console.log('Shopping ACL SQL: A/B/C/D, REST and snapshot visibility, viewer/editor, revoked reads and writes, reverse links and atomic denial');
+
+
+ await db.exec('reset role');
+ await load('supabase-stage56-shopping-links.sql');
+ await load('supabase-stage56-shopping-links.sql');
+ await as(0);
+ const bridgeList=item('templates','bridge-list',{name:'Only A and B',shoppingList:{access:{[users[1]]:'editor'}}});
+ const bridgePurchase=item('shop','bridge-purchase',{list:'bought',shoppingListId:'bridge-list',name:'Protected cups',qty:'2 шт',
+  shoppingReceiptId:'bridge-purchase',shoppingReceipt:{currency:'USD',date,store:'Fixture shop',total:500,lines:[{id:'bridge-purchase',net:500}]}});
+ const bridgeStock=item('homeItems','bridge-stock',{title:'Family cups',inventory:{group:'house',unit:'шт',moves:[]}});
+ const bridgePayment=item('finTx','bridge-payment',{type:'expense',date,cur:'USD',amount:500,accId:'private-card'},{private:true});
+ const bridgeStart=await write(bridgeList,bridgePurchase,bridgeStock,bridgePayment);
+ const op=n=>'10000000-0000-4000-8000-00000000000'+n;
+ const bridge=(mode,target,key,quantity=null,day=null,revision=1)=>db.query(
+  'select public.mp_shopping_link_commit($1,$2,$3,$4,$5,$6,$7,$8,$9) data',
+  [house,bridgePurchase.id,mode,target,op(key),byRevision(bridgeStart,bridgePurchase.id),revision,quantity,day]);
+ const summary=()=>db.query('select public.mp_shopping_link_summary($1,$2) data',[house,bridgePurchase.id]);
+ const receivedBridge=await bridge('stock',bridgeStock.id,1,'1000000',date);
+ assert.deepEqual((await bridge('stock',bridgeStock.id,1,'1000000',date)).rows,receivedBridge.rows);
+ await assert.rejects(bridge('stock',bridgeStock.id,1,'2000000',date),{code:'23514'});
+ await assert.rejects(bridge('stock',bridgeStock.id,2,'1000000',date),{code:'40001'});
+ await bridge('payment',bridgePayment.id,3);
+ const publicMove=(await db.query('select data from public.items where id=$1',[bridgeStock.id])).rows[0].data.inventory.moves[0];
+ assert.ok(!JSON.stringify(publicMove).match(/bridge-purchase|bridge-list|bridge-payment|private-card/));
+ await as(1);
+ const expectedSummary={received:'1000000',unit:'шт',lastReceipt:date,fromMenu:false,paid:true,returned:'0',refunded:'0',
+  availableLots:[{id:publicMove.id,stock:bridgeStock.id,quantity:'1000000'}]};
+ assert.deepEqual((await summary()).rows[0].data,expectedSummary);
+ assert.ok(!(await read()).rows.some(row=>row.id===bridgePayment.id));
+ for(const index of [2,3]){
+  await as(index);
+  await assert.rejects(summary(),{code:'42501'});
+  await assert.rejects(bridge('stock',bridgeStock.id,1,'1000000',date),{code:'42501'});
+  await assert.rejects(db.query('select * from public.mp_shopping_links'),{code:'42501'});
+ }
+ assert.deepEqual((await db.query('select data from public.items where id=$1',[bridgeStock.id])).rows[0].data.inventory.moves,[publicMove]);
+ await as(0);
+ await bridge('stock',bridgeStock.id,2,'1000000',date,2);
+ const lotsToReturn=(await summary()).rows[0].data.availableLots.map(lot=>({lot:lot.id,quantity:'1000000'}));
+ const returnBridge=()=>db.query('select public.mp_shopping_return_stock($1,$2,$3,$4,1,3,$5,$6) data',
+  [house,bridgePurchase.id,bridgeStock.id,op(9),JSON.stringify(lotsToReturn),date]);
+ const returnedBridge=await returnBridge();
+ assert.equal(returnedBridge.rows[0].data.returned,'2000000');
+ assert.deepEqual((await returnBridge()).rows,returnedBridge.rows);
+ const stockAfterReturn=(await db.query('select data from public.items where id=$1',[bridgeStock.id])).rows[0].data;
+ assert.equal(stockAfterReturn.inventory.moves.length,4);
+ assert.ok(!JSON.stringify(stockAfterReturn).match(/bridge-purchase|bridge-list|bridge-payment|private-card/));
+ const bridgeRefund=item('finTx','bridge-refund',{type:'refund',date,cur:'USD',amount:100,accId:'private-card',
+  refundOf:'bridge-payment'},{private:true});
+ await write(bridgeRefund);
+ const refundBridge=await bridge('refund',bridgeRefund.id,5);
+ assert.equal(refundBridge.rows[0].data.refunded,'100');
+ assert.deepEqual((await bridge('refund',bridgeRefund.id,5)).rows,refundBridge.rows);
+ await assert.rejects(bridge('refund',bridgeRefund.id,8),{code:'23505'});
+
+
+
+ const bridgeOpen=item('shop','bridge-open',{list:'all',shoppingListId:'bridge-list',name:'Protected glasses',qty:'4 шт'});
+ const bridgeMenu=item('menu','bridge-menu',{date,meal:'dinner',note:'A only recipe reference'},{private:true});
+ const bridgeFood=item('homeItems','bridge-food',{title:'Family rice',inventory:{group:'food',unit:'г',moves:[]}});
+ await write(bridgeOpen,bridgeMenu,bridgeFood);
+ const acquire=(key,amount='2000000')=>db.query('select public.mp_shopping_acquire($1,$2,$3,1,$4) id',
+  [house,bridgeOpen.id,op(key),amount]);
+ const purchased=(await acquire(4)).rows[0].id;
+ assert.equal((await acquire(4)).rows[0].id,purchased);
+ await assert.rejects(acquire(8),{code:'40001'});
+ assert.equal((await read()).rows.find(row=>row.id===bridgeOpen.id).data.qty,'2 шт');
+ const menuNeed=key=>db.query('select public.mp_shopping_menu_need($1,$2,$3,$4,$5,1,1,1,$6) id',
+  [house,bridgeList.id,bridgeMenu.id,bridgeFood.id,op(key),'400000000']);
+ const planned=(await menuNeed(6)).rows[0].id;
+ assert.equal((await menuNeed(7)).rows[0].id,planned);
+ await as(1);
+ const visiblePlan=(await read()).rows.find(row=>row.id===planned).data;
+ assert.equal(visiblePlan.qty,'400 г');
+ assert.ok(!JSON.stringify(visiblePlan).match(/bridge-menu|only recipe reference/));
+ assert.ok(!(await read()).rows.some(row=>row.id===bridgeMenu.id));
+ await assert.rejects(menuNeed(8),{code:'42501'});
+ await as(0);
+
+ let linkedBrowser,linkedContexts=[];
+ if(process.env.MP_LINKS_CHROMIUM_URL){
+  const {chromium}=await import('playwright-core'),base=process.env.MP_LINKS_CHROMIUM_URL;
+  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  linkedBrowser=await chromium.launch({executablePath:process.env.MP_CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
+  try{
+   const src=html.replace('offl();route();Cloud.init();',`offl();route();
+    window.__linksTest={
+     mount(user,house,rows){
+      Cloud.user={id:user};Cloud.hh={id:house};Cloud.profile='links-test:'+user;
+      Cloud.sb={rpc:(_name,args)=>window.__testSummary(args.p_shop)};
+      this.merge(rows);
+     },
+     merge(rows){Cloud.merge(rows);render()},
+     backup(){
+      return Daily.encodeBackup({schema:1,scope:backupScope(),mode:backupMode(),state:S,prefs:S.prefs,
+       inbox:readInbox()||[],drafts:[],focus:null},'synthetic-backup-passphrase');
+     },
+     async restore(copy){
+      const data=await Daily.decodeBackup(copy,'synthetic-backup-passphrase');
+      if(!compatibleBackup(data))throw new Error('Incompatible fixture');
+      restoreDailyBackup(data);
+     },
+     entryPoints(){
+      const routes=['today','shop','inbox','recipes','supplies','fin','storage','calendar'];
+      const previous=U.smartShopping,views=[];
+      for(const route of routes){if(V[route])views.push([route,V[route]()]);}
+      for(const tab of ['lists','receipts','history']){
+       U.smartShopping=tab;views.push(['shop:'+tab,V.shop()]);
+      }
+      U.smartShopping=previous;
+      ACT.bell();
+      views.push(['notifications',document.querySelector('#mb').innerHTML]);
+      closeModal();
+      return views.map(([where,html])=>({where,leak:/bridge-(purchase|list|widget)|Protected cups|Protected widget fixture/.test(html)}));
+     },
+     restoredView(){
+      const widgets=Object.keys(WR).filter(id=>WLINK[id]==='#shop').map(id=>WR[id]());
+      return {receipt:ssReceipts().some(row=>row.id==='bridge-purchase'),
+       list:ssLists().some(row=>row.id==='bridge-list'),
+       search:recordsFor('shop').some(row=>row.id==='bridge-purchase'),
+       widgets:widgets.some(html=>/bridge-(purchase|list|widget)|Protected cups/.test(html)),
+       shared:!!invRow('bridge-stock'),
+       own:recordsFor('notes').some(row=>row.id==='bridge-b-own'),
+       pendingWrite:Cloud.diff().some(row=>row.id==='shop:bridge-purchase')};
+     }
+    };`);
+   for(const [index,viewport] of [[0,{width:1300,height:1000}],[1,{width:390,height:844}]]){
+    await as(index);
+    const actorRows=(await read()).rows;
+    const context=await linkedBrowser.newContext({viewport});
+    await context.route('**/*',route=>{
+     const url=new URL(route.request().url());
+     if(url.origin!==new URL(base).origin)return route.abort();
+     if(url.pathname==='/'&&route.request().isNavigationRequest())return route.fulfill({contentType:'text/html',body:src});
+     if(url.pathname==='/config.js')return route.fulfill({contentType:'text/javascript',
+      body:'window.MP_CONFIG={shoppingACL:true,smartShopping:true,shoppingLinks:true};'});
+     return route.continue();
+    });
+    const page=await context.newPage();
+    await page.exposeFunction('__testSummary',async shop=>{
+     await as(index);
+     try{return {data:(await db.query('select public.mp_shopping_link_summary($1,$2) data',[house,shop])).rows[0].data}}
+     catch(error){return {error:{code:error.code}}}
+    });
+    await page.goto(base+'#shop');
+    await page.evaluate(([user,house,rows])=>window.__linksTest.mount(user,house,rows),[users[index],house,actorRows]);
+    await page.locator('[data-act="ss-tab"][data-v="receipts"]').click();
+    await page.locator('[data-act="ss-link-summary"][data-id="bridge-purchase"]').click();
+    const modal=page.locator('#mb');
+    await modal.getByText(/Оплачено/).waitFor();
+    assert.ok((await modal.innerText()).includes('Відшкодовано'));
+    assert.ok(!(await modal.innerText()).includes('private-card'));
+    if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+(index?'/mobile-protected-links.png':'/desktop-protected-links.png')});
+    linkedContexts.push({page,index});
+   }
+   const b=linkedContexts.at(-1).page;
+   await as(0);
+   await write(item('shop','bridge-widget',{list:'all',prio:'high',shoppingListId:'bridge-list',name:'Protected widget fixture'}));
+   await as(1);
+   const ownNote=item('notes','bridge-b-own',{title:'Own recovery note'},{private:true});
+   await write(ownNote);
+   await b.evaluate(rows=>window.__linksTest.merge(rows),(await read()).rows);
+   assert.equal((await b.evaluate(()=>window.__linksTest.restoredView())).widgets,true);
+   const encrypted=await b.evaluate(()=>window.__linksTest.backup());
+   assert.equal(encrypted.includes('Protected cups'),false);
+   await as(0);
+   await write({...bridgeList,expected:1,data:{...bridgeList.data,shoppingList:{access:{}}}});
+   await as(1);
+   const currentRows=(await read()).rows;
+   assert.ok(!currentRows.some(row=>row.id===bridgePurchase.id));
+   await assert.rejects(write({...bridgePurchase,expected:1,data:{...bridgePurchase.data,name:'Stale backup edit'}}),{code:'42501'});
+   await b.evaluate(rows=>window.__linksTest.merge(rows),currentRows);
+   assert.equal(await b.locator('[data-act="ss-link-summary"][data-id="bridge-purchase"]').count(),0);
+   assert.equal(await b.locator('#modal').isVisible(),false);
+   await b.evaluate(copy=>window.__linksTest.restore(copy),encrypted);
+   await b.evaluate(rows=>window.__linksTest.merge(rows),currentRows);
+   assert.deepEqual(await b.evaluate(()=>window.__linksTest.restoredView()),{
+    receipt:false, list:false, search:false, widgets:false, shared:true, own:true, pendingWrite:false
+   });
+   assert.deepEqual((await b.evaluate(()=>window.__linksTest.entryPoints())).filter(point=>point.leak),[]);
+   for(const mode of ['mp_shopping_link_summary']){
+    await assert.rejects(db.query('select public.'+mode+'($1,$2)',[house,bridgePurchase.id]),{code:'42501'});
+   }
+   if(process.env.MP_LINKS_SHOTS)await b.screenshot({path:process.env.MP_LINKS_SHOTS+'/mobile-revocation-after-restore.png'});
+   console.log('Chromium protected links: separate profiles, projections and revocation after encrypted profile restore');
+  }finally{await linkedBrowser.close()}
+ }
+ await as(0);
+ if(!linkedBrowser)await write({...bridgeList,expected:1,data:{...bridgeList.data,shoppingList:{access:{}}}});
+ await as(1);
+ await assert.rejects(summary(),{code:'42501'});
+ assert.ok((await read()).rows.some(row=>row.id===bridgeStock.id));
+
+ await as(0);
+ const oldList=item('templates','bridge-old-list',{name:'Old list',shoppingList:{}});
+ const oldPurchase=item('shop','bridge-old-purchase',{name:'Historical cups',list:'all',shoppingListId:'bridge-old-list'});
+ const oldUnsafeList=item('templates','bridge-unsafe-list',{name:'Shared list with stock',shoppingList:{}});
+ const oldUnsafe=item('shop','bridge-unsafe-purchase',{name:'Shared historical cups',list:'all',shoppingListId:'bridge-unsafe-list',inventoryId:'bridge-stock'});
+ await write(oldList,oldPurchase,oldUnsafeList,oldUnsafe);
+ const applyBridgeAccess=async(list,revision,review)=>{
+  const current=(await db.query('select public.mp_shopping_access_preview($1,$2) data',[house,list.id])).rows[0].data;
+  return db.query('select public.mp_shopping_access_apply($1,$2,$3,$4,$5)',
+   [house,list.id,revision,JSON.stringify({[users[1]]:'viewer'}),review??current.review]);
+ };
+ await assert.rejects(applyBridgeAccess(oldList,1,'stale'),{code:'40001'});
+ await applyBridgeAccess(oldList,1);
+ await assert.rejects(applyBridgeAccess(oldUnsafeList,1),{code:'23514'});
+ await as(3);
+ const oldVisible=(await read()).rows;
+ assert.ok(!oldVisible.some(row=>row.id===oldPurchase.id));
+ assert.ok(oldVisible.some(row=>row.id===oldUnsafe.id));
+ console.log('Shopping links SQL: acquisition, menu deduplication, neutral stock and return, private payment/refund, migration, revision conflict, replay and A/B/C/D');
+
+
+ await db.exec('reset role');
+ await load('supabase-stage56-shopping-final.sql');
+ await load('supabase-stage56-shopping-final.sql');
+ await as(0);
+ const finalList=item('templates','final-list',{name:'Exchange list',shoppingList:{access:{[users[1]]:'editor'}}});
+ const finalPurchase=item('shop','final-purchase',{list:'bought',shoppingListId:'final-list',name:'Returned item',qty:'1 шт',
+  shoppingReceiptId:'final-purchase',shoppingReceipt:{currency:'UAH',date,total:80000,lines:[{id:'final-purchase',net:80000}]}});
+ const finalStock=item('homeItems','final-stock',{title:'Old product',inventory:{group:'house',unit:'шт',moves:[]}});
+ const replacementStock=item('homeItems','final-new-stock',{title:'Replacement',inventory:{group:'house',unit:'шт',moves:[]}});
+ const exchangeAccount=item('finAccounts','exchange-account',{title:'Personal account',cur:'UAH',initial:500000},{private:true});
+ const finalPayment=item('finTx','final-payment',{type:'expense',date,cur:'UAH',amount:80000,accId:'exchange-account'},{private:true});
+ const finalDelta=item('finTx','final-delta',{type:'expense',date,cur:'UAH',amount:15000,accId:'exchange-account'},{private:true});
+ await write(finalList,finalPurchase,finalStock,replacementStock,exchangeAccount,finalPayment,finalDelta);
+ const finalKey=n=>'20000000-0000-4000-8000-'+String(n).padStart(12,'0');
+ const linkFinal=(mode,target,key,quantity=null,day=null)=>db.query(
+  'select public.mp_shopping_link_commit($1,$2,$3,$4,$5,1,1,$6,$7) data',
+  [house,finalPurchase.id,mode,target,finalKey(key),quantity,day]);
+ await linkFinal('payment',finalPayment.id,1);
+ const finalArrival=(await linkFinal('stock',finalStock.id,2,'1000000',date)).rows[0].data;
+ await db.query('select public.mp_shopping_return_stock($1,$2,$3,$4,1,2,$5,$6)',[house,finalPurchase.id,finalStock.id,finalKey(3),
+  JSON.stringify([{lot:finalArrival.availableLots[0].id,quantity:'1000000'}]),date]);
+ const doFinal=(action,target=null,qty=null,price=null)=>db.query(
+  'select public.mp_protected_exchange($1,$2,$3,$4,1,$5,1,$6,$7) data',[house,finalPurchase.id,finalKey(4),action,target,qty,price]);
+ const started=(await doFinal('start',replacementStock.id,'1000000','95000')).rows[0].data;
+ assert.equal(started.adjustment,'15000');
+ assert.equal(started.collected,false);
+ await assert.rejects(doFinal('payment',finalPayment.id),{code:'23514'});
+ await doFinal('payment',finalDelta.id);
+ const collected=(await doFinal('collect')).rows[0].data;
+ assert.ok(collected.paid&&collected.collected&&collected.replacement);
+ assert.deepEqual((await doFinal('collect')).rows[0].data,collected);
+ const ownerState=(await read()).rows;
+ assert.equal(ownerState.find(row=>row.id===replacementStock.id).data.inventory.moves.length,0);
+ assert.equal(ownerState.find(row=>row.id===finalPayment.id).data.amount,80000);
+ assert.equal(ownerState.find(row=>row.id===finalDelta.id).data.amount,15000);
+ await db.query('select public.mp_shopping_link_commit($1,$2,$3,$4,$5,1,1,$6,$7)',[house,collected.replacement,'stock',replacementStock.id,
+  finalKey(5),'1000000',date]);
+ await as(1);
+ assert.deepEqual((await db.query('select public.mp_protected_exchange_summary($1,$2) data',[house,finalPurchase.id])).rows[0].data,collected);
+ assert.ok(!(await read()).rows.some(row=>row.id===finalDelta.id));
+ for(const index of [2,3]){
+  await as(index);
+  await assert.rejects(db.query('select public.mp_protected_exchange_summary($1,$2)',[house,finalPurchase.id]),{code:'42501'});
+  await assert.rejects(doFinal('collect'),{code:'42501'});
+ }
+ await as(0);
+ const restockFixture=item('homeItems','final-restock',{title:'Refill fixture',inventory:{group:'food',unit:'г',moves:[]}});
+ await write(restockFixture);
+ const confirmRefill=(revision,quantity)=>db.query('select public.mp_confirm_stock_refill($1,$2,$3,$4) id',[house,restockFixture.id,revision,quantity]);
+ const refillConfirmed=(await confirmRefill(1,'3000000')).rows[0].id;
+ await as(1);
+ assert.equal((await confirmRefill(0,'4000000')).rows[0].id,refillConfirmed);
+ assert.equal((await read()).rows.filter(row=>row.kind==='shop'&&row.data.inventoryId==='final-restock').length,1);
+ console.log('Shopping final SQL: protected 800+150 exchange, delayed replacement, private roles and two-session refill deduplication');
+
+
+
+ await db.exec('reset role');
+ await load('supabase-stage56-shopping-settlement.sql');
+ await load('supabase-stage56-shopping-exchange-lines.sql');
+ await load('supabase-stage56-shopping-settlement.sql');
+ await load('supabase-stage56-shopping-exchange-lines.sql');
+ await load('supabase-stage56-shopping-history.sql');
+ await load('supabase-stage56-shopping-history-graph.sql');
+ await load('supabase-stage56-shopping-history.sql');
+ await load('supabase-stage56-shopping-history-graph.sql');
+ await load('supabase-stage56-shopping-history-review.sql');
+ await as(0);
+ const cheaperPurchase=item('shop','cheaper-purchase',{...finalPurchase.data,shoppingReceiptId:'cheaper-purchase',
+  shoppingReceipt:{currency:'UAH',date,total:80000,lines:[{id:'cheaper-purchase',net:80000}]}});
+ const cheaperStock=item('homeItems','cheaper-stock',{title:'Original cheaper scenario',inventory:{group:'house',unit:'шт',moves:[]}});
+ const cheaperExpense=item('finTx','cheaper-expense',{type:'expense',date,cur:'UAH',amount:80000,accId:'exchange-account'},{private:true});
+ const cheaperRefund=item('finTx','cheaper-refund',{type:'refund',date,cur:'UAH',amount:15000,accId:'exchange-account',
+  refundOf:'cheaper-expense'},{private:true});
+ await write(cheaperPurchase,cheaperStock,cheaperExpense,cheaperRefund);
+ const linkCheaper=(mode,target,key,quantity=null,day=null)=>db.query(
+  'select public.mp_shopping_link_commit($1,$2,$3,$4,$5,1,1,$6,$7) data',
+  [house,cheaperPurchase.id,mode,target,finalKey(key),quantity,day]);
+ await linkCheaper('payment',cheaperExpense.id,100);
+ const cheaperArrival=(await linkCheaper('stock',cheaperStock.id,101,'1000000',date)).rows[0].data;
+ await db.query('select public.mp_shopping_return_stock($1,$2,$3,$4,1,2,$5,$6)',[house,cheaperPurchase.id,cheaperStock.id,finalKey(102),
+  JSON.stringify([{lot:cheaperArrival.availableLots[0].id,quantity:'1000000'}]),date]);
+ const settle=async(action,target=null,qty=null,price=null)=>db.query(
+  'select public.mp_protected_exchange($1,$2,$3,$4,1,$5,$6,$7,$8) data',[house,cheaperPurchase.id,finalKey(103),action,target,
+   (await read()).rows.find(row=>row.id===target)?.revision??null,qty,price]);
+ const pendingRefund=(await settle('start',replacementStock.id,'1000000','65000')).rows[0].data;
+ assert.equal(pendingRefund.adjustment,'-15000');
+ assert.equal(pendingRefund.paid,false);
+ await assert.rejects(settle('payment',cheaperExpense.id),{code:'23514'});
+ const paidRefund=(await settle('payment',cheaperRefund.id)).rows[0].data;
+ assert.equal(paidRefund.paid,true);
+ const alternateExpense=item('finTx','alternate-cheaper-expense',cheaperExpense.data,{private:true});
+ await write(alternateExpense);
+ await assert.rejects(write({...cheaperRefund,expected:1,data:{...cheaperRefund.data,
+  refundOf:'alternate-cheaper-expense'}}),{code:'23514'});
+ assert.deepEqual((await settle('payment',cheaperRefund.id)).rows[0].data,paidRefund);
+ assert.equal((await read()).rows.find(row=>row.id===cheaperPurchase.id).data.shoppingReceipt.total,80000);
+ await as(1);
+ assert.ok(!(await read()).rows.some(row=>row.id===cheaperRefund.id));
+ await as(3);
+ await assert.rejects(db.query('select public.mp_protected_exchange_summary($1,$2)',[house,cheaperPurchase.id]),{code:'42501'});
+ await as(0);
+ const currentPlan=(await read()).rows.find(row=>row.id===planned);
+ const partialMenu=(await db.query('select public.mp_shopping_acquire($1,$2,$3,$4,$5) id',
+  [house,planned,finalKey(104),currentPlan.revision,'200000000'])).rows[0].id;
+ const afterPartial=(await read()).rows.find(row=>row.id===planned);
+ const reconcile=(key,rev,shortage)=>db.query('select public.mp_reconcile_protected_need($1,$2,$3,$4,$5,1,1,$6,$7) qty',
+  [house,bridgeList.id,bridgeMenu.id,bridgeFood.id,finalKey(key),rev,shortage]);
+ assert.equal((await reconcile(105,afterPartial.revision,'500000000')).rows[0].qty,'300 г');
+ assert.equal((await reconcile(105,afterPartial.revision,'500000000')).rows[0].qty,'300 г');
+ await assert.rejects(reconcile(106,afterPartial.revision,'500000000'),{code:'40001'});
+ const afterIncrease=(await read()).rows.find(row=>row.id===planned);
+ assert.equal((await reconcile(107,afterIncrease.revision,'0')).rows[0].qty,'0 г');
+ const afterCancel=(await read()).rows;
+ assert.equal(afterCancel.find(row=>row.id===partialMenu).data.qty,'200 г');
+ assert.equal(afterCancel.find(row=>row.id===planned).data.qty,'0 г');
+ const historyList=item('templates','history-valid',{name:'Historic two-line receipt',shoppingList:{}});
+ const historicalReceipt={currency:'UAH',total:100000,lines:[
+  {id:'history-anchor',net:60000},{id:'history-line',net:40000}]};
+ const historyAnchor=item('shop','history-anchor',{list:'bought',shoppingListId:'history-valid',
+  shoppingReceiptId:'history-anchor',shoppingReceipt:historicalReceipt});
+ const historyLine=item('shop','history-line',{list:'bought',shoppingListId:'history-valid',shoppingReceiptId:'history-anchor'});
+ await write(historyList,historyAnchor,historyLine);
+ const historicPreview=(list)=>db.query('select public.mp_shopping_access_preview($1,$2) data',[house,list.id])
+  .then(result=>result.rows[0].data);
+ const preview=await historicPreview(historyList);
+ assert.equal(preview.items,2);
+ assert.equal(preview.unstableItems,0);
+ assert.equal((await historicPreview(oldUnsafeList)).stockLinks,1);
+ await applyBridgeAccess(historyList,1,preview.review);
+ await assert.rejects(applyBridgeAccess(historyList,1,preview.review),{code:'40001'});
+ await as(1);
+ const historyRows=(await read()).rows;
+ assert.deepEqual(historyRows.find(row=>row.id===historyAnchor.id).data.shoppingReceipt,historicalReceipt);
+ assert.equal(historyRows.find(row=>row.id===historyLine.id).data.shoppingReceiptId,'history-anchor');
+ await as(3);
+ assert.ok(!(await read()).rows.some(row=>[historyAnchor.id,historyLine.id].includes(row.id)));
+ await as(0);
+ const unstableList=item('templates','history-unstable',{name:'Legacy inconsistent ID',shoppingList:{}});
+ const unstableLine=item('shop','history-unstable-line',{name:'Legacy line',list:'all',shoppingListId:'history-unstable'});
+ await write(unstableList,unstableLine);
+ await db.exec('reset role');
+ await db.query("update public.items set data=data-'id' where household_id=$1 and id=$2",[house,unstableLine.id]);
+ await as(0);
+ const unstablePreview=await historicPreview(unstableList);
+ assert.equal(unstablePreview.unstableItems,1);
+ await assert.rejects(applyBridgeAccess(unstableList,1,unstablePreview.review),{code:'23514'});
+ await as(3);
+ assert.ok((await read()).rows.some(row=>row.id===unstableLine.id));
+ await as(0);
+ console.log('Shopping migration: two historic receipt lines kept stable IDs and original amounts; stale replay rejected');
+ async function batchFixture(prefix,sequence){
+  const anchor=prefix+'-anchor',second=prefix+'-second',stock=prefix+'-stock';
+  const receipt={currency:'UAH',date,total:100000,lines:[
+   {id:anchor,name:'Five packs',net:60000},{id:second,name:'Retained original',net:40000}]};
+  const root=item('shop',anchor,{name:'Five packs',list:'bought',qty:'5 шт',shoppingListId:'final-list',
+   shoppingReceiptId:anchor,shoppingReceipt:receipt});
+  const secondLine=item('shop',second,{name:'Retained original',list:'bought',qty:'1 шт',shoppingListId:'final-list',shoppingReceiptId:anchor});
+  const originalStock=item('homeItems',stock,{title:'Five packs',inventory:{group:'house',unit:'шт',moves:[]}});
+  const expense=item('finTx',prefix+'-expense',{type:'expense',date,cur:'UAH',amount:100000,accId:'exchange-account'},{private:true});
+  await write(root,secondLine,originalStock,expense);
+  const link=(mode,target,key,qty=null)=>db.query('select public.mp_shopping_link_commit($1,$2,$3,$4,$5,1,1,$6,$7) data',
+   [house,root.id,mode,target,finalKey(sequence+key),qty,date]);
+  await link('payment',expense.id,0);
+  const lot=(await link('stock',originalStock.id,1,'5000000')).rows[0].data.availableLots[0].id;
+  return {root,secondLine,originalStock,expense,receipt,lot,sequence,prefix};
+ }
+ const replacementRevision=(await read()).rows.find(row=>row.id===replacementStock.id).revision;
+ const secondReplacement=item('homeItems','batch-extra-stock',{title:'Second replacement',inventory:{group:'house',unit:'шт',moves:[]}});
+ await write(secondReplacement);
+ const fullBatch=await batchFixture('batch-full',200),partialBatch=await batchFixture('batch-partial',220);
+ const browserBatch=process.env.MP_LINKS_CHROMIUM_URL?await batchFixture('batch-browser',240):null;
+ const beginBatch=(fixture,qty,replacements,revision=2)=>db.query(
+  'select public.mp_exchange_batch_start($1,$2,$3,1,$4,$5,$6) data',[house,fixture.root.id,finalKey(fixture.sequence+2),
+   JSON.stringify([{line:fixture.root.data.id,revision:1,operation:finalKey(fixture.sequence+3),stock:fixture.originalStock.id,
+    stockRevision:revision,parts:[{lot:fixture.lot,quantity:qty}]}]),JSON.stringify(replacements),date])
+  .then(result=>result.rows[0].data);
+ const fullReplacements=[{stock:replacementStock.id,revision:replacementRevision,quantity:'1000000',price:'45000'},
+  {stock:secondReplacement.id,revision:1,quantity:'1000000',price:'30000'}];
+ await assert.rejects(beginBatch(fullBatch,'6000000',fullReplacements),{code:'23514'});
+ const fullState=await beginBatch(fullBatch,'5000000',fullReplacements);
+ assert.equal(fullState.returnedValue,'60000');
+ assert.equal(fullState.adjustment,'15000');
+ assert.equal(fullState.paid,false);
+ assert.deepEqual(await beginBatch(fullBatch,'5000000',fullReplacements),fullState);
+ assert.equal(fullState.replacements.length,2);
+ const finishBatch=(fixture,action,replacement=null,payment=null,revision=null)=>db.query(
+  'select public.mp_exchange_batch_finish($1,$2,$3,$4,$5,$6,$7) data',
+  [house,fixture.root.id,finalKey(fixture.sequence+2),action,replacement,payment,revision]).then(result=>result.rows[0].data);
+ const surcharge=item('finTx','batch-surcharge',{type:'expense',date,cur:'UAH',amount:15000,accId:'exchange-account'},{private:true});
+ await write(surcharge);
+ assert.equal((await finishBatch(fullBatch,'payment',null,surcharge.id,1)).paid,true);
+ await as(1);
+ const firstCollection=await finishBatch(fullBatch,'collect',fullState.replacements[0].id);
+ assert.ok(firstCollection.replacements[0].purchase);
+ assert.equal(firstCollection.replacements[1].purchase,undefined);
+ assert.deepEqual(await finishBatch(fullBatch,'collect',fullState.replacements[0].id),firstCollection);
+ const fullCollected=await finishBatch(fullBatch,'collect',fullState.replacements[1].id);
+ assert.ok(fullCollected.replacements[1].purchase);
+ const partialReceiptArgs=[house,fullCollected.replacements[0].purchase,'stock',replacementStock.id,finalKey(208),
+  replacementRevision,'500000',date];
+ const stockReplacement=()=>db.query('select public.mp_shopping_link_commit($1,$2,$3,$4,$5,1,$6,$7,$8) data',partialReceiptArgs)
+  .then(result=>result.rows[0].data);
+ assert.equal((await stockReplacement()).received,'500000');
+ assert.equal((await stockReplacement()).received,'500000');
+ assert.ok(!JSON.stringify(fullCollected).includes('exchange-account'));
+ assert.ok(!(await read()).rows.some(row=>row.id===surcharge.id));
+ const retained=(await read()).rows;
+ assert.deepEqual(retained.find(row=>row.id===fullBatch.root.id).data.shoppingReceipt,fullBatch.receipt);
+ assert.equal(retained.find(row=>row.id===fullBatch.secondLine.id).data.qty,'1 шт');
+ for(const index of [2,3]){
+  await as(index);
+  await assert.rejects(db.query('select public.mp_exchange_batch_view($1,$2)',[house,fullBatch.root.id]),{code:'42501'});
+  await assert.rejects(finishBatch(fullBatch,'collect',fullState.replacements[0].id),{code:'42501'});
+ }
+ await as(0);
+ const partialReplacement=[{stock:replacementStock.id,revision:replacementRevision+1,quantity:'2000000',price:'22000'}];
+ const reservation={id:'batch-reservation',lot:partialBatch.lot,kind:'reserve',qty:'4000000',date,actor:users[0]};
+ const partiallyReceived=(await read()).rows.find(row=>row.id===partialBatch.originalStock.id);
+ const addStockMove=(row,move)=>write({...partialBatch.originalStock,expected:row.revision,data:{...row.data,
+  inventory:{...row.data.inventory,moves:[...row.data.inventory.moves,move]}}});
+ await addStockMove(partiallyReceived,reservation);
+ await assert.rejects(beginBatch(partialBatch,'2000000',partialReplacement,3),{code:'23514'});
+ const reservedStock=(await read()).rows.find(row=>row.id===partialBatch.originalStock.id);
+ await addStockMove(reservedStock,{...reservation,id:'batch-release',reserve:reservation.id,kind:'release'});
+ const partialState=await beginBatch(partialBatch,'2000000',partialReplacement,4);
+ assert.equal(partialState.returnedValue,'24000');
+ assert.equal(partialState.adjustment,'-2000');
+ assert.equal(partialState.paid,false);
+ assert.deepEqual(await beginBatch(partialBatch,'2000000',partialReplacement,4),partialState);
+ const afterStock=(await read()).rows.find(row=>row.id===partialBatch.originalStock.id);
+ assert.deepEqual(afterStock.data.inventory.moves.filter(move=>move.kind==='decrease').map(move=>move.qty),['2000000']);
+ const partialRefund=item('finTx','batch-refund',{type:'refund',date,cur:'UAH',amount:2000,accId:'exchange-account',
+  refundOf:partialBatch.expense.data.id},{private:true});
+ await write(partialRefund);
+ const settledRefund=await finishBatch(partialBatch,'payment',null,partialRefund.id,1);
+ assert.equal(settledRefund.paid,true);
+ assert.deepEqual(await finishBatch(partialBatch,'payment',null,partialRefund.id,1),settledRefund);
+ const priorBatch=await batchFixture('batch-prior-return',280);
+ const priorPart=JSON.stringify([{lot:priorBatch.lot,quantity:'2000000'}]);
+ await db.query('select public.mp_shopping_return_stock($1,$2,$3,$4,1,2,$5,$6)',
+  [house,priorBatch.root.id,priorBatch.originalStock.id,finalKey(285),priorPart,date]);
+ const priorReplacement=[{stock:secondReplacement.id,revision:1,quantity:'2000000',price:'24000'}];
+ await assert.rejects(beginBatch(priorBatch,'4000000',priorReplacement,3),{code:'23514'});
+ const afterPrior=await beginBatch(priorBatch,'2000000',priorReplacement,3);
+ assert.equal(afterPrior.returnedValue,'24000');
+ assert.equal(afterPrior.adjustment,'0');
+ const priorStock=(await read()).rows.find(row=>row.id===priorBatch.originalStock.id);
+ assert.deepEqual(priorStock.data.inventory.moves.filter(move=>move.kind==='decrease').map(move=>move.qty),['2000000','2000000']);
+ const twoSource=await batchFixture('batch-two-source',260);
+ const secondLot=(await db.query('select public.mp_shopping_link_commit($1,$2,$3,$4,$5,1,2,$6,$7) data',
+  [house,twoSource.secondLine.id,'stock',twoSource.originalStock.id,finalKey(264),'1000000',date])).rows[0].data.availableLots[0].id;
+ const selectedLines=[[twoSource.root,twoSource.lot,'1000000',265],[twoSource.secondLine,secondLot,'1000000',266]]
+  .map(([row,lot,quantity,key])=>({line:row.data.id,revision:1,operation:finalKey(key),stock:twoSource.originalStock.id,
+   stockRevision:3,parts:[{lot,quantity}]}));
+ const twoSourceState=(await db.query('select public.mp_exchange_batch_start($1,$2,$3,1,$4,$5,$6) data',
+  [house,twoSource.root.id,finalKey(267),JSON.stringify(selectedLines),
+   JSON.stringify([{stock:secondReplacement.id,revision:1,quantity:'2000000',price:'52000'}]),date])).rows[0].data;
+ assert.equal(twoSourceState.returnedValue,'52000');
+ assert.equal(twoSourceState.adjustment,'0');
+ assert.equal(twoSourceState.paid,true);
+ console.log('Protected exchange batches: 1000 receipt, 600 returned, 750 replacement, 150 surcharge; partial 2/5, reservations, refund, replay, A/B/C/D');
+ const migrationList=item('templates','direct-history-list',{name:'Historical payment list',shoppingList:{}});
+ const historicalPayment=item('finTx','direct-history-payment',{type:'expense',date,cur:'UAH',amount:13300,accId:'exchange-account'},{private:true});
+ const historyRecord=item('shop','direct-history-receipt',{list:'bought',name:'Historical receipt',
+  shoppingListId:migrationList.data.id,shoppingReceiptId:'direct-history-receipt',txId:historicalPayment.data.id,
+  shoppingReceipt:{currency:'UAH',date,total:13300,lines:[{id:'direct-history-receipt',net:13300}]}});
+ await write(migrationList,historicalPayment,historyRecord);
+ const migratePayment=(review,key=290,receipt=historyRecord.id)=>db.query(
+  'select public.mp_shopping_migrate_payment($1,$2,$3,1,$4,$5,$6)',
+  [house,migrationList.id,receipt,JSON.stringify({[users[1]]:'viewer'}),review,finalKey(key)]);
+ await assert.rejects(migratePayment('stale'),{code:'40001'});
+ await assert.rejects(migratePayment((await historicPreview(migrationList)).review,290,fullBatch.root.id),{code:'23514'});
+ const historicalReview=(await historicPreview(migrationList)).review;
+ await migratePayment(historicalReview);
+ await migratePayment(historicalReview);
+ assert.deepEqual((await read()).rows.find(row=>row.id===historicalPayment.id).data,historicalPayment.data);
+ await as(1);
+ const migratedHistory=(await read()).rows;
+ assert.deepEqual(migratedHistory.find(row=>row.id===historyRecord.id).data.shoppingReceipt,historyRecord.data.shoppingReceipt);
+ assert.equal(migratedHistory.find(row=>row.id===historyRecord.id).data.txId,undefined);
+ assert.ok(!migratedHistory.some(row=>row.id===historicalPayment.id));
+ assert.equal((await db.query('select public.mp_shopping_link_summary($1,$2) data',[house,historyRecord.id])).rows[0].data.paid,true);
+ await as(0);
+ const rollbackList=item('templates','rollback-history-list',{name:'Rollback history',shoppingList:{}});
+ const rollbackReceipt=item('shop','rollback-history-receipt',{...historyRecord.data,
+  shoppingListId:rollbackList.data.id,shoppingReceiptId:'rollback-history-receipt',
+  shoppingReceipt:{currency:'UAH',date,total:14400,lines:[{id:'rollback-history-receipt',net:14400}]}});
+ await write(rollbackList,rollbackReceipt);
+ const rollbackReview=(await historicPreview(rollbackList)).review;
+ await assert.rejects(db.query('select public.mp_shopping_migrate_payment($1,$2,$3,1,$4,$5,$6)',
+  [house,rollbackList.id,rollbackReceipt.id,JSON.stringify({[users[1]]:'viewer'}),rollbackReview,finalKey(291)]),{code:'23514'});
+ assert.equal((await historicPreview(rollbackList)).review,rollbackReview);
+ await as(3);
+ const afterRollback=(await read()).rows;
+ assert.equal(afterRollback.find(row=>row.id===rollbackReceipt.id).data.txId,historicalPayment.data.id);
+ assert.equal(afterRollback.find(row=>row.id===rollbackList.id).data.shoppingList.access,undefined);
+ await as(0);
+ console.log('Shopping history: exact private payment migration, stale review, unrelated receipt denial and no duplicate on replay');
+ const graphList=item('templates','history-graph',{name:'History graph',shoppingList:{}});
+ const graphStock=item('homeItems','history-graph-stock',{title:'Historical rice',inventory:{group:'food',unit:'г',moves:[
+  {id:'graph-lot-one',lot:'graph-lot-one',kind:'receive',qty:'200000000',date,actor:users[0],meta:{}},
+  {id:'graph-lot-two',lot:'graph-lot-two',kind:'receive',qty:'300000000',date,actor:users[0],meta:{}},
+  {id:'graph-reserve',lot:'graph-lot-two',kind:'reserve',qty:'50000000',date,actor:users[0]},
+  {id:'graph-return',lot:'graph-lot-one',kind:'decrease',qty:'25000000',date,actor:users[0]}
+ ]}});
+ const graphRecipe=item('recipes','history-graph-recipe',{title:'A private recipe',serves:4,ingredients:[],steps:[],
+  book:{version:1,ingredients:[{id:'rice',name:'Rice',quantity:'600',unit:'г',productId:graphStock.data.id}],steps:[]}});
+ const graphMenu=item('menu','history-graph-dish',{date,meal:'dinner',recipeId:graphRecipe.data.id,
+  mealPlan:{servings:4,status:'planned'}});
+ const graphDemand={source:'meal-plan',key:'stable-need-key',productId:graphStock.data.id,amount:'300000000',
+  unit:'г',list:'all',firstUse:date,dishIds:[graphMenu.data.id]};
+ const graphNeed=item('shop','history-graph-need',{name:'Historical rice',list:'all',qty:'300 г',shoppingListId:graphList.data.id,
+  inventoryId:graphStock.data.id,inventoryNeed:'300000000',mealDemand:graphDemand,shoppingSources:{[graphDemand.key]:graphDemand}});
+ const graphShop=item('shop','history-graph-shop',{name:'Rice',list:'bought',qty:'500 г',shoppingListId:graphList.data.id,
+  inventoryId:graphStock.data.id,shoppingEvents:[
+   {id:'graph-lot-one',productId:graphStock.data.id,amount:'200',unit:'г',actor:users[0]},
+   {id:'graph-lot-two',productId:graphStock.data.id,amount:'300',unit:'г',actor:users[0]}
+  ]});
+ const graphPayment=item('finTx','history-graph-payment',{type:'expense',date,cur:'UAH',amount:9000,accId:'exchange-account'},{private:true});
+ const graphReceipt=item('shop','history-graph-receipt',{list:'bought',name:'Graph receipt',shoppingListId:graphList.data.id,
+  shoppingReceiptId:'history-graph-receipt',txId:graphPayment.data.id,
+  shoppingReceipt:{currency:'UAH',date,total:9000,lines:[{id:'history-graph-receipt',net:9000}]}});
+ await write(graphList,graphStock,graphRecipe,graphMenu,graphNeed,graphShop,graphPayment,graphReceipt);
+ const graphReview=(await historicPreview(graphList)).review;
+ const probe=()=>db.query('select public.mp_shopping_history_review($1,$2) data',[house,graphList.id]).then(r=>r.rows[0].data);
+ const inspected=await probe();
+ assert.deepEqual(inspected.links.map(({kind,status,proof})=>[kind,status,proof]).sort(),
+  [['menu','confirmed',1],['payment','confirmed',1],['stock','confirmed',2]]);
+ assert.equal((await historicPreview(graphList)).review,graphReview);
+ const migrateGraph=(review,key,token=inspected.review)=>db.query('select public.mp_shopping_confirm_history($1,$2,1,$3,$4,$5,$6) count',
+  [house,graphList.id,JSON.stringify({[users[1]]:'viewer'}),review,finalKey(key),token]).then(result=>result.rows[0].count);
+ await assert.rejects(migrateGraph('stale',305),{code:'40001'});
+ await write({...graphPayment,expected:1,data:{...graphPayment.data,note:'Payment source advanced after review'}});
+ await assert.rejects(migrateGraph(graphReview,305),{code:'40001'});
+ const currentReview=await probe();
+ assert.notEqual(currentReview.review,inspected.review);
+ assert.equal(await migrateGraph(graphReview,306,currentReview.review),4);
+ assert.equal(await migrateGraph(graphReview,306,currentReview.review),4);
+ assert.ok((await probe()).links.every(link=>link.status==='migrated'));
+ const graphRows=(await read()).rows;
+ assert.deepEqual(graphRows.find(row=>row.id===graphStock.id).data,graphStock.data);
+ assert.equal(graphRows.find(row=>row.id===graphStock.id).revision,1);
+ assert.equal(graphRows.find(row=>row.id===graphNeed.id).data.qty,'300 г');
+ await write({...graphRecipe,expected:1,private:true},{...graphMenu,expected:1,private:true});
+ await as(1);
+ const graphShared=(await read()).rows;
+ assert.ok(!graphShared.some(row=>[graphMenu.id,graphRecipe.id].includes(row.id)));
+ assert.doesNotMatch(JSON.stringify(graphShared.find(row=>row.id===graphNeed.id).data),/history-graph-(dish|recipe|stock)/);
+ const graphStockSummary=(await db.query('select public.mp_shopping_link_summary($1,$2) data',[house,graphShop.id])).rows[0].data;
+ assert.equal(graphStockSummary.received,'500000000');
+ assert.equal(graphStockSummary.availableLots.length,2);
+ await as(3);
+ assert.ok(!(await read()).rows.some(row=>row.id===graphShop.id));
+ assert.ok(!graphShared.some(row=>row.id===graphPayment.id));
+ await as(0);
+ const wrongList=item('templates','history-graph-wrong',{name:'Unproven graph',shoppingList:{}});
+ const wrongShop=item('shop','history-graph-wrong-row',{...graphShop.data,shoppingListId:wrongList.data.id,
+  shoppingEvents:[{...graphShop.data.shoppingEvents[0],id:'unknown-movement'}]});
+ await write(wrongList,wrongShop);
+ const wrongReview=(await historicPreview(wrongList)).review;
+ await assert.rejects(db.query('select public.mp_shopping_history_graph($1,$2,1,$3,$4,$5)',
+  [house,wrongList.id,'{}',wrongReview,finalKey(307)]),{code:'23514'});
+ assert.equal((await historicPreview(wrongList)).review,wrongReview);
+ assert.equal((await read()).rows.find(row=>row.id===wrongShop.id).data.inventoryId,graphStock.data.id);
+ console.log('Shopping history graph: two exact stock movements, private menu source, unchanged stock revision, idempotent replay');
+ console.log('Shopping settlement SQL: 800-650 refund, original receipt, idempotence, private roles, 500-200 adjustment and zero clamp');
+
+ if(process.env.MP_LINKS_CHROMIUM_URL){
+  const {chromium}=await import('playwright-core'),base=process.env.MP_LINKS_CHROMIUM_URL;
+  await as(0);
+  const competingNeed=item('shop','final-competing',{list:'all',shoppingListId:'final-list',name:'Last unit',qty:'1 шт'});
+  const previewMilk=item('homeItems','final-preview-milk',{title:'Milk fixture',inventory:{group:'food',unit:'мл',moves:[
+   {id:'preview-milk',lot:'preview-lot',kind:'receive',date,qty:'250000000',actor:users[0],meta:{expiry:'2026-01-11'}}
+  ]}});
+  const previewRecipe=item('recipes','final-preview-recipe',{title:'Private fixture recipe',serves:4,
+   book:{version:1,ingredients:[{id:'milk-ingredient',name:'Milk',quantity:'600',unit:'мл',productId:'final-preview-milk'}],steps:[]}},
+   {private:true});
+  const previewMenu=item('menu','final-preview-menu',{date,meal:'dinner',recipeId:'final-preview-recipe',
+   mealPlan:{servings:4,status:'planned'}},{private:true});
+  await write(competingNeed,previewMilk,previewRecipe,previewMenu);
+  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  const source=html.replace('offl();route();Cloud.init();',`offl();route();
+   window.__exchangeFixture=(user,house,rows)=>{
+    Cloud.user={id:user};Cloud.hh={id:house};Cloud.profile='exchange-test:'+user;
+    Cloud.sb={rpc:(name,args)=>window.__exchangeRead(name,args)};
+    Cloud.sync=async()=>Cloud.merge((await window.__exchangeRead('fixture-snapshot',{})).data);
+    Cloud.merge(rows);render();
+   };
+   window.__shoppingRecovery={
+    prepare(){
+     S.prefs.shoppingRules=[{id:'recovery-rule',title:'Fixture rule',next:'2026-12-15'}];
+     S.prefs.shoppingDrafts=[{id:'recovery-refill',kind:'ssRefill',original:'Fixture refill'}];
+    },
+    async restore(bytes){
+     const archive=await Daily.decodeBackup(bytes,'complete-shopping-fixture');
+     if(!compatibleBackup(archive))throw new Error('Wrong fixture scope');
+     restoreDailyBackup(archive);
+    },
+    view(ids){return {rows:ids.map(([kind,id])=>find(S[kind],id)),
+     rules:S.prefs.shoppingRules||[],drafts:S.prefs.shoppingDrafts||[]}},
+    open(){ACT['daily-backup']()}
+   };
+`);
+  const browser=await chromium.launch({executablePath:process.env.MP_CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
+  try{
+   let queue=Promise.resolve();
+   const withActor=(index,query)=>{
+    const result=queue.then(async()=>{await as(index);try{return {data:await query()}}catch(error){return {error:error.code}}});
+    queue=result.catch(()=>{});
+    return result;
+   };
+   const pages=[];
+   for(const index of [0,1]){
+    await as(index);
+    const actorRows=(await read()).rows;
+    const context=await browser.newContext({viewport:index?{width:390,height:844}:{width:1300,height:1000}});
+    await context.route('**/*',route=>{
+     const url=new URL(route.request().url());
+     if(url.origin!==new URL(base).origin)return route.abort();
+     if(url.pathname==='/'&&route.request().isNavigationRequest())return route.fulfill({contentType:'text/html',body:source});
+     if(url.pathname==='/config.js')return route.fulfill({contentType:'text/javascript',
+      body:'window.MP_CONFIG={shoppingACL:true,smartShopping:true,shoppingLinks:true,shoppingFinal:true,shoppingSettlement:true,shoppingExchangeLines:true,shoppingHistory:true,shoppingHistoryGraph:true,shoppingHistoryReview:true};'});
+     return route.continue();
+    });
+    const page=await context.newPage();
+    page.setDefaultTimeout(8000);
+    await page.exposeFunction('__exchangeRead',(name,args)=>withActor(index,async()=>{
+     if(name==='mp_protected_menu_status')return (await db.query('select public.mp_protected_menu_status($1,$2,$3) data',[house,args.p_list,args.p_menu])).rows[0].data;
+     if(name==='mp_shopping_history_review')return (await db.query('select public.mp_shopping_history_review($1,$2) data',[house,args.p_list])).rows[0].data;
+     if(name==='mp_shopping_access_preview')return (await db.query('select public.mp_shopping_access_preview($1,$2) data',[house,args.p_list])).rows[0].data;
+     if(name==='fixture-snapshot')return (await read()).rows;
+     if(name==='mp_shopping_link_summary')return (await db.query('select public.mp_shopping_link_summary($1,$2) data',[house,args.p_shop])).rows[0].data;
+     if(name==='mp_exchange_batch_start')return (await db.query('select public.mp_exchange_batch_start($1,$2,$3,$4,$5,$6,$7) data',
+      [house,args.p_source,args.p_id,args.p_revision,JSON.stringify(args.p_returns),JSON.stringify(args.p_replacements),args.p_date])).rows[0].data;
+     if(name==='mp_exchange_batch_view')return (await db.query('select public.mp_exchange_batch_view($1,$2) data',[house,args.p_source])).rows[0].data;
+     if(name==='mp_protected_menu_review')return (await db.query('select public.mp_protected_menu_review($1,$2,$3) data',[house,args.p_list,args.p_menu])).rows[0].data;
+     assert.equal(name,'mp_protected_exchange_summary');
+     return (await db.query('select public.mp_protected_exchange_summary($1,$2) data',[house,args.p_source])).rows[0].data;
+    }));
+    await page.exposeFunction('__exchangeConfirmLast',(key)=>withActor(index,async()=>
+     (await db.query('select public.mp_shopping_acquire($1,$2,$3,1,$4) id',
+      [house,competingNeed.id,key,'1000000'])).rows[0].id));
+    await page.goto(base+'#shop');
+    await page.evaluate(([user,house,rows])=>window.__exchangeFixture(user,house,rows),[users[index],house,actorRows]);
+    await page.locator('[data-act="ss-tab"][data-v="receipts"]').click();
+    await page.locator('[data-act="ss-exchange-protected"][data-id="final-purchase"]').click();
+    const modal=page.locator('#mb');
+    await modal.getByText(/Доплату підтверджено/).waitFor();
+    const text=await modal.innerText();
+    assert.match(text,/150/);
+    assert.ok(!text.includes('exchange-account'));
+    if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+(index?'/mobile-exchange.png':'/desktop-exchange.png')});
+    await page.keyboard.press('Escape');
+    await page.locator('[data-act="ss-exchange-protected"][data-id="cheaper-purchase"]').click();
+    await modal.getByText(/Відшкодування підтверджено/).waitFor();
+    const refundText=await modal.innerText();
+    assert.match(refundText,/150/);
+    assert.ok(!refundText.includes('exchange-account'));
+    if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+(index?'/mobile-refund-exchange.png':'/desktop-refund-exchange.png')});
+    await page.keyboard.press('Escape');
+    await page.locator('[data-act="ss-exchange-lines"][data-id="batch-full-anchor"]').click();
+    await modal.getByText(/Розрахунок підтверджено/).waitFor();
+    assert.equal(await modal.getByText(/Отримано/).count(),2);
+    assert.match(await modal.innerText(),/150/);
+    assert.ok(!(await modal.innerText()).includes('exchange-account'));
+    if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+(index?'/mobile-exchange-lines.png':'/desktop-exchange-lines.png')});
+    await page.keyboard.press('Escape');
+    if(index===0){
+     await page.locator('[data-act="ss-exchange-lines"][data-id="batch-browser-anchor"]').click();
+     const form=modal.locator('[data-form="ss-exchange-lines"]');
+     await form.locator('[name="return:0:0"]').fill('2');
+     await form.locator('[name="stock:0"]').selectOption(secondReplacement.id);
+     await form.locator('[name="qty:0"]').fill('2');
+     await form.locator('[name="price:0"]').fill('240');
+     await form.locator('button.pri').click();
+     await modal.getByText(/Рівноцінний обмін/).waitFor();
+     await page.keyboard.press('Escape');
+    }
+    await page.locator('[data-act="ss-tab"][data-v="lists"]').click();
+    if(index===0){
+     await page.locator('[data-act="ss-list-open"][data-id="rollback-history-list"]').click();
+     await page.locator('[data-act="ss-access"][data-id="rollback-history-list"]').click();
+     await modal.getByText(/Звірити всі історичні зв’язки/).waitFor();
+     await modal.getByText(/Несумісно/).waitFor();
+     assert.ok(!(await modal.innerText()).includes('direct-history-payment'));
+     if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+'/desktop-history-review.png'});
+     await page.keyboard.press('Escape');
+     await page.locator('[data-act="ss-tab"][data-v="lists"]').click();
+    }
+    await page.locator('[data-act="ss-list-open"][data-id="final-list"]').click();
+    await page.locator('[data-act="ss-menu-need"][data-id="final-list"]').click();
+    const previewOption=page.locator('[data-form="ss-menu-calculate"] option[value="menu:final-preview-menu"]');
+    assert.equal(await previewOption.count(),index===0?1:0);
+    if(index===0){
+     await page.locator('[data-form="ss-menu-calculate"] select[name="menu"]').selectOption('menu:final-preview-menu');
+     await page.locator('[data-form="ss-menu-calculate"] button.pri').click();
+     await page.getByText(/бракує 350 мл/i).waitFor();
+     if(process.env.MP_LINKS_SHOTS)await page.screenshot({path:process.env.MP_LINKS_SHOTS+'/desktop-protected-menu.png'});
+    }
+    if(index===0){
+     const recoveryIds=[['templates',graphList.data.id],['shop',graphShop.data.id],['shop',graphNeed.data.id],
+      ['shop',fullBatch.root.data.id],['shop',partialBatch.root.data.id],['finTx',surcharge.data.id],
+      ['finTx',partialRefund.data.id],['homeItems',graphStock.data.id],['menu',graphMenu.data.id],['recipes',graphRecipe.data.id]];
+     await page.evaluate(()=>window.__shoppingRecovery.prepare());
+     const beforeRecovery=await page.evaluate(ids=>window.__shoppingRecovery.view(ids),recoveryIds);
+     assert.ok(beforeRecovery.rows.every(Boolean));
+     await page.evaluate(()=>window.__shoppingRecovery.open());
+     await page.locator('[data-form="daily-backup"] [name="password"]').fill('complete-shopping-fixture');
+     const [file]=await Promise.all([page.waitForEvent('download'),page.locator('[data-form="daily-backup"] button').click()]);
+     const bytes=await readFile(await file.path(),'utf8');
+     const isolated=await browser.newContext();
+     try{
+      await isolated.route('**/*',route=>{
+       const url=new URL(route.request().url());
+       if(url.origin!==new URL(base).origin)return route.abort();
+       if(url.pathname==='/'&&route.request().isNavigationRequest())return route.fulfill({contentType:'text/html',body:source});
+       if(url.pathname==='/config.js')return route.fulfill({contentType:'text/javascript',body:'window.MP_CONFIG={};'});
+       return route.continue();
+      });
+      const restored=await isolated.newPage();
+      await restored.goto(base+'#shop');
+      await restored.evaluate(([user,house])=>window.__exchangeFixture(user,house,[]),[users[index],house]);
+      await restored.evaluate(copy=>window.__shoppingRecovery.restore(copy),bytes);
+      assert.ok((await restored.evaluate(ids=>window.__shoppingRecovery.view(ids),recoveryIds)).rows.every(row=>!row));
+      const latestRows=(await withActor(index,async()=>(await read()).rows)).data;
+      await restored.evaluate(([user,house,rows])=>window.__exchangeFixture(user,house,rows),[users[index],house,latestRows]);
+      assert.deepEqual(await restored.evaluate(ids=>window.__shoppingRecovery.view(ids),recoveryIds),beforeRecovery);
+      await restored.evaluate(copy=>window.__shoppingRecovery.restore(copy),bytes);
+      assert.deepEqual(await restored.evaluate(ids=>window.__shoppingRecovery.view(ids),recoveryIds),beforeRecovery);
+      console.log('Chromium recovery: encrypted profile preferences restore once while current server rehydrates the authorized purchasing graph');
+     }finally{await isolated.close()}
+     await page.keyboard.press('Escape');
+    }
+    pages.push(page);
+   }
+   const requests=pages.map((page,index)=>page.evaluate(key=>window.__exchangeConfirmLast(key),finalKey(20+index)));
+   const results=await Promise.all(requests);
+   assert.equal(results.filter(row=>row.data).length,1);
+   assert.equal(results.find(row=>row.error)?.error,'40001');
+   await as(0);
+   assert.equal((await db.query('select public.mp_exchange_batch_view($1,$2) data',[house,browserBatch.root.id])).rows[0].data.adjustment,'0');
+   console.log('Chromium final exchange: authorized desktop/mobile projection, private recipe forecast 600-250=350 and two independent submissions from revision 1');
+  }finally{await browser.close()}
+ }
  console.log('Documents SQL: pending/ready gate, family and private metadata and paths, spoofed upload, outsider and anonymous denied');
  console.log('Utilities SQL: migration replay, duplicate reading and over-allocation rejection, family and outsider access');
  console.log('Renovation SQL: idempotent migration, cycle rejection, private nested link rejection and family/outsider access');

@@ -1,0 +1,90 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+require('../src/home-inventory.js');
+require('../src/home-food.js');
+const i=global.MPInventory,f=global.MPFood;
+const date='2026-12-10';
+const receipt=(item,id,qty,meta={})=>i.append(item,{id,lot:id,kind:'receive',qty:String(i.quantity(qty)),date,meta});
+const item=(qty,unit='г',meta={})=>receipt({group:'food',unit,moves:[]},'a',qty,meta);
+const act=(product,lot,op,other={})=>f.change(product,lot,{id:op,op,date,qty:'250',unit:'г',...other});
+const balance=(row,lot)=>i.format(i.project(row).lots.get(lot).actual);
+test('sealed and opened packages retain source expiry and conserve quantity',()=>{
+ const sealed=item('750','г',{expiry:'2026-12-20',food:{mark:'use',state:'sealed'}});
+ const opened=act(sealed,'a','open',{until:f.plus(date,3)});
+ assert.equal(balance(opened,'a'),'500');
+ assert.equal(balance(opened,'open/0'),'250');
+ const lot=i.project(opened).lots.get('open/0');
+ assert.equal(lot.expiry,'2026-12-20');
+ assert.equal(f.deadline(lot).day,'2026-12-13');
+ assert.equal(f.deadline(lot).state,'open');
+ assert.equal(i.format(i.project(opened).actual),'750');
+ assert.strictEqual(act(opened,'a','open',{until:f.plus(date,3)}),opened);
+ const used=i.append(opened,{id:'usage',lot:lot.id,kind:'use',qty:String(i.quantity('150')),date});
+ assert.equal(balance(used,lot.id),'100');
+});
+test('partial freeze and thaw preserve quantity, provenance and source date',()=>{
+ let stock=item('1000','г',{expiry:'2026-12-20',place:'fridge'});
+ stock=act(stock,'a','freeze',{qty:'600',place:'freezer'});
+ assert.equal(balance(stock,'a'),'400');
+ assert.equal(balance(stock,'freeze/0'),'600');
+ assert.equal(f.deadline(i.project(stock).lots.get('freeze/0')).day,'2026-12-20');
+ stock=act(stock,'freeze/0','start',{place:'fridge',date:'2026-12-11'});
+ stock=act(stock,'start/0','finish',{date:'2026-12-12',until:'2026-12-14'});
+ const lot=i.project(stock).lots.get('start/0');
+ assert.equal(lot.food.frozen,date);
+ assert.equal(lot.food.thawed,'2026-12-12');
+ assert.equal(f.deadline(lot).day,'2026-12-14');
+ assert.equal(i.format(i.project(stock).actual),'1000');
+});
+test('portioning conserves balances and cannot consume reserves or repeat a command',()=>{
+ const full=item('1000'),portion=act(full,'a','portion',{count:4});
+ assert.deepEqual([...i.project(portion).lots.values()].slice(1).map(lot=>i.format(lot.actual)),['250','250','250','250']);
+ assert.strictEqual(act(portion,'a','portion',{count:4}),portion);
+ const reserved=i.append(full,{id:'hold',kind:'reserve',lot:'a',qty:String(i.quantity('100')),date});
+ assert.throws(()=>act(reserved,'a','portion',{count:4}),/quantity/);
+});
+test('manufacturer dates, uncertainty and availability are separate',()=>{
+ const milk=receipt(item('500','мл',{expiry:'2026-12-09',food:{mark:'best'}}),'b','1000',{expiry:'2026-12-14',food:{mark:'use'}});
+ assert.equal(i.format(i.project(milk).actual),'1500');
+ assert.equal(f.group(i.project(milk).lots.get('a'),date),'past');
+ const unknown=receipt(milk,'c','300');
+ const demand=f.availability(unknown,'1200','мл','2026-12-12');
+ assert.deepEqual([demand.known,demand.uncertain,demand.missing].map(i.format),['1000','300','200']);
+ assert.equal(f.deadline(i.project(unknown).lots.get('c')).day,'');
+ assert.deepEqual(f.allergens({ingredients:'Склад',allergens:'Молоко',traces:'соя'},'молоко, соя'),
+  {contains:['молоко'],traces:['соя'],unknown:false});
+ assert.equal(f.allergens({},'молоко').unknown,true);
+});
+test('civil dates cross DST and leap days without browser time zone conversion',()=>{
+ assert.equal(f.plus('2026-03-28',2),'2026-03-30');
+ assert.equal(f.plus('2026-10-24',2),'2026-10-26');
+ assert.equal(f.plus('2028-02-28',2),'2028-03-01');
+ assert.equal(f.dateValid('2026-02-29'),false);
+});
+test('prepared food, waste and recipe preparation retain separate semantics',()=>{
+ let soup=item('4','порція',{food:{prepared:date,cookedUntil:'2026-12-12'}});
+ soup=i.append(soup,{id:'eaten',lot:'a',kind:'use',qty:String(i.quantity('2')),date});
+ assert.equal(balance(soup,'a'),'2');
+ let rice=item('600');
+ rice=i.append(rice,{id:'waste',lot:'a',kind:'discard',qty:String(i.quantity('200')),date,foodReason:'Інше'});
+ assert.equal(balance(rice,'a'),'400');
+ assert.deepEqual(i.financialReferences([rice]),[]);
+ assert.equal(f.preparation('soup',2,[{productId:'rice',lotId:'a',quantity:'100',unit:'г'}]).status,'draft');
+});
+test('different portions, repeat thawing and exact alias matches preserve source identity',()=>{
+ let stock=item('1000');
+ stock=act(stock,'a','portion',{parts:[{qty:'400',place:'fridge'},{qty:'600',place:'freezer'}]});
+ assert.equal(balance(stock,'portion/0'),'400');
+ assert.equal(balance(stock,'portion/1'),'600');
+ stock=act(stock,'portion/1','freeze',{qty:'600'});
+ stock=act(stock,'freeze/0','start',{date:'2026-12-11'});
+ stock=act(stock,'freeze/0','finish',{date:'2026-12-12'});
+ stock=act(stock,'freeze/0','freeze',{id:'freeze-again',date:'2026-12-13',qty:'600'});
+ stock=act(stock,'freeze-again/0','start',{id:'thaw-again',date:'2026-12-14'});
+ const lot=i.project(stock).lots.get('freeze-again/0');
+ assert.equal(lot.food.frozen,date);
+ assert.equal(lot.food.thawStart,'2026-12-14');
+ assert.equal(lot.food.review,true);
+ assert.deepEqual(f.matchProducts('Пшеничне борошно',[{id:'flour',name:'Борошно',aliases:'пшеничне борошно'}]),['flour']);
+ assert.equal(f.ingredient({name:'Борошно',quantity:'50',unit:'г'}).productId,'');
+});
