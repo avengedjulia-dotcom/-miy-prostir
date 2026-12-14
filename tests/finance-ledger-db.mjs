@@ -1389,7 +1389,8 @@ try {
    {private:true});
   const previewMenu=item('menu','final-preview-menu',{date,meal:'dinner',recipeId:'final-preview-recipe',
    mealPlan:{servings:4,status:'planned'}},{private:true});
-  await write(competingNeed,previewMilk,previewRecipe,previewMenu);
+  const revokedRecipe=item('recipes','cooking-revoked-recipe',{title:'Recipe visibility fixture',serves:4,book:previewRecipe.data.book});
+  await write(competingNeed,previewMilk,previewRecipe,previewMenu,revokedRecipe);
   const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
   const source=html.replace('offl();route();Cloud.init();',`offl();route();
    window.__exchangeFixture=(user,house,rows)=>{
@@ -1551,6 +1552,21 @@ try {
    assert.equal(results.find(row=>row.error)?.error,'40001');
    await as(0);
    assert.equal((await db.query('select public.mp_exchange_batch_view($1,$2) data',[house,browserBatch.root.id])).rows[0].data.adjustment,'0');
+   for(const [index,page] of pages.entries()){
+    await page.evaluate(()=>{location.hash='cooking'});
+    const tabs=page.getByRole('navigation',{name:'Режими підбору'});
+    await tabs.getByRole('button',{name:'Усі рецепти'}).click();
+    await page.getByRole('heading',{name:'Recipe visibility fixture'}).waitFor();
+    assert.equal(await page.getByRole('heading',{name:'Private fixture recipe'}).count(),index===0?1:0);
+    assert.doesNotMatch(await page.locator('#app').innerText(),/exchange-account|private-card/);
+   }
+   await write({...revokedRecipe,private:true,expected:1});
+   await as(1);
+   const visibleAfterRevoke=(await read()).rows;
+   assert.ok(!visibleAfterRevoke.some(row=>row.id===revokedRecipe.id));
+   await pages[1].evaluate(([user,house,rows])=>window.__exchangeFixture(user,house,rows),[users[1],house,visibleAfterRevoke]);
+   assert.equal(await pages[1].getByRole('heading',{name:'Recipe visibility fixture'}).count(),0);
+   console.log('Chromium cooking: authorized SQL snapshots recompute recommendations after recipe visibility changes');
    console.log('Chromium final exchange: authorized desktop/mobile projection, private recipe forecast 600-250=350 and two independent submissions from revision 1');
   }finally{await browser.close()}
  }
