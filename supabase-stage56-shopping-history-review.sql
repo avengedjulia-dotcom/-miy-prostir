@@ -11,9 +11,11 @@ end $$;
 create or replace function public.mp_shopping_history_review_token(p_household uuid)
 returns text language sql stable security definer set search_path='' as $$
  select encode(sha256(convert_to(jsonb_build_array(
-  (select jsonb_agg(jsonb_build_array(r.id,r.revision,r.deleted,r.private,r.owner_id) order by r.id)
+  (select jsonb_agg(jsonb_build_array(r.id,r.revision,r.deleted,r.private,r.owner_id,r.data) order by r.id)
    from public.items r where r.household_id=p_household),
   (select jsonb_agg(to_jsonb(l) order by l.operation) from public.mp_shopping_links l where l.household_id=p_household),
+  (select jsonb_agg(to_jsonb(s) order by s.item_id) from public.mp_shopping_access_scope s where s.household_id=p_household),
+  (select jsonb_agg(to_jsonb(h) order by h.operation) from public.mp_shopping_history_runs h where h.household_id=p_household),
   (select jsonb_agg(to_jsonb(m) order by m.user_id) from public.members m where m.household_id=p_household)
  )::text,'UTF8')),'hex');
 $$;

@@ -1287,13 +1287,57 @@ try {
  await write(graphList,graphStock,graphRecipe,graphMenu,graphNeed,graphShop,graphPayment,graphReceipt);
  const graphReview=(await historicPreview(graphList)).review;
  const probe=()=>db.query('select public.mp_shopping_history_review($1,$2) data',[house,graphList.id]).then(r=>r.rows[0].data);
+ const reviewTables=['households','members','items','mp_shopping_links','mp_shopping_access_scope','mp_shopping_history_runs',
+  'mp_protected_exchanges','mp_protected_exchange_batches','mp_menu_need_adjustments'];
+ const reviewDigest=async()=>{
+  await db.exec('reset role');
+  try{
+   return await Promise.all(reviewTables.map(table=>db.query(
+    `select md5(coalesce(string_agg(to_jsonb(t)::text, chr(10) order by to_jsonb(t)::text),'')) digest from public.${table} t`)
+    .then(result=>result.rows[0].digest)));
+  }finally{await as(0)}
+ };
+ const beforeInspect=await reviewDigest();
  const inspected=await probe();
+ assert.deepEqual(await reviewDigest(),beforeInspect);
  assert.deepEqual(inspected.links.map(({kind,status,proof})=>[kind,status,proof]).sort(),
   [['menu','confirmed',1],['payment','confirmed',1],['stock','confirmed',2]]);
  assert.equal((await historicPreview(graphList)).review,graphReview);
  const migrateGraph=(review,key,token=inspected.review)=>db.query('select public.mp_shopping_confirm_history($1,$2,1,$3,$4,$5,$6) count',
   [house,graphList.id,JSON.stringify({[users[1]]:'viewer'}),review,finalKey(key),token]).then(result=>result.rows[0].count);
  await assert.rejects(migrateGraph('stale',305),{code:'40001'});
+ // Simulate new versions, including a repaired historical record whose import
+ // retained its revision number. Roll back every synthetic change independently.
+ const mutations=[
+  [graphStock.id,"'{inventory,moves,0,qty}'",'"199000000"'],
+  [graphStock.id,"'{inventory,moves,2,qty}'",'"49000000"'],
+  [graphStock.id,"'{inventory,moves,3,qty}'",'"24000000"'],
+  [graphNeed.id,"'{mealDemand,dishIds,0}'",'"changed-dish"'],
+  [graphNeed.id,"'{qty}'",'"299 г"'],
+  [graphPayment.id,"'{amount}'",'8900'],
+  [graphList.id,"'{shoppingList,access}'",JSON.stringify({[users[1]]:'viewer'})]
+ ];
+ for(const [id,path,value] of mutations){
+  await db.exec('begin; reset role');
+  try{
+   await db.query('update public.items set data=jsonb_set(data,'+path+',$3,true) where household_id=$1 and id=$2',[house,id,value]);
+   await as(0);
+   await assert.rejects(migrateGraph(graphReview,305),{code:'40001'});
+  }finally{await db.exec('rollback');await as(0)}
+ }
+ for(const change of [
+  "delete from public.members where name='B' and household_id=$1",
+  "update public.mp_shopping_links set recorded_on=recorded_on+1 where household_id=$1"
+ ]){
+  await db.exec('begin; reset role');
+  try{
+   await db.query(change,[house]);
+   await as(0);
+   await assert.rejects(migrateGraph(graphReview,305),{code:'40001'});
+  }finally{await db.exec('rollback');await as(0)}
+ }
+ assert.deepEqual(await reviewDigest(),beforeInspect);
+
  await write({...graphPayment,expected:1,data:{...graphPayment.data,note:'Payment source advanced after review'}});
  await assert.rejects(migrateGraph(graphReview,305),{code:'40001'});
  const currentReview=await probe();
@@ -1322,6 +1366,10 @@ try {
   shoppingEvents:[{...graphShop.data.shoppingEvents[0],id:'unknown-movement'}]});
  await write(wrongList,wrongShop);
  const wrongReview=(await historicPreview(wrongList)).review;
+ const beforeWrongReview=await reviewDigest();
+ const failedReview=(await db.query('select public.mp_shopping_history_review($1,$2) data',[house,wrongList.id])).rows[0].data;
+ assert.equal(failedReview.links[0].status,'incompatible');
+ assert.deepEqual(await reviewDigest(),beforeWrongReview);
  await assert.rejects(db.query('select public.mp_shopping_history_graph($1,$2,1,$3,$4,$5)',
   [house,wrongList.id,'{}',wrongReview,finalKey(307)]),{code:'23514'});
  assert.equal((await historicPreview(wrongList)).review,wrongReview);
