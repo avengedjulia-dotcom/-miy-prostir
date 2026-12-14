@@ -52,3 +52,62 @@ test('substitutions are explicit and critical ingredient gaps cannot rank as alm
  assert.equal(result.lines[0].line.replacement,true);
  assert.equal(line.productId,'milk');
 });
+
+test('reconciliation updates one source in place and preserves manual and other demand',()=>{
+ const row={id:'row',inventoryId:'milk',inventoryNeed:'300',shoppingSources:{
+  current:{amount:'200'},manual:{kind:'manual',amount:'75'},other:{amount:'25'}
+ }};
+ const increased=cooking.reconcile(row,'current',500n,[]);
+ assert.equal(increased.total,600n);
+ assert.equal(increased.sources.manual.amount,'75');
+ assert.equal(increased.sources.other.amount,'25');
+ const smaller=cooking.reconcile({...row,inventoryNeed:'600',shoppingSources:increased.sources},'current',100n,[]);
+ assert.equal(smaller.total,200n);
+ const cancelled=cooking.reconcile({...row,inventoryNeed:'200',shoppingSources:smaller.sources},'current',0n,[]);
+ assert.equal(cancelled.total,100n);
+ assert.equal(row.shoppingSources.current.amount,'200');
+});
+
+test('only unstocked acquisitions credit the recalculated shortage and reload does not debit twice',()=>{
+ const row={id:'row',inventoryId:'milk',inventoryNeed:'300',shoppingSources:{current:{amount:'500'}}};
+ const acquisition=pending=>[{id:'purchase',cover:200n,pending}];
+ const unstocked=cooking.reconcile(row,'current',500n,acquisition(200n));
+ assert.equal(unstocked.total,300n);
+ const replay={...row,shoppingSources:unstocked.sources,cookingCredits:unstocked.ledger};
+ assert.equal(cooking.reconcile(replay,'current',500n,acquisition(200n)).total,300n);
+ assert.equal(cooking.reconcile(replay,'current',400n,acquisition(100n)).total,300n);
+ assert.equal(cooking.reconcile(replay,'current',300n,acquisition(0n)).total,300n);
+ assert.equal(cooking.reconcile(replay,'current',0n,acquisition(0n)).total,0n);
+});
+
+test('allergen assessment distinguishes ingredient labels, composition, traces and gaps',()=>{
+ assert.deepEqual(cooking.allergenInfo({name:'Молоко'},null,'молоко, арахіс').contains,['молоко']);
+ assert.deepEqual(cooking.allergenInfo({name:'Соус'},{ingredients:'Вода, арахіс, сіль'},'арахіс').contains,['арахіс']);
+ assert.deepEqual(cooking.allergenInfo({name:'Хліб'},{ingredients:'борошно',traces:'арахіс'},'арахіс').traces,['арахіс']);
+ assert.equal(cooking.allergenInfo({name:'Суміш'},{allergens:'яйце'},'молоко').unknown,true);
+ assert.equal(cooking.allergenInfo({name:'Рис'},{ingredients:'рис'},'молоко').unknown,false);
+ assert.equal(cooking.allergenInfo({name:'Молокозамінник'},{ingredients:'рис'},'молоко').contains.length,0);
+});
+
+test('a confirmed replacement can specify a compatible new amount and unit without changing the recipe',()=>{
+ const original=recipe(),yogurt={...stock('500'),id:'yogurt',title:'Йогурт'};
+ const args={candidates:[{recipe:original,slot:0,servings:2}],stocks:[yogurt],planned:[],resolve:()=>null,visible:()=>true,day};
+ const choice={productId:'yogurt',quantity:'0,8',unit:'л'};
+ assert.equal(cooking.evaluate({...args,choices:{porridge:{'milk-line':choice}}})[0].review,true);
+ const [result]=cooking.evaluate({...args,choices:{porridge:{'milk-line':{...choice,confirmed:true}}}});
+ assert.equal(result.ready,true);
+ assert.equal(result.lines[0].entry.need,400000000n);
+ assert.equal(original.book.ingredients[0].quantity,'600');
+});
+
+test('three proposals respect an earlier meal and recompute after cancellation or date change',()=>{
+ const early={id:'earlier',date:'2026-12-13',recipe:recipe('earlier','200'),mealPlan:{servings:4,status:'planned'}};
+ const recipes=[recipe('first','200'),recipe('second','200'),recipe('third','200')];
+ const projected=[stock('500','2026-12-15','100')];
+ projected[0].inventory.moves.push({id:'second-opening',lot:'second-lot',kind:'receive',date:day,
+  qty:'200000000',meta:{expiry:'2026-12-16'}});
+ const total=plan=>cooking.purchaseNeeds(evaluate(recipes,projected,plan.date<=day?[plan]:[]),new Map()).reduce((sum,row)=>sum+row.missing,0n);
+ assert.equal(total(early),200000000n);
+ assert.equal(total({...early,mealPlan:{...early.mealPlan,status:'cancelled'}}),0n);
+ assert.equal(total({...early,date:'2026-12-15'}),0n);
+});

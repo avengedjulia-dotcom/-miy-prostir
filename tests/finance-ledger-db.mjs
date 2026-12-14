@@ -1028,6 +1028,8 @@ try {
  await load('supabase-stage56-shopping-history.sql');
  await load('supabase-stage56-shopping-history-graph.sql');
  await load('supabase-stage56-shopping-history-review.sql');
+ await load('supabase-stage57-cooking-reconcile.sql');
+ await load('supabase-stage57-cooking-reconcile.sql');
  await as(0);
  const cheaperPurchase=item('shop','cheaper-purchase',{...finalPurchase.data,shoppingReceiptId:'cheaper-purchase',
   shoppingReceipt:{currency:'UAH',date,total:80000,lines:[{id:'cheaper-purchase',net:80000}]}});
@@ -1377,6 +1379,33 @@ try {
  console.log('Shopping history graph: two exact stock movements, private menu source, unchanged stock revision, idempotent replay');
  console.log('Shopping settlement SQL: 800-650 refund, original receipt, idempotence, private roles, 500-200 adjustment and zero clamp');
 
+ const reconcileStock=item('homeItems','ordinary-cooking-stock',{title:'Fixture milk',inventory:{group:'food',unit:'мл',moves:[
+  {id:'ordinary-opening',lot:'ordinary-lot',kind:'receive',date,qty:'400000000',actor:users[0],meta:{expiry:'2026-12-30'}}]}});
+ const reconcileRecipe=item('recipes','ordinary-cooking-recipe',{title:'Fixture ordinary recipe',serves:2,book:{
+  version:1,ingredients:[{id:'milk',name:'Milk',productId:reconcileStock.data.id,quantity:'600',unit:'мл'}],steps:[]}});
+ await write(reconcileStock,reconcileRecipe);
+ const revisions57=async()=>Object.fromEntries((await read()).rows.filter(row=>
+  !row.deleted&&['shop','menu','recipes','homeItems','templates'].includes(row.kind)).map(row=>[row.id,row.revision]));
+ const ordinary=item('shop','ordinary-cooking-need',{name:'Fixture milk',list:'all',qty:'200 мл',inventoryNeed:'200000000',
+  inventoryId:reconcileStock.data.id,shoppingSources:{source:{key:'source',kind:'cooking',productId:reconcileStock.data.id,amount:'200000000'}}});
+ const reconcile57=(revisions,change=ordinary,list=null)=>db.query('select public.mp_cooking_reconcile($1,$2,$3,$4,$5)',
+  [house,reconcileRecipe.id,list,JSON.stringify(revisions),JSON.stringify([change])]);
+ const initial57=await revisions57();
+ await write({...reconcileStock,expected:1,data:{...reconcileStock.data,inventory:{...reconcileStock.data.inventory,moves:[
+  ...reconcileStock.data.inventory.moves,{id:'ordinary-hold',lot:'ordinary-lot',kind:'reserve',date,qty:'100000000',actor:users[0]}
+ ]}}});
+ await assert.rejects(reconcile57(initial57),{code:'40001'});
+ assert.ok(!(await read()).rows.some(row=>row.id===ordinary.id));
+ const fresh57=await revisions57();
+ await reconcile57(fresh57);
+ await reconcile57(fresh57);
+ assert.equal((await read()).rows.filter(row=>row.id===ordinary.id).length,1);
+ const revisedOrdinary={...ordinary,expected:1,data:{...ordinary.data,qty:'300 мл',inventoryNeed:'300000000'}};
+ await reconcile57(await revisions57(),revisedOrdinary);
+ await assert.rejects(reconcile57(await revisions57(),revisedOrdinary,'templates:final-list'),{code:'42501'});
+ assert.equal((await read()).rows.find(row=>row.id===ordinary.id).data.qty,'300 мл');
+ console.log('Stage 5.7 SQL: stale inventory reservation rejects write, exact replay is a no-op, protected list requires its own RPC');
+
  if(process.env.MP_LINKS_CHROMIUM_URL){
   const {chromium}=await import('playwright-core'),base=process.env.MP_LINKS_CHROMIUM_URL;
   await as(0);
@@ -1390,13 +1419,19 @@ try {
   const previewMenu=item('menu','final-preview-menu',{date,meal:'dinner',recipeId:'final-preview-recipe',
    mealPlan:{servings:4,status:'planned'}},{private:true});
   const revokedRecipe=item('recipes','cooking-revoked-recipe',{title:'Recipe visibility fixture',serves:4,book:previewRecipe.data.book});
-  await write(competingNeed,previewMilk,previewRecipe,previewMenu,revokedRecipe);
+  const cookingList=item('templates','cooking-protected-fixture',{name:'Cooking protected fixture',shoppingList:{access:{[users[1]]:'editor'}}});
+  const routeRecipe=item('recipes','cooking-route-recipe',{title:'Recipe protected shopping fixture',serves:4,book:previewRecipe.data.book});
+  await write(competingNeed,previewMilk,previewRecipe,previewMenu,revokedRecipe,cookingList,routeRecipe);
   const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
   const source=html.replace('offl();route();Cloud.init();',`offl();route();
    window.__exchangeFixture=(user,house,rows)=>{
     Cloud.user={id:user};Cloud.hh={id:house};Cloud.profile='exchange-test:'+user;
     Cloud.sb={rpc:(name,args)=>window.__exchangeRead(name,args)};
-    Cloud.sync=async()=>Cloud.merge((await window.__exchangeRead('fixture-snapshot',{})).data);
+    Cloud.sync=async()=>{
+     const changes=Cloud.diff().filter(row=>row.id.startsWith('menu:cooking-menu:')&&row.expected===null);
+     const response=await window.__exchangeRead('fixture-snapshot',{changes});
+     if(!response.error)Cloud.merge(response.data);
+    };
     Cloud.merge(rows);render();
    };
    window.__shoppingRecovery={
@@ -1432,7 +1467,7 @@ try {
      if(url.origin!==new URL(base).origin)return route.abort();
      if(url.pathname==='/'&&route.request().isNavigationRequest())return route.fulfill({contentType:'text/html',body:source});
      if(url.pathname==='/config.js')return route.fulfill({contentType:'text/javascript',
-      body:'window.MP_CONFIG={shoppingACL:true,smartShopping:true,shoppingLinks:true,shoppingFinal:true,shoppingSettlement:true,shoppingExchangeLines:true,shoppingHistory:true,shoppingHistoryGraph:true,shoppingHistoryReview:true};'});
+      body:'window.MP_CONFIG={shoppingACL:true,smartShopping:true,shoppingLinks:true,shoppingFinal:true,shoppingSettlement:true,shoppingExchangeLines:true,shoppingHistory:true,shoppingHistoryGraph:true,shoppingHistoryReview:true,homeInventory:true,homeRecipes:true,homeMealPlans:true};'});
      return route.continue();
     });
     const page=await context.newPage();
@@ -1441,7 +1476,12 @@ try {
      if(name==='mp_protected_menu_status')return (await db.query('select public.mp_protected_menu_status($1,$2,$3) data',[house,args.p_list,args.p_menu])).rows[0].data;
      if(name==='mp_shopping_history_review')return (await db.query('select public.mp_shopping_history_review($1,$2) data',[house,args.p_list])).rows[0].data;
      if(name==='mp_shopping_access_preview')return (await db.query('select public.mp_shopping_access_preview($1,$2) data',[house,args.p_list])).rows[0].data;
-     if(name==='fixture-snapshot')return (await read()).rows;
+     if(name==='fixture-snapshot'){
+      if(args.changes?.length)await write(...args.changes);
+      return (await read()).rows;
+     }
+     if(name==='mp_shopping_menu_need')return (await db.query('select public.mp_shopping_menu_need($1,$2,$3,$4,$5,$6,$7,$8,$9) id',
+      [house,args.p_list,args.p_menu,args.p_product,args.p_operation,args.p_list_revision,args.p_menu_revision,args.p_product_revision,args.p_quantity])).rows[0].id;
      if(name==='mp_shopping_link_summary')return (await db.query('select public.mp_shopping_link_summary($1,$2) data',[house,args.p_shop])).rows[0].data;
      if(name==='mp_exchange_batch_start')return (await db.query('select public.mp_exchange_batch_start($1,$2,$3,$4,$5,$6,$7) data',
       [house,args.p_source,args.p_id,args.p_revision,JSON.stringify(args.p_returns),JSON.stringify(args.p_replacements),args.p_date])).rows[0].data;
@@ -1560,6 +1600,36 @@ try {
     assert.equal(await page.getByRole('heading',{name:'Private fixture recipe'}).count(),index===0?1:0);
     assert.doesNotMatch(await page.locator('#app').innerText(),/exchange-account|private-card/);
    }
+   async function protectedPreview(page){
+    await page.locator('[data-act="cook-buy"][data-id="cooking-route-recipe"]').click();
+    await page.locator('[data-form="cook-buy-preview"] [name="list"]').selectOption('cooking-protected-fixture');
+    await page.locator('[data-form="cook-buy-preview"] button.pri').click();
+   }
+   async function saveSuggestedPlan(page){
+    await page.locator('#askYes').click();
+    await page.locator('[data-form="mp-edit"] button.pri').click();
+    await page.locator('#askYes').click();
+    await page.locator('[data-form="ss-menu-need"]').first().waitFor();
+   }
+   await protectedPreview(pages[0]);
+   await saveSuggestedPlan(pages[0]);
+   await pages[0].locator('[data-form="ss-menu-need"] button.pri').first().click();
+   await pages[0].waitForFunction(()=>location.hash==='#shop');
+   await pages[0].evaluate(()=>{location.hash='cooking'});
+   await protectedPreview(pages[0]);
+   await pages[0].locator('#mb').getByText(/Було відкрито/).waitFor();
+   await pages[0].keyboard.press('Escape');
+   await protectedPreview(pages[1]);
+   await saveSuggestedPlan(pages[1]);
+   await as(0);
+   const afterOwnerWrite=(await read()).rows;
+   assert.equal(afterOwnerWrite.filter(row=>row.kind==='shop'&&row.data.shoppingListId===cookingList.data.id).length,1);
+   await write({...cookingList,expected:1,data:{...cookingList.data,shoppingList:{access:{}}}});
+   await pages[1].locator('[data-form="ss-menu-need"] button.pri').first().click();
+   await pages[1].getByText(/Потребу не підтверджено/).waitFor();
+   await as(0);
+   assert.equal((await read()).rows.filter(row=>row.kind==='shop'&&row.data.shoppingListId===cookingList.data.id).length,1);
+   console.log('Chromium 5.7 protected shopping: plan handoff, existing need and revocation with SQL authorization');
    await write({...revokedRecipe,private:true,expected:1});
    await as(1);
    const visibleAfterRevoke=(await read()).rows;

@@ -91,6 +91,24 @@ select public.mp_shopping_menu_need('20000000-0000-4000-8000-000000000001','temp
  'homeItems:race-stock','30000000-0000-4000-8000-000000000004',1,1,1,'600000000');
 SQL
 } | psql >"$scratch/menu"
+# The 5.7 client assigns both editors the same ID for a shared recipe/date/meal/portion tuple.
+create_same_cooking_plan() {
+ cat <<'SQL'
+select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001','[
+ {"id":"menu:cooking-menu:shared-fixture","kind":"menu","data":{"id":"cooking-menu:shared-fixture","date":"2026-12-09","meal":"lunch","mealPlan":{"status":"planned","servings":4}},"private":false,"deleted":false}
+]');
+SQL
+}
+race_a create_same_cooking_plan &
+a=$!
+wait_for_lock_holder
+if { actor 2; create_same_cooking_plan; } | psql -v VERBOSITY=verbose >"$scratch/b" 2>&1; then
+ echo 'Concurrent 5.7 menu creation unexpectedly accepted both writes'; exit 1
+fi
+wait "$a"
+grep -q 40001 "$scratch/b"
+[[ $(psql -c "select count(*) from public.items where id='menu:cooking-menu:shared-fixture'") == 1 ]]
+echo 'PostgreSQL 16: one shared 5.7 menu plan survives independent concurrent submissions'
 menu_need=$(grep '^shop:menu-need:' "$scratch/menu")
 [[ -n "$menu_need" ]]
 purchase_menu() {
@@ -343,6 +361,59 @@ SQL
 } | psql >"$scratch/restore-history"
 [[ $(tail -1 "$scratch/restore-history") == 1 ]]
 [[ $(psql -c "select revision from public.items where id='homeItems:restore-lot'") == 1 ]]
+
+# Stage 5.7 recommendation fixture. This list remains open to A and B
+# independently of the 5.6 revocation cases in the other list.
+{ actor 1; cat <<'SQL'
+select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001',jsonb_build_array(
+ '{"id":"templates:cook-native","kind":"templates","data":{"id":"cook-native","name":"Закриті покупки 5.7","shoppingList":{"access":{"10000000-0000-4000-8000-000000000002":"editor"}}},"private":false,"deleted":false}'::jsonb,
+ '{"id":"homeItems:cook-native-milk","kind":"homeItems","data":{"id":"cook-native-milk","title":"Молоко для приймання","inventory":{"group":"food","unit":"мл","moves":[]}},"private":false,"deleted":false}'::jsonb,
+ '{"id":"recipes:cook-native-recipe","kind":"recipes","data":{"id":"cook-native-recipe","title":"Каша для приймання","serves":2,"book":{"version":1,"ingredients":[{"id":"milk","name":"Молоко","productId":"cook-native-milk","quantity":"600","unit":"мл"}],"steps":[]}},"private":false,"deleted":false}'::jsonb,
+ jsonb_build_object('id','menu:cook-native-dish','kind','menu','private',false,'deleted',false,'data',
+ jsonb_build_object('id','cook-native-dish','date',current_date,'meal','dinner','recipeId','cook-native-recipe',
+ 'mealPlan',jsonb_build_object('status','planned','servings',2)))));
+SQL
+} | psql >"$scratch/cooking-native"
+
+cooking_revisions() {
+ { actor 2; cat <<'SQL'
+select coalesce(jsonb_object_agg(r->>'id',r->'revision'),'{}')
+ from jsonb_array_elements(public.mp_finance_snapshot('20000000-0000-4000-8000-000000000001')->'rows') r
+ where not (r->>'deleted')::boolean and r->>'kind' in ('shop','menu','recipes','homeItems','templates');
+SQL
+ } | psql | tail -1
+}
+reserve_cooking_lot() {
+ cat <<'SQL'
+select * from public.mp_sync_items('20000000-0000-4000-8000-000000000001',jsonb_build_array(jsonb_build_object(
+ 'id','homeItems:cook-native-milk','kind','homeItems','expected',1,'private',false,'deleted',false,'data',jsonb_build_object(
+ 'id','cook-native-milk','title','Молоко для приймання','inventory',jsonb_build_object('group','food','unit','мл','moves',jsonb_build_array(
+ jsonb_build_object('id','cook-receive','lot','cook-lot','kind','receive','qty','1000000','date',current_date,
+ 'actor','10000000-0000-4000-8000-000000000001','meta',jsonb_build_object('expiry',current_date+5)),
+ jsonb_build_object('id','cook-reserved','lot','cook-lot','kind','reserve','qty','1000000','date',current_date,
+ 'actor','10000000-0000-4000-8000-000000000001')))))));
+SQL
+}
+confirm_cooking_ordinary() {
+ cat <<SQL
+select public.mp_cooking_reconcile('20000000-0000-4000-8000-000000000001','recipes:cook-native-recipe',null,'$1',
+ '[{"id":"shop:cook-native-ordinary","kind":"shop","private":false,"deleted":false,"data":{"id":"cook-native-ordinary","name":"Молоко","inventoryId":"cook-native-milk","inventoryNeed":"600000000","qty":"600 мл","list":"all"}}]');
+SQL
+}
+old_cooking_revisions=$(cooking_revisions)
+race_a reserve_cooking_lot &
+a=$!
+wait_for_lock_holder
+if { actor 2; confirm_cooking_ordinary "$old_cooking_revisions"; } | psql -v VERBOSITY=verbose >"$scratch/b" 2>&1; then
+ echo 'Ordinary recalculation accepted a stale reserve'; exit 1
+fi
+wait "$a"
+grep -q 40001 "$scratch/b" || { cat "$scratch/b"; exit 1; }
+[[ $(psql -c "select count(*) from public.items where id='shop:cook-native-ordinary'") == 0 ]]
+new_cooking_revisions=$(cooking_revisions)
+{ actor 2; confirm_cooking_ordinary "$new_cooking_revisions"; confirm_cooking_ordinary "$new_cooking_revisions"; } | psql >/dev/null
+[[ $(psql -c "select count(*) from public.items where id='shop:cook-native-ordinary' and revision=1") == 1 ]]
+echo 'PostgreSQL 16: ordinary 5.7 recalculation serializes against reserve writes, rejects an old quote and safely replays the accepted command'
 
 # Server-side recovery is exercised separately from browser profile encryption.
 # The disposable second database has no network access and shares only local roles.
