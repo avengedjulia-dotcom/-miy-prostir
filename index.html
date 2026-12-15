@@ -15986,12 +15986,16 @@ ACT['wish-link-manage']=async(_button,id)=>{
    homeButton('wish-link-manage','Відкликати посилання',row.id))+'</p>').join('')||
   '<p>Посилань ще немає.</p>');
 };
+let wishLiveRequest=0,wishBookingAttempt=null;
 async function wishLive(hash){
+ const request=++wishLiveRequest;
  const scope=profileIdentity();
- U.share={kind:'wish-live',data:null,loading:true};render();
+ U.share={kind:'wish-live',data:null,loading:navigator.onLine};render();
+ if(!navigator.onLine)return;
  if(!Cloud.sb&&CFG.url&&CFG.key)await new Promise(resolve=>setTimeout(resolve,0));
  const data=await wishLinkRpc('mp_wish_read',{p_token:hash.slice(10)});
- if(location.hash!=='#'+hash||scope!==profileIdentity())return;
+ if(request!==wishLiveRequest||!navigator.onLine||location.hash!=='#'+hash)return;
+ if(scope!==profileIdentity())return wishLive(hash);
  U.share={kind:'wish-live',data,scope};render();
 }
 function wishLiveRender(sh,host){
@@ -16005,13 +16009,20 @@ function wishLiveRender(sh,host){
 }
 ACT['wish-link-refresh']=()=>wishLive(location.hash.slice(1));
 ACT['wish-live-book']=async(button,id)=>{
- const scope=profileIdentity(),hash=location.hash,operation=button.dataset.operation||crypto.randomUUID();
- if(button.disabled||!await ask('Забронювати це бажання?','Підтвердити')||scope!==profileIdentity()||location.hash!==hash)return;
- button.dataset.operation=operation;button.disabled=true;
- const result=await wishLinkRpc('mp_wish_book',{p_token:hash.slice(11),p_wish:id,p_operation:operation});
+ const scope=profileIdentity(),hash=location.hash;
+ if(button.disabled)return;
+ button.disabled=true;
+ if(!await ask('Забронювати це бажання?','Підтвердити')||scope!==profileIdentity()||location.hash!==hash){
+  button.disabled=false;return;
+ }
+ if(wishBookingAttempt?.scope!==scope||wishBookingAttempt.hash!==hash||wishBookingAttempt.id!==id)
+  wishBookingAttempt={scope,hash,id,operation:crypto.randomUUID()};
+ const attempt=wishBookingAttempt;
+ const result=await wishLinkRpc('mp_wish_book',{p_token:hash.slice(11),p_wish:id,p_operation:attempt.operation});
  button.disabled=false;
+ if(result&&wishBookingAttempt===attempt)wishBookingAttempt=null;
  if(scope!==profileIdentity()||location.hash!==hash)return;
- toast(result?'Бронювання підтверджено':'Не вдалося підтвердити бронювання.',''+(result?'':'err'));
+ toast(result?'Бронювання підтверджено':'Не вдалося підтвердити бронювання.',result?'':'err');
  if(!result)await wishLive(hash.slice(1));
 };
 ACT['wish-my-bookings']=async(_button,id)=>{
@@ -16027,7 +16038,7 @@ ACT['wish-my-bookings']=async(_button,id)=>{
 const wishView61=V.wish;
 V.wish=()=>wishView61()+(Cloud.hh?'<div class="actions">'+homeButton('wish-my-bookings','Мої бронювання')+'</div>':'');
 window.addEventListener('offline',()=>{
- if(U.share?.kind==='wish-live'){U.share={kind:'wish-live',data:null};render()}
+ if(U.share?.kind==='wish-live'){wishLiveRequest++;U.share={kind:'wish-live',data:null};render()}
 });
 offl();route();Cloud.init();
 }

@@ -148,3 +148,17 @@ sql -c "delete from public.members where household_id='$house' and user_id='$c';
 { actor "$b"; echo "select public.mp_sync_items('$house','[{\"id\":\"wish:lamp\",\"kind\":\"wish\",\"expected\":1,\"private\":true,\"deleted\":true,\"data\":{}}]');"; } | sql >/dev/null
 [[ $(sql -c "set role anon; select public.mp_wish_read('$still_public')->'items'") == '[]' ]]
 echo 'PostgreSQL 16: scoped projections, both revocation orders, overlapping cancellation and booking, replay and expiry passed'
+if [[ -n ${MP_WISH_BROWSER_TEST:-} ]]; then
+ sql <<SQL >/dev/null
+insert into public.members(household_id,user_id,name,role) values ('$house','$c','C','member');
+select set_config('request.jwt.claim.sub','$b',false);
+insert into public.items(household_id,id,kind,owner_id,private,data) values
+ ('$house','wishLists:browser','wishLists','$b',true,'{"id":"browser","name":"Колекція для перевірки","private":true}'),
+ ('$house','wish:book','wish','$b',true,'{"id":"book","listId":"browser","title":"Синтетична книжка","cat":"Книги","status":"idea","note":"Private note","photo":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRV8AAAAASUVORK5CYII="}');
+select set_config('request.jwt.claim.sub','$a',false);
+insert into public.items(household_id,id,kind,owner_id,private,data) values
+ ('$house','wishLists:surprise','wishLists','$a',true,'{"id":"surprise","name":"Приватна колекція","private":true}'),
+ ('$house','wish:surprise','wish','$a',true,'{"id":"surprise","listId":"surprise","title":"SYNTHETIC SECRET MARKER","secret":true,"recipientUid":"$b"}');
+SQL
+ MP_WISH_DB="$db" node "$MP_WISH_BROWSER_TEST"
+fi
