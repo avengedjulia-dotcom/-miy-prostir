@@ -152,8 +152,10 @@ try{
  await button(organizer.page,'Скасувати бронювання').click();await confirm();
  await organizer.page.getByText('Активних бронювань немає.',{exact:true}).waitFor();
  assert.equal(await count(),0);
+ await organizer.page.locator('#toast.show').waitFor({state:'hidden'});
  await organizer.page.goto(url);await book().click();await confirm();
- await organizer.page.getByText('Бронювання підтверджено',{exact:true}).waitFor();
+ await organizer.page.locator('#toast.show').getByText('Бронювання підтверджено',{exact:true}).waitFor();
+ assert.equal(requests.filter(entry=>entry.name==='mp_wish_book').length,3);
  const beforeOffline=requests.length;
  await organizer.context.setOffline(true);
  await status(organizer.page).waitFor();
