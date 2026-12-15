@@ -20,6 +20,95 @@ async function backupPanel(page){
  await page.locator('#mb [data-act=daily-backup]').click();
 }
 try{
+ if(process.env.MP_HOLIDAYS_FOCUSED==='1'){
+ const raw=await readFile('index.html','utf8');
+ const html=raw.replace('offl();route();Cloud.init();',`
+  window.__checkHolidays=()=>({events:activeCalendarEvents(),reminders:dailyReminders(),ics:buildIcs()});
+  offl();route();Cloud.init();`);
+ const seed={homeItems:[
+  {id:'next-birth',title:'Наступний день народження',private:false,personCard:{category:'family',birthday:{day:3,month:1,year:null}}},
+  {id:'today-birth',title:'Сьогоднішній день народження',private:false,personCard:{category:'family',birthday:{day:30,month:12,year:2000},birthdayCalendar:{enabled:true,lead:7}}}
+ ],events:[
+  {id:'past',title:'Минуле свято',type:'holiday',date:'2027-12-29',allDay:true},
+  {id:'annual',title:'Щорічне свято',type:'holiday',date:'2026-01-02',allDay:true,yearly:true,holiday:true,holidayLead:7},
+  {id:'tomorrow',title:'Разове свято',type:'holiday',date:'2027-12-31',allDay:true},
+  {id:'timed',title:'Подія з часом',type:'meet',date:'2027-12-31',time:'18:30'}
+ ]};
+ async function fixture(timezone,state){
+  const context=await browser.newContext({timezoneId:timezone,serviceWorkers:'block',acceptDownloads:true});
+  await localRoutes(context);
+  await context.route(base,route=>route.fulfill({contentType:'text/html',body:html}));
+  await context.addInitScript(([name,data])=>{if(!localStorage.getItem(name))localStorage.setItem(name,JSON.stringify(data))},[key,state]);
+  return context;
+ }
+ const context=await fixture('Europe/Kyiv',seed),page=await context.newPage();
+ const at=async instant=>{
+  await page.clock.setFixedTime(new Date(instant));
+  if(page.url().endsWith('#gifts'))await page.reload();else await page.goto(base+'#gifts');
+ };
+ const view=()=>page.evaluate(()=>window.__checkHolidays());
+ const reminders=async id=>(await view()).reminders.filter(item=>item.target===id).map(item=>item.key);
+ const settings=async(form,fields)=>{
+  for(const [name,value] of Object.entries(fields)){
+   const field=page.locator('[data-form='+form+'] [name='+name+']');
+   if(await field.evaluate(node=>node.tagName)==='SELECT')await field.selectOption(value);else await field.fill(value);
+  }
+  await page.locator('[data-form='+form+'] button.pri').click();
+  await page.locator('#modal').waitFor({state:'hidden'});
+ };
+ const birthday='person-birthday:today-birth';
+ await at('2027-12-30T10:00:00Z');
+ const upcoming=page.locator('section').filter({has:page.getByRole('heading',{name:'Свята та пам’ятні дати'})});
+ assert.deepEqual(await upcoming.locator('p > b').allTextContents(),[
+  'Сьогоднішній день народження','Разове свято','Щорічне свято','Наступний день народження'
+ ]);
+ for(const [index,label] of ['Сьогодні','1 дн.','3 дн.','4 дн.'].entries())
+  assert.match(await upcoming.locator('p').nth(index).innerText(),new RegExp(label));
+ await at('2027-12-23T10:00:00Z');
+ assert.deepEqual(await reminders(birthday),['event:'+birthday+':2027-12-30']);
+ await page.locator('article').filter({hasText:'Сьогоднішній день народження'}).getByRole('button',{name:'Відкрити',exact:true}).click();
+ await page.getByRole('button',{name:'Редагувати',exact:true}).click();
+ await settings('people-save',{day:'6',month:'1'});
+ assert.deepEqual(await reminders(birthday),[]);
+ await page.locator('#bellBtn').click();
+ assert.doesNotMatch(await page.locator('#mb').innerText(),/Сьогоднішній день народження/i);
+ await page.keyboard.press('Escape');
+ await at('2027-12-30T10:00:00Z');
+ assert.deepEqual((await view()).events.filter(event=>event.id===birthday).map(event=>event.date),['2028-01-06']);
+ assert.deepEqual(await reminders(birthday),['event:'+birthday+':2028-01-06']);
+ await page.locator('article').filter({hasText:'Сьогоднішній день народження'}).getByRole('button',{name:'Відкрити',exact:true}).click();
+ await page.getByRole('button',{name:'Архівувати',exact:true}).click();
+ assert.deepEqual(await reminders(birthday),[]);
+ await page.getByRole('button',{name:'Відновити',exact:true}).click();
+ assert.deepEqual(await reminders(birthday),['event:'+birthday+':2028-01-06']);
+ await at('2027-12-26T10:00:00Z');
+ assert.deepEqual(await reminders('annual'),['event:annual:2028-01-02']);
+ await page.getByText('Щорічне свято',{exact:true}).locator('..').getByRole('button',{name:'Редагувати подію',exact:true}).click();
+ await page.locator('[data-form=event-edit] details summary').click();
+ await settings('event-edit',{date:'2028-01-04',endDate:'2028-01-04',holidayLead:'1'});
+ assert.deepEqual(await reminders('annual'),[]);
+ await at('2028-01-03T10:00:00Z');
+ assert.deepEqual(await reminders('annual'),['event:annual:2028-01-04']);
+ await page.getByText('Щорічне свято',{exact:true}).locator('..').getByRole('button',{name:'Редагувати подію',exact:true}).click();
+ await settings('event-edit',{holidayLead:''});
+ assert.deepEqual(await reminders('annual'),[]);
+ const saved=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
+ await context.close();
+ for(const [zone,date,due] of [['Europe/Kyiv','2027-12-30',true],['America/New_York','2027-12-29',false],['Pacific/Auckland','2027-12-30',true]]){
+  const moved=await fixture(zone,saved),tab=await moved.newPage();
+  await tab.clock.setFixedTime(new Date('2027-12-30T02:00:00Z'));
+  await tab.goto(base+'#gifts');
+  const state=await tab.evaluate(()=>window.__checkHolidays());
+  assert.match(await tab.evaluate(()=>new Date().toLocaleDateString('en-CA')),new RegExp(date));
+  assert.equal(state.events.find(item=>item.id===birthday).date,'2028-01-06');
+  assert.equal(state.events.find(item=>item.id==='tomorrow').date,'2027-12-31');
+  assert.equal(state.events.find(item=>item.id==='timed').time,'18:30');
+  assert.match(state.ics,/DTSTART;VALUE=DATE:20271231/);
+  assert.equal(state.reminders.some(item=>item.key==='event:'+birthday+':2028-01-06'),due);
+  await moved.close();
+ }
+ console.log('Focused J02/J07/J09/J10: ordered rows, active retiming, exact keys, archive and same-profile timezone transfer');
+ }else{
  for(const [width,timezone] of [[1280,'Europe/Kyiv'],[390,'America/New_York'],[320,'Pacific/Auckland']]){
   const context=await browser.newContext({viewport:{width,height:880},timezoneId:timezone,acceptDownloads:true});
   await localRoutes(context);
@@ -184,4 +273,5 @@ try{
  await timeContext.close();
  console.log('Chromium local clock: New Year at midnight and both Daylight Saving Time transitions');
 
+ }
 }finally{await browser.close()}

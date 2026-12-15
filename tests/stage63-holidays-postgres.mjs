@@ -56,6 +56,29 @@ for(const actor of [b,c]){
 }
 assert.deepEqual(await snap(d),[]);
 await assert.rejects(sync(null,change('events','anon',event,false)));
+const marker='J63_PRIVATE_PREPARATION';
+await sync(a,change('events','private-preparation',{...event,title:marker,personId:'private-person'},true),
+ change('archiveItems','private-archive',{kind:'events',item:{title:marker}},true),
+ change('trashItems','private-trash',{kind:'events',item:{title:marker}},true));
+await sync(b,change('archiveItems','own-archive',{kind:'events',item:{title:'Контрольний архів B'}},true),
+ change('trashItems','own-trash',{kind:'events',item:{title:'Контрольний кошик B'}},true));
+const secretBefore=(await snap(a)).find(item=>item.id==='wish:surprise');
+await sync(a,change('wish','surprise',{...secretBefore.data,price:'91234.56'},true,secretBefore.revision));
+assert.match(await sql(undefined,"select data->>'price' from public.items where id='wish:surprise'"),/91234.56/);
+const withoutBooking=await snap(b);
+const bookingToken=await sql(b,`select public.mp_wish_create('${household}','browser','{"book":1}',array[]::text[],5,true,true,array['${a}']::uuid[])`);
+const bookingId=await sql(a,`select public.mp_wish_book('${bookingToken}','book','90000000-0000-4000-8000-000000000001')`);
+assert.match(bookingId,/^[0-9a-f-]{36}$/);
+assert.deepEqual(await snap(b),withoutBooking);
+const reservation=JSON.parse(await sql(undefined,'select to_jsonb(r) from public.mp_wish_reservations r where id='+quote(bookingId)));
+assert.equal(reservation.actor,a);
+assert.equal(reservation.wish_id,'book');
+assert.equal(reservation.cancelled_at,null);
+assert.match(JSON.stringify(await snap(a)),/J63_PRIVATE_PREPARATION/);
+assert.match(JSON.stringify(await snap(a)),/SYNTHETIC SECRET MARKER/);
+const surpriseToken=await sql(a,`select public.mp_wish_create('${household}','surprise','{"surprise":2}',array[]::text[],5,true,false,array['${c}']::uuid[])`);
+assert.match(await sql(c,'select public.mp_wish_read('+quote(surpriseToken)+')'),/SYNTHETIC SECRET MARKER/);
+for(const actor of [b,d,null])assert.equal(await sql(actor,'select public.mp_wish_read('+quote(surpriseToken)+')'),'');
 const base=process.env.MP_TEST_URL||'http://127.0.0.1:18978/';
 const html=(await readFile('index.html','utf8')).replace('offl();route();Cloud.init();',`
  window.__holidaySnapshot=(actor,house,rows)=>{
@@ -66,6 +89,7 @@ const html=(await readFile('index.html','utf8')).replace('offl();route();Cloud.i
   Cloud.sb={rpc:(name,args)=>window.__holidayTransport(name,args)};
   render();
  };
+ window.__holidayOpen=(action,id)=>ACT[action]?.(null,id);
  window.__holidayBackup=()=>ACT['daily-backup']();
  window.__holidayNotification=async()=>{
   const reports=[];
@@ -101,12 +125,15 @@ try{
   const context=await bridgeContext();
   const page=await context.newPage();
   const errors=[];
+  let loseResponse=actor===b, lostResponse=false;
   await page.exposeFunction('__holidayTransport',async(name,args)=>{
    try{
     if(name==='mp_finance_snapshot')return {data:JSON.parse(await sql(actor,'select public.mp_finance_snapshot('+quote(args.p_household)+')')||'null')};
     assert.equal(name,'mp_sync_items');
-    return {data:JSON.parse(await sql(actor,"select coalesce(jsonb_agg(to_jsonb(result)),'[]') from public.mp_sync_items("+
-     quote(args.p_household)+','+quote(JSON.stringify(args.p_changes))+') result'))};
+    const data=JSON.parse(await sql(actor,"select coalesce(jsonb_agg(to_jsonb(result)),'[]') from public.mp_sync_items("+
+     quote(args.p_household)+','+quote(JSON.stringify(args.p_changes))+') result'));
+    if(loseResponse){loseResponse=false;lostResponse=true;return {error:{message:'Synthetic lost response'}}}
+    return {data};
    }catch(error){errors.push(error.stderr||error.message);return {error:{message:errors.at(-1)}}}
   });
   await page.clock.setFixedTime(new Date('2028-02-22T09:00:00Z'));
@@ -117,7 +144,54 @@ try{
   assert.equal(projection.agenda.some(item=>item.id==='person-birthday:family-person'),family);
   assert.equal(projection.reminders.filter(item=>item.key==='event:person-birthday:family-person:2028-02-29').length,family?1:0);
   if(actor!==a)assert.doesNotMatch(JSON.stringify(projection),/PRIVATE_PERSON_J63|SYNTHETIC SECRET MARKER/);
+  if(actor!==a)assert.doesNotMatch(JSON.stringify(projection),/91234\.56/);
   assert.doesNotMatch(projection.ics,/PRIVATE_PERSON_J63|SYNTHETIC SECRET MARKER/);
+  if(actor===b){
+   const forbidden=/PRIVATE_PERSON_J63|J63_PRIVATE_PREPARATION|SYNTHETIC SECRET MARKER|private-preparation|private-person/;
+   assert.doesNotMatch(JSON.stringify(projection),forbidden);
+   assert.ok(!JSON.stringify(projection).includes(bookingId));
+   assert.equal((await snap(b)).find(item=>item.id==='wish:book').data.status,'idea');
+   await page.locator('#q').fill('Сімейна подія');
+   await page.locator('#sres').getByText('Сімейна подія',{exact:true}).waitFor();
+   await page.locator('#q').fill(marker);
+   await page.locator('#sres').getByText('Нічого не знайдено',{exact:true}).waitFor();
+   await page.keyboard.press('Escape');
+   for(const route of ['today','storage','wish']){
+    await page.goto(base+'#'+route);
+    assert.doesNotMatch(await page.locator('#app').innerText(),forbidden);
+    if(route==='storage'){
+     await page.getByText('Контрольний архів B',{exact:true}).waitFor();
+     await page.getByText('Контрольний кошик B',{exact:true}).waitFor();
+    }
+   }
+   await page.getByText('Синтетична книжка',{exact:true}).waitFor();
+   await page.evaluate(()=>window.__holidayOpen('eedit','private-preparation'));
+   assert.equal(await page.locator('#modal').isVisible(),false);
+   await page.evaluate(()=>window.__holidayOpen('people-open','private-person'));
+   assert.equal(await page.locator('#modal').isVisible(),false);
+   await page.evaluate(()=>window.__holidayOpen('eedit','calendar-control'));
+   const form=page.locator('[data-form=event-edit]');
+   assert.equal(await form.locator('[name=personId]').inputValue(),'family-person');
+   assert.equal(await form.locator('[name=personId] option[value=private-person]').count(),0);
+   assert.equal(await form.locator('[name=listId] option[value=browser]').count(),1);
+   assert.equal(await form.locator('[name=listId] option[value=surprise]').count(),0);
+   await form.getByRole('button',{name:'Відкрити картку людини',exact:true}).click();
+   await page.getByRole('heading',{name:'Сімейна картка',exact:true}).waitFor();
+   await page.getByRole('heading',{name:'Історія подарунків',exact:true}).waitFor();
+   assert.doesNotMatch(await page.locator('#app').innerText(),forbidden);
+   await page.locator('#bellBtn').click();
+   assert.match(await page.locator('#mb').innerText(),/СІМЕЙНА ПОДІЯ/i);
+   assert.doesNotMatch(await page.locator('#mb').innerText(),forbidden);
+   await page.keyboard.press('Escape');
+   await page.locator('[data-act=settings]:visible').first().click();
+   await page.locator('#mb [data-act=export]').click();
+   const [file]=await Promise.all([page.waitForEvent('download'),page.locator('#mb [data-act=dl]').click()]);
+   const exported=await readFile(await file.path(),'utf8');
+   assert.match(exported,/Сімейна подія/);
+   assert.doesNotMatch(exported,forbidden);
+   assert.ok(!exported.includes(bookingId));
+   await page.keyboard.press('Escape');
+  }
   if(actor===b)assert.deepEqual(await page.evaluate(()=>window.__holidayNotification()),[
    {title:'Мій простір',body:'Відкрийте застосунок, щоб побачити нагадування.',tag:'mp-daily'}
   ]);
@@ -131,15 +205,22 @@ try{
   if(actor===b||actor===c){
    await context.setOffline(true);
    await page.goto(base+'#gifts');
+   const overview=page.getByRole('button',{name:'Усі картки',exact:true});
+   if(await overview.count())await overview.click();
    await page.getByRole('button',{name:'Додати свято',exact:true}).click();
    const form=page.locator('[data-form=event]');
    await form.locator('[name=title]').fill(actor===b?'Контроль офлайн B':'Контроль відмови C');
+   await form.locator('[name=holidayLead]').selectOption('0');
    await form.locator('button.pri').click();
    await page.locator('#modal').waitFor({state:'hidden'});
    assert.equal(await page.evaluate(()=>window.__holidaySync()),false);
    if(actor===b){
     await context.setOffline(false);
     await page.waitForFunction(()=>navigator.onLine);
+    assert.equal(await page.evaluate(()=>window.__holidaySync()),false,errors.join('\n'));
+    assert.equal(lostResponse,true);
+    const committed=await sql(undefined,"select to_jsonb(i) from public.items i where data->>'title'='Контроль офлайн B'");
+    assert.ok(committed);
     const result=await page.evaluate(async()=>{
      const ok=await window.__holidaySync();
      return {ok,state:window.__mpCloud.state,error:window.__mpCloud.lastErr,conflicts:window.__mpCloud.conflicts.map(row=>row.id)};
@@ -147,6 +228,54 @@ try{
     assert.equal(result.ok,true,JSON.stringify(result)+errors.join('\n'));
     assert.equal(await page.evaluate(()=>window.__holidaySync()),true,errors.join('\n'));
     assert.equal(await sql(undefined,"select count(*) from public.items where data->>'title'='Контроль офлайн B'"),'1');
+    assert.equal(await sql(undefined,"select to_jsonb(i) from public.items i where data->>'title'='Контроль офлайн B'"),committed);
+    const replayed=await page.evaluate(()=>window.__holidayViews());
+    const committedRow=JSON.parse(committed);
+    assert.equal(committedRow.revision,1);
+    assert.equal(replayed.agenda.filter(row=>row.title==='Контроль офлайн B').length,1);
+    assert.deepEqual(replayed.reminders.filter(item=>item.target===committedRow.data.id).map(item=>item.key),
+     ['event:'+committedRow.data.id+':2028-02-22']);
+    const rival=await bridgeContext(),second=await rival.newPage();
+    const stale=await snap(c),staleEnvelope=await sql(c,'select public.mp_finance_snapshot('+quote(household)+')');
+    let staleRejected=false,serveStale=true;
+    await second.exposeFunction('__holidayTransport',async(name,args)=>{
+     if(name==='mp_finance_snapshot')return {data:JSON.parse(serveStale?staleEnvelope:
+      await sql(c,'select public.mp_finance_snapshot('+quote(household)+')'))};
+     try{
+      await sync(c,...args.p_changes);
+      throw new Error('Stale write unexpectedly committed');
+     }catch(error){
+      assert.match(error.stderr||'',/40001/);staleRejected=true;
+      return {error:{code:'40001',message:'Stale calendar revision'}};
+     }
+    });
+    await second.clock.setFixedTime(new Date('2028-02-22T09:00:00Z'));
+    await second.goto(base+'#calendar');
+    await second.evaluate(args=>window.__holidaySnapshot(...args),[c,household,stale]);
+    async function move(tab,date){
+     await tab.evaluate(()=>window.__holidayOpen('eedit','calendar-control'));
+     const editor=tab.locator('[data-form=event-edit]');
+     await editor.locator('[name=date]').fill(date);
+     await editor.locator('details summary').click();
+     await editor.locator('[name=endDate]').fill(date);
+     await editor.locator('button.pri').click();
+     await tab.locator('#modal').waitFor({state:'hidden'});
+    }
+    await move(page,'2028-03-01');
+    await move(second,'2028-03-02');
+    assert.equal(await page.evaluate(()=>window.__holidaySync()),true);
+    assert.equal(await second.evaluate(()=>window.__holidaySync()),false);
+    assert.ok(staleRejected);
+    const winner=JSON.parse(await row('events:calendar-control'));
+    assert.equal(winner.revision,3);
+    assert.equal(winner.data.date,'2028-03-01');
+    serveStale=false;
+    await second.clock.setFixedTime(new Date('2028-02-24T09:00:00Z'));
+    await second.evaluate(args=>window.__holidaySnapshot(...args),[c,household,await snap(c)]);
+    const reconciled=await second.evaluate(()=>window.__holidayViews());
+    assert.deepEqual(reconciled.agenda.filter(item=>item.id==='calendar-control').map(item=>item.date),['2028-03-01']);
+    assert.ok(!reconciled.reminders.some(item=>item.key==='event:calendar-control:2028-03-02'));
+    await rival.close();
    }else{pending={context,page};continue}
   }
   await context.close();
