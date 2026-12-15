@@ -44,3 +44,49 @@
   body:has(.plant-print) :is(header, nav, .actions, .btn) { display: none !important; }
   body:has(.plant-print) .plant-print { color: #111; background: #fff; }
 }
+
+.home41.inv-space .home-hero { background: #f4dfa9; color: #3c2b15; }
+.inv-card > strong { display: block; font-size: 1.7rem; }
+.inv-lot { padding-block: .55rem; border-bottom: 1px solid currentColor; }
+
+.kitchen .kitchen-hero { background: #cce9cc; color: #183925; }
+.kitchen-lot { border-inline-start: .35rem solid #8abd84; min-width: 0; }
+.kitchen-fridge { border-inline-start-color: #68a8ad; }
+.kitchen-freezer { border-inline-start-color: #8297cb; }
+.kitchen-pantry, .kitchen-cupboard { border-inline-start-color: #bd9a62; }
+.kitchen-lot summary { cursor: pointer; padding-block: .55rem; }
+.kitchen-lot .actions { flex-wrap: wrap; }
+[data-food-camera] video { width: min(100%, 24rem); border-radius: .65rem; }
+.kitchen-lot [data-food-thumb] canvas { width: 100%; max-height: 12rem; object-fit: cover; border-radius: .65rem; }
+
+.home41 .rc-hero { background: #f4deb5; color: #332613; }
+.rc-entry { min-width: 0; }
+.rc-book .rc-edit-line { border: 1px solid var(--bd); border-radius: .65rem; }
+.rc-cooking progress { width: 100%; }
+.rc-cooking .actions, .rc-book .actions { flex-wrap: wrap; }
+.rc-cooking [data-recipe-thumb] img, .rc-book [data-recipe-thumb] img { max-height: 18rem; object-fit: cover; }
+.rc-timer { margin-block: .6rem; }
+
+.recipe-import { display: grid; gap: 1rem; }
+.recipe-import .actions { flex-wrap: wrap; }
+.ri-pages { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap: .65rem; }
+.ri-page { overflow: hidden; padding: .85rem; }
+.ri-page img, .ri-crop-image { display: block; max-width: 100%; height: 8rem; object-fit: contain; margin: .4rem auto; }
+.ri-crop-image { height: min(35vh,15rem); }
+.recipe-import pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 13rem; overflow: auto; }
+
+.home41 .mp-hero { background: #ffdfba; color: #402b1d; }
+.mp-screen .actions { flex-wrap: wrap; }
+.mp-board { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap: .8rem; }
+.mp-day { padding: .8rem; min-width: 0; }
+.mp-dish { border-inline-start: .28rem solid #d69662; margin-block: .55rem; padding: .65rem; }
+.mp-dish h3 { overflow-wrap: anywhere; }
+.mp-need-row { padding-block: .55rem; border-bottom: 1px solid var(--bd); }
+.mp-month { grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); }
+
+.ss-tabs { justify-content: flex-start; margin-block: 0 16px; flex-wrap: wrap; }
+.ss-card { margin-block: 12px; border-top: 4px solid #c8a04e; }
+.ss-card h2 { margin-bottom: 10px; }
+.ss-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; }
+.ss-line > :first-child { flex: 1 1 130px; min-width: 0; overflow-wrap: anywhere; }
+.ss-line .btn { min-height: 44px; }

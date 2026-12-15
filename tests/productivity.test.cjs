@@ -96,6 +96,10 @@ test('private backup is encrypted and rejects a wrong password or schema version
  assert.ok(!encrypted.includes(payload.note));
  assert.deepEqual(JSON.parse(JSON.stringify(await p.decodeBackup(encrypted,'example-only-password'))),payload);
  await assert.rejects(p.decodeBackup(encrypted,'another-password-2'));
+ const damaged=JSON.parse(encrypted);
+ damaged.data=(damaged.data[0]==='A'?'B':'A')+damaged.data.slice(1);
+ await assert.rejects(p.decodeBackup(JSON.stringify(damaged),'example-only-password'));
+ assert.deepEqual(JSON.parse(JSON.stringify(await p.decodeBackup(encrypted,'example-only-password'))),payload);
  const future={...JSON.parse(encrypted),version:50};
  await assert.rejects(p.decodeBackup(JSON.stringify(future),'example-only-password'));
 });
