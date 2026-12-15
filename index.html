@@ -1367,9 +1367,10 @@ ${w.note?`<p class="note">${esc(w.note)}</p>`:''}
 ${items.length?`<div class="masonry">${items.map(card).join('')}</div>`:`<section class="card">${cnt?empty('Нічого не знайдено','Змініть категорію чи статус.'):empty('Колекція порожня','Додайте першу ідею — з фото, ціною й посиланням.')}<div class="actions" style="justify-content:center"><button class="btn pri" data-act="qa" data-v="gift">${I.plus}Нова ідея</button></div></section>`}`};
 
 /* ========== notes ========== */
-function renderShare(){document.body.classList.add('sharing');const sh=U.share,m=$('#app');$('#footNote').textContent='Це знімок лише для перегляду. Зміни в ньому не зберігаються.';
+function renderShare(){document.body.classList.add('sharing');const sh=U.share,m=$('#app');$('#footNote').textContent='Статичний знімок лише для перегляду. Серверне відкликання недоступне.';
  const back=`<a class="btn" href="#today">${I.home}Відкрити мій простір</a>`;
  const when=t=>t?esc(new Date(t).toLocaleString('uk-UA',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})):'';
+ if(sh.kind==='wish-live'){wishLiveRender(sh,m);return}
  if(sh.kind==='load'){m.innerHTML=`<div class="skel" style="height:120px;margin-bottom:16px"></div><div class="masonry"><div class="skel" style="height:220px"></div><div class="skel" style="height:160px"></div><div class="skel" style="height:260px"></div></div>`;return}
  if(sh.kind==='bad'){setAc('#FF657D');m.innerHTML=`<section class="card" style="max-width:640px">${GEO('#FF657D')}<h1 style="font-size:clamp(28px,5vw,44px);margin:12px 0">Посилання не відкривається</h1><p class="sub" style="margin-bottom:16px">Схоже, воно пошкоджене або обрізане. Попросіть надіслати його ще раз.</p>${back}</section>`;return}
  const d=sh.data;
@@ -1415,6 +1416,7 @@ function render(){applyPrefs();if(U.share){renderShare();return}
  if(s[0]==='stats')requestAnimationFrame(()=>document.querySelectorAll('#app .scroll').forEach(e=>e.scrollLeft=e.scrollWidth))}
 function go(v){window.scrollTo(0,0);document.body.classList.remove('searching');if(location.hash.slice(1)!==v)location.hash=v;else render()}
 async function route(){closeModal();let h='';try{h=decodeURIComponent(location.hash.slice(1))}catch(_){}
+ if(/^wish-live-[a-f0-9]{64}$/.test(h)){await wishLive(h);return}
  if(/^(share|wish|snapshot)-[rz]/.test(h)){U.share={kind:'load'};render();try{U.share={kind:h.startsWith('snapshot-')?'snapshot':h.startsWith('wish-')?'wish':'fam',data:await unpack(h.slice(h.indexOf('-')+1))};if(!U.share.data||typeof U.share.data!=='object')throw 0}catch(e){U.share={kind:'bad'}}render();window.scrollTo(0,0);return}
  if(U.share){U.share=null;window.scrollTo(0,0)}const nv=SECT.some(x=>x[0]===h)?h:'today';if(nv!==U.view)U.edit=false;U.view=nv;if(nv==='shop')ssCheckRefills();render()}
 function settingsModal(){const p=S.prefs;openModal('Налаштування',`<h3>Спільний доступ</h3><div class="actions" style="justify-content:space-between;margin-bottom:6px"><span class="sub">${esc(SYNC_TXT[Cloud.state]||'')}${Cloud.hh?' · '+esc(Cloud.hh.name):''}</span><button class="btn pri sm" data-act="account">${I.users}Акаунт і родина</button></div><h3>Вигляд</h3><form data-form="prefs" class="fgrid">
@@ -2055,6 +2057,8 @@ const giftFields=(w={},listId,allowPhoto=true)=>`
 <label class="f"><span>Приблизна ціна</span><input name="price" maxlength="30" value="${esc(w.price||'')}" placeholder="1500"></label>
 <label class="f"><span>Наскільки хочеться</span><select name="prio">${opts(WPRIO,w.prio||'mid')}</select></label>
 <label class="f f-wide"><span>Посилання</span><input name="url" type="url" inputmode="url" maxlength="500" value="${esc(w.url||'')}" placeholder="https://…"></label>
+${Cloud.hh?`<label class="cb f-wide"><input type="checkbox" name="secretGift" ${w.secret?'checked disabled':''}> Подарунок-сюрприз</label>
+<label class="f f-wide"><span>Отримувач сюрпризу</span><select name="recipientUid"><option value="">Лише для мене</option>${(Cloud.members||[]).filter(person=>person.user_id!==Cloud.user?.id).map(person=>`<option value="${esc(person.user_id)}" ${person.user_id===w.recipientUid?'selected':''}>${esc(person.name||'Учасник')}</option>`).join('')}</select></label>`:''}
 <label class="f f-wide"><span>Коментар</span><textarea name="note" rows="2" maxlength="600" placeholder="Колір, розмір, де бачила">${esc(w.note||'')}</textarea></label>
 ${allowPhoto?`<label class="f f-wide"><span>Фото</span><input type="file" name="photo" accept="image/*"></label>
 ${safeImg(w.photo)?'<label class="cb f-wide"><input type="checkbox" name="nophoto"> Видалити поточне фото</label>':''}`:''}`;
@@ -2069,6 +2073,14 @@ async function addGift(fd,ex){const title=String(fd.get('title')||'').trim();if(
  const listId=find(S.wishLists,fd.get('listId'))?fd.get('listId'):S.wishLists[0]?.id;
  if(!listId){toast('Спочатку створіть колекцію','err');return}
  const o={listId,title,cat:WCAT.includes(fd.get('cat'))?fd.get('cat'):'Інше',url,price:String(fd.get('price')||'').trim(),note:String(fd.get('note')||'').trim(),prio:WPRIO[fd.get('prio')]?fd.get('prio'):'mid',photo};
+ if(fd.has('secretGift')||ex?.secret){
+  o.secret=true;o.private=true;
+  if(fd.has('recipientUid')){
+   const recipient=fd.get('recipientUid');
+   if(recipient&&(!(Cloud.members||[]).some(person=>person.user_id===recipient)||recipient===Cloud.user?.id))return;
+   o.recipientUid=recipient||ex?.recipientUid||'';
+  }
+ }
  if(ex){Object.assign(ex,o);toast('Ідею оновлено')}else{S.wish.push({id:uid(),...o,status:'idea',created:Date.now()});toast(`Ідею додано в «${find(S.wishLists,listId).name}»`)}return 1}
 Object.assign(FORMS,{
  gift:fd=>addGift(fd),
@@ -2688,7 +2700,7 @@ function snapshotEditor(kind, previous) {
  ${saveBtns('Переглянути знімок')}</form>`);
 }
 ACT.famlink = () => snapshotEditor('family');
-ACT.wshare = () => snapshotEditor('wish');
+ACT.wshare = () => wishLinkEditor();
 
 function currentSnapshot(draft) {
  const available = snapshotCandidates(draft.kind,draft.listId);
@@ -2701,6 +2713,7 @@ function currentSnapshot(draft) {
 }
 FORMS['snapshot-review'] = fd => {
  const draft = U.snapshot;
+ if(draft?.kind==='wish')return;
  if (!draft || draft.profile !== profileIdentity()) return;
  draft.selected = fd.getAll('record').map(index=>draft.rows[Number(index)]).filter(Boolean);
  draft.fields = new Set(fd.getAll('field'));
@@ -2713,7 +2726,7 @@ FORMS['snapshot-review'] = fd => {
 ACT['snapshot-back'] = () => {if(U.snapshot?.profile===profileIdentity())snapshotEditor(U.snapshot.kind,U.snapshot)};
 ACT['snapshot-publish'] = async button => {
  const draft = U.snapshot;
- if (!draft?.preview || draft.profile !== profileIdentity()) return;
+ if (draft?.kind==='wish' || !draft?.preview || draft.profile !== profileIdentity()) return;
  button.disabled = true;
  try {
   const exact = JSON.stringify(draft.preview);
@@ -15886,6 +15899,136 @@ V.cooking=cookScreen;
 
 V.plants=plantScreen;
 V.pets=petScreen;
+
+const wishLinkFields={cat:'Категорія',price:'Ціна',url:'Посилання на товар'};
+const wishLinkOnline=()=>navigator.onLine&&Cloud.sb;
+const wishLinkFailure=()=>toast('Дія недоступна. Перевірте з’єднання та права доступу.','err');
+async function wishLinkRpc(name,args){
+ if(!wishLinkOnline())return null;
+ try{
+  const {data,error}=await Cloud.sb.rpc(name,args);
+  return error?null:data;
+ }catch{return null}
+}
+function wishLinkEditor(){
+ if(!Cloud.hh||!Cloud.user||!wishLinkOnline())return wishLinkFailure();
+ const collection=find(S.wishLists,U.wl),scope=profileIdentity();
+ if(!collection||Cloud.snap['wishLists:'+collection.id]?.owner!==Cloud.user.id)return wishLinkFailure();
+ const rows=S.wish.filter(row=>row.listId===collection.id&&(!row.secret||row.recipientUid)&&!row.archived&&
+  Cloud.snap['wish:'+row.id]?.owner===Cloud.user.id);
+ const choices=(name,items)=>items.map(([id,label])=>'<label class="cb"><input type="checkbox" name="'+
+  name+'" value="'+esc(id)+'"> '+esc(label)+'</label>').join('');
+ U.wishLink={scope,collection:collection.id,rows};
+ openModal('Доступ до колекції',utilityForm('wish-link-review',
+  '<fieldset class="f-wide"><legend>Бажання</legend>'+choices('item',rows.map(row=>[row.id,row.title]))+'</fieldset>'+
+  '<fieldset class="f-wide"><legend>Додаткові поля</legend>'+choices('field',Object.entries(wishLinkFields))+'</fieldset>'+
+  homeInput('Строк дії, днів','days',7,'number','min="1" max="30" required')+
+  homeSelect('Режим','mode',[['public','Перегляд за посиланням'],['restricted','Лише обрані учасники']],'public')+
+  '<label class="cb"><input name="book" type="checkbox"> Дозволити бронювання обраним учасникам</label>'+
+  '<fieldset class="f-wide"><legend>Учасники</legend>'+choices('organizer',(Cloud.members||[])
+   .filter(member=>member.user_id!==Cloud.user.id).map(member=>[member.user_id,member.name||'Учасник']))+'</fieldset>',
+  'Переглянути')+homeButton('wish-link-manage','Керування посиланнями'));
+}
+function wishLinkCard(row){
+ const link=safeUrl(row.url);
+ const price=row.minor&&row.currency&&Number.isSafeInteger(Number(row.price))?money(Number(row.price),row.currency,{show:true}):row.price;
+ return '<article class="card"><h3>'+esc(row.title||'Бажання')+'</h3>'+
+  (row.cat?'<p>'+esc(row.cat)+'</p>':'')+(price?'<p>'+esc(price)+'</p>':'')+
+  (link?'<a href="'+esc(link)+'" rel="noopener noreferrer" target="_blank">Посилання на товар</a>':'')+'</article>';
+}
+FORMS['wish-link-review']=async fd=>{
+ const draft=U.wishLink;
+ if(draft?.scope!==profileIdentity())return;
+ const selected=draft.rows.filter(row=>fd.getAll('item').includes(row.id));
+ if(Cloud.diff().some(change=>change.id==='wishLists:'+draft.collection||selected.some(row=>change.id==='wish:'+row.id)))
+  return toast('Спочатку синхронізуйте вибрані бажання.','err');
+ if(!selected.length||selected.some(row=>row.secret&&(fd.get('mode')!=='restricted'||fd.getAll('organizer').includes(row.recipientUid))))return wishLinkFailure();
+ const fields=fd.getAll('field').filter(field=>Object.hasOwn(wishLinkFields,field));
+ const selection=Object.fromEntries(selected.map(row=>[row.id,Cloud.snap['wish:'+row.id]?.revision]));
+ const args={p_house:Cloud.hh.id,p_collection:draft.collection,p_selection:selection,p_fields:fields,
+  p_days:Number(fd.get('days')),p_restricted:fd.get('mode')==='restricted',p_bookable:fd.has('book'),p_organizers:fd.getAll('organizer')};
+ U.wishLink={...draft,args};
+ openModal('Попередній перегляд',utilityForm('wish-link-create',
+  '<div class="f-wide">'+selected.map(row=>wishLinkCard({title:row.title,
+   cat:fields.includes('cat')?row.cat:null,price:fields.includes('price')?row.expectedMinor??row.price:null,
+   currency:fields.includes('price')?row.currency:null,minor:fields.includes('price')&&row.expectedMinor!=null,url:fields.includes('url')&&row.url?.startsWith('https://')?row.url:null})).join('')+'</div>',
+  'Створити посилання'));
+};
+FORMS['wish-link-create']=async(_fd,form)=>{
+ const draft=U.wishLink;
+ if(form.dataset.busy||draft?.scope!==profileIdentity()||!draft.args)return;
+ const ids=Object.keys(draft.args.p_selection);
+ if(ids.some(id=>Cloud.snap['wish:'+id]?.revision!==draft.args.p_selection[id])||
+  Cloud.diff().some(change=>change.id==='wishLists:'+draft.collection||ids.some(id=>change.id==='wish:'+id)))
+  return toast('Дані змінилися. Відкрийте попередній перегляд ще раз.','err');
+ form.dataset.busy='1';
+ const token=await wishLinkRpc('mp_wish_create',draft.args);
+ delete form.dataset.busy;
+ if(draft.scope!==profileIdentity()||!form.isConnected)return;
+ if(!token)return wishLinkFailure();
+ const url=location.href.split('#')[0]+'#wish-live-'+token;
+ openModal('Посилання для копіювання','<input readonly aria-label="Посилання" value="'+esc(url)+'">'+
+  homeButton('wish-link-copy','Копіювати посилання'));
+};
+ACT['wish-link-copy']=async button=>{
+ try{await navigator.clipboard.writeText(button.parentElement.querySelector('input').value);toast('Скопійовано')}
+ catch{wishLinkFailure()}
+};
+ACT['wish-link-manage']=async(_button,id)=>{
+ if(!Cloud.hh)return wishLinkFailure();
+ const scope=profileIdentity(),args={p_house:Cloud.hh.id};
+ if(id){if(!await ask('Відкликати посилання?','Відкликати')||scope!==profileIdentity())return;args.p_revoke=id}
+ const links=await wishLinkRpc('mp_wish_manage',args);
+ if(scope!==profileIdentity())return;
+ if(!links)return wishLinkFailure();
+ openModal('Керування посиланнями',links.map(row=>'<p>'+esc(find(S.wishLists,row.collection)?.name||'Колекція')+
+  ' · '+esc(new Date(row.expires).toLocaleDateString('uk-UA'))+' '+(row.revoked?'Відкликано':
+   homeButton('wish-link-manage','Відкликати посилання',row.id))+'</p>').join('')||
+  '<p>Посилань ще немає.</p>');
+};
+async function wishLive(hash){
+ const scope=profileIdentity();
+ U.share={kind:'wish-live',data:null,loading:true};render();
+ if(!Cloud.sb&&CFG.url&&CFG.key)await new Promise(resolve=>setTimeout(resolve,0));
+ const data=await wishLinkRpc('mp_wish_read',{p_token:hash.slice(10)});
+ if(location.hash!=='#'+hash||scope!==profileIdentity())return;
+ U.share={kind:'wish-live',data,scope};render();
+}
+function wishLiveRender(sh,host){
+ $('#footNote').textContent='Доступ перевіряється під час відкриття й оновлення.';
+ const rows=sh.scope===profileIdentity()&&navigator.onLine?sh.data?.items:null;
+ host.innerHTML='<section class="card"><h1>Вішліст</h1><div class="actions">'+
+  homeButton('wish-link-refresh','Перевірити доступ')+'<a class="btn" href="#today">Мій простір</a></div>'+
+  (!rows?'<p role="status">'+(sh.loading?'Перевіряємо доступ…':'Посилання більше не діє або доступ недоступний.')+'</p>':
+   !rows.length?'<p>Немає доступних бажань.</p>':'')+'</section>'+
+  (rows?.map(row=>wishLinkCard(row)+(sh.data.bookable&&row.canBook?homeButton('wish-live-book','Забронювати подарунок',row.key):'')).join('')||'');
+}
+ACT['wish-link-refresh']=()=>wishLive(location.hash.slice(1));
+ACT['wish-live-book']=async(button,id)=>{
+ const scope=profileIdentity(),hash=location.hash,operation=button.dataset.operation||crypto.randomUUID();
+ if(button.disabled||!await ask('Забронювати це бажання?','Підтвердити')||scope!==profileIdentity()||location.hash!==hash)return;
+ button.dataset.operation=operation;button.disabled=true;
+ const result=await wishLinkRpc('mp_wish_book',{p_token:hash.slice(11),p_wish:id,p_operation:operation});
+ button.disabled=false;
+ if(scope!==profileIdentity()||location.hash!==hash)return;
+ toast(result?'Бронювання підтверджено':'Не вдалося підтвердити бронювання.',''+(result?'':'err'));
+ if(!result)await wishLive(hash.slice(1));
+};
+ACT['wish-my-bookings']=async(_button,id)=>{
+ if(!Cloud.hh)return wishLinkFailure();
+ const scope=profileIdentity(),args={p_house:Cloud.hh.id};
+ if(id){if(!await ask('Скасувати бронювання?','Скасувати')||scope!==profileIdentity())return;args.p_cancel=id}
+ const rows=await wishLinkRpc('mp_wish_my_bookings',args);
+ if(scope!==profileIdentity())return;
+ if(!rows)return wishLinkFailure();
+ openModal('Мої бронювання',rows.map(row=>'<p>'+esc(new Date(row.created).toLocaleDateString('uk-UA'))+' '+
+  homeButton('wish-my-bookings','Скасувати бронювання',row.id)+'</p>').join('')||'<p>Активних бронювань немає.</p>');
+};
+const wishView61=V.wish;
+V.wish=()=>wishView61()+(Cloud.hh?'<div class="actions">'+homeButton('wish-my-bookings','Мої бронювання')+'</div>':'');
+window.addEventListener('offline',()=>{
+ if(U.share?.kind==='wish-live'){U.share={kind:'wish-live',data:null};render()}
+});
 offl();route();Cloud.init();
 }
 
