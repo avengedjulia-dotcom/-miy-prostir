@@ -1651,6 +1651,37 @@ try {
    await pages[1].evaluate(([user,house,rows])=>window.__exchangeFixture(user,house,rows),[users[1],house,visibleAfterRevoke]);
    assert.equal(await pages[1].getByRole('heading',{name:'Recipe visibility fixture'}).count(),0);
    console.log('Chromium cooking: authorized SQL snapshots recompute recommendations after recipe visibility changes');
+   await as(0);
+   const kitchenStock=item('homeItems','kitchen-analytics-shared',{title:'Окремий запас для аналітики',
+    inventory:{group:'food',unit:'пакунок',moves:[
+     {id:'analytics-open',kind:'opening',lot:'analytics-open',qty:'987654321',date,actor:users[0],meta:{expiry:'2099-12-31'}}
+    ]}});
+   const kitchenPrivate=item('homeItems','kitchen-analytics-private',{title:'Приватний запас для аналітики',private:true,
+    inventory:{group:'food',unit:'мішок',moves:[
+     {id:'analytics-private',kind:'opening',lot:'analytics-private',qty:'887654321',date,actor:users[0],meta:{expiry:'2099-12-31'}}
+    ]}},{private:true});
+   await write(kitchenStock,kitchenPrivate);
+   await as(1);
+   const kitchenRows=(await read()).rows;
+   assert.ok(kitchenRows.some(row=>row.id===kitchenStock.id));
+   assert.ok(!kitchenRows.some(row=>row.id===kitchenPrivate.id));
+   for(const index of [0,1]){
+    const scoped=await withActor(index,async()=>(await read()).rows);
+    await pages[index].evaluate(([user,house,rows])=>window.__exchangeFixture(user,house,rows),[users[index],house,scoped.data]);
+    await pages[index].evaluate(()=>{location.hash='supplies'});
+    await pages[index].locator('[data-act="inv-tab"][data-v="kitchen"]').first().click();
+    await pages[index].locator('[data-act="food-section"][data-v="analytics"]').click();
+    await pages[index].getByText(/Вільно 987,654321/).waitFor();
+    assert.equal(await pages[index].getByText(/887,654321/).count(),0);
+   }
+   await as(0);
+   await write({...kitchenStock,expected:1,private:true,data:{...kitchenStock.data,private:true}});
+   const afterKitchenRevoke=await withActor(1,async()=>(await read()).rows);
+   assert.ok(!afterKitchenRevoke.data.some(row=>row.id===kitchenStock.id));
+   await pages[1].evaluate(([user,house,rows])=>window.__exchangeFixture(user,house,rows),[users[1],house,afterKitchenRevoke.data]);
+   assert.equal(await pages[1].getByText(/987,654321/).count(),0);
+   console.log('Chromium kitchen analytics: family aggregate omits personal quantities and recomputes after an authorized stock disappears');
+
    console.log('Chromium final exchange: authorized desktop/mobile projection, private recipe forecast 600-250=350 and two independent submissions from revision 1');
   }finally{await browser.close()}
  }

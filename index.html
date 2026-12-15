@@ -638,6 +638,7 @@ details.more summary{cursor:pointer;font-weight:700;padding:8px 0;color:var(--in
 <script src="src/meal-plans.js"></script>
 <script src="src/cooking-suggestions.js"></script>
 <script src="src/smart-shopping.js"></script>
+<script src="src/kitchen-analysis.js"></script>
 <script src="src/recipe-import.js"></script>
 <script src="src/recipe-ocr.js"></script>
 <script>
@@ -11921,7 +11922,60 @@ function foodWastePrice(item,move){
  if(price===null||!root?.meta?.currency||!root.qty)return null;
  return [root.meta.currency,Number(price)*Number(move.qty)/Number(root.qty)/1e6];
 }
+function kitchenAnalysis(rows){
+ const state=foodState(),day=today(),start=state.analysisStart||day.slice(0,7)+'-01',end=state.analysisEnd||day;
+ const visible=(kind,row)=>searchable(kind,row)&&(!Cloud.hh||!Cloud.isPriv(kind,row));
+ const shopping=ssRows().filter(row=>visible('shop',row)&&!ssRestricted(row)&&
+  (!row.shoppingListId||ssLists().some(list=>list.id===row.shoppingListId)));
+ const plans=mpRows().filter(row=>visible('menu',row));
+ const info=window.MPKitchenAnalysis.analyze({stocks:rows,shopping,plans,sessions:rcSessions().filter(row=>visible('homeItems',row)),transactions:deviceOps().filter(row=>visible('finTx',row)),
+  start,end,today:day,soon:foodPrefs().soon});
+ const count=(label,value)=>'<p>'+esc(label+' · '+value)+'</p>';
+ const section=(title,body)=>'<section class="card home-panel"><h3>'+esc(title)+'</h3>'+body+'</section>';
+ const amounts=entries=>entries.length?entries.map(([label,value])=>count(label,value)).join(''):'<p>Даних немає</p>';
+ const cash=(value,cur)=>S.prefs.finHide?'•••• '+cur:financeLedger.input(String(value),cur)+' '+cur;
+ const dynamics=(keys,format)=>amounts([...keys].sort(([a],[b])=>a.localeCompare(b,'uk')).map(([key,value])=>{
+  const separator=key.lastIndexOf('|');return [key.slice(0,separator),format(value,key.slice(separator+1))];
+ }));
+ const units=(value,unit)=>inventory.format(value)+' '+unit;
+ return '<section class="card home-panel"><h3>Огляд кухні</h3>'+
+  utilityForm('kitchen-analysis',homeInput('Початок періоду','start',start,'date','required')+
+   homeInput('Кінець періоду','end',end,'date','required'),'Оновити огляд')+
+  (Cloud.hh&&(!navigator.onLine||Cloud.state!=='ok')?'<p class="alert w" role="status">Показано локальний знімок. Дані можуть змінитися після синхронізації.</p>':'')+
+  '<div class="actions">'+homeButton('kitchen-source','Покупки','','shop')+homeButton('kitchen-source','Меню','','menu')+
+  homeButton('kitchen-source','Фінанси','','fin')+homeButton('cook-open','Що приготувати')+'</div></section>'+
+  '<div class="home-grid">'+
+  section('Запаси сьогодні',count('Продукти з доступними партіями',info.stock.available)+
+   count('Партії з близьким терміном',info.stock.expiring)+count('Партії з минулим терміном',info.stock.expired)+
+   count('Партії для перевірки терміну',info.stock.unknown)+
+   amounts([...info.units].map(([unit,value])=>[unit,'Вільно '+inventory.format(value.free)+' · Зарезервовано '+inventory.format(value.held)])))+
+  section('Покупки',count('Відкриті потреби зараз',info.order.open)+count('Підтверджені придбання',info.order.acquired)+
+   count('Є неоприбуткований залишок',info.order.pending)+count('Повернення',info.order.returns)+count('Обміни',info.order.exchanges)+
+   amounts([...info.sources].map(([kind,value])=>[({cooking:'З підбору страв','meal-plan':'З меню',manual:'Додано вручну',refill:'Поповнення'})[kind]||'Інше джерело',value])))+
+  section('Меню',count('Активні плани',info.menu.planned)+count('Приготовано',info.menu.cooked)+
+   count('Скасовано',info.menu.cancelled)+count('Пропущено',info.menu.skipped)+count('Використано готові порції',info.menu.served))+
+  section('Проведені витрати на продукти',amounts([...info.expense].map(([cur,item])=>
+   [cur,'Сплачено '+cash(item.paid,cur)+' · Відшкодовано '+cash(item.refund,cur)]))+
+   '<h4>За місяцями · витрати мінус відшкодування</h4>'+dynamics(info.monthly,cash)+
+   '<h4>За категоріями</h4>'+dynamics(info.categories,cash))+
+  section('Рух запасів за місяцями',dynamics(info.movement,(value,unit)=>
+   'Надійшло '+units(value.received,unit)+' · Використано '+units(value.used,unit)+' · Списано '+units(value.discarded,unit))+
+   '<h4>Причини списання</h4>'+amounts([...info.reasons]))+
+  section('Потрібна звірка',count('Запаси з помилками журналу',info.stock.invalid)+
+   count('Придбання з неповними зв’язками',info.review))+'</div>';
+}
+ACT['kitchen-source']=button=>{
+ if(['shop','menu','fin'].includes(button.dataset.v))go(button.dataset.v);
+};
+FORMS['kitchen-analysis']=fd=>{
+ const start=fd.get('start'),end=fd.get('end');
+ if(fd.get('profile')!==profileIdentity()||!food.dateValid(start)||!food.dateValid(end)||start>end)
+  return homeFail('Перевірте початок і кінець періоду.');
+ Object.assign(foodState(),{analysisStart:start,analysisEnd:end});render();
+};
 function foodAnalytics(rows){
+ const overview=kitchenAnalysis(rows);
+ rows=rows.filter(row=>{try{inventory.project(row.inventory);return true}catch{return false}});
  const wastes=rows.flatMap(row=>row.inventory.moves.filter(move=>move.kind==='discard').map(move=>[row,move])),groups=new Map(),totals={};
  const metric=(name)=>groups.set(name,(groups.get(name)||0)+1);
  for(const [row,move] of wastes){
@@ -11929,19 +11983,10 @@ function foodAnalytics(rows){
   const price=foodWastePrice(row.inventory,move);
   if(price)totals[price[0]]=(totals[price[0]]||0)+price[1];
  }
- const expenses=deviceOps().filter(tx=>!Cloud.hh||!Cloud.isPriv('finTx',tx));
- const total=homeModel.totals([{txIds:inventory.financialReferences(rows.map(row=>row.inventory))}],expenses);
- return '<section class="card home-panel"><h3>Харчові відходи · '+wastes.length+'</h3>'+
+ return overview+'<section class="card home-panel"><h3>Харчові відходи за весь час · '+wastes.length+'</h3>'+
   '<p>Оцінка · '+esc(Object.entries(totals).map(([cur,amount])=>amount.toFixed(2)+' '+cur).join(' · ')||'Ціну не вказано')+'</p>'+
   [...groups].sort((a,b)=>b[1]-a[1]).map(([label,count])=>'<p>'+esc(label)+' · '+count+'</p>').join('')+'</section>'+
-  '<section class="card home-panel"><h3>Підтверджені витрати · '+esc(homeMoney(total))+'</h3>'+
-  [...new Set(rows.map(row=>row.inventory.category||'Інше'))].map(category=>{
-   const candidates=rows.filter(row=>(row.inventory.category||'Інше')===category);
-   const ids=inventory.financialReferences(candidates.map(row=>row.inventory));
-   const exclusive=ids.filter(id=>!rows.some(row=>(row.inventory.category||'Інше')!==category&&inventory.financialReferences([row.inventory]).includes(id)));
-   return '<p>'+esc(category+' · '+homeMoney(homeModel.totals([{txIds:exclusive}],expenses)))+
-    (exclusive.length<ids.length?' · Є спільні чеки':'')+'</p>';
-  }).join('')+'</section><section class="card home-panel"><h3>Споживання</h3>'+
+  '<section class="card home-panel"><h3>Споживання за весь час</h3>'+
   rows.map(row=>{
    const item=row.inventory,result=inventory.forecast(item,today()),uses=item.moves.filter(move=>['use','consume'].includes(move.kind));
    const receipts=item.moves.filter(move=>move.kind==='receive').sort((a,b)=>b.date.localeCompare(a.date)),latest=receipts[0];
@@ -11967,7 +12012,7 @@ function foodScreen(){
  const state=foodState(),section=state.section,date=today(),prefs=foodPrefs();
  const rows=foodRows().filter(row=>(!state.query||norm(invSearchText(row)).includes(norm(state.query)))&&
   (!state.category||row.inventory.category===state.category));
- const all=foodEntries(rows).sort((a,b)=>(a.due.day||'9999').localeCompare(b.due.day||'9999'));
+ const all=section==='analytics'?[]:foodEntries(rows).sort((a,b)=>(a.due.day||'9999').localeCompare(b.due.day||'9999'));
  const groups={...foodGroupLabels,soon:'Найближчі '+prefs.soon+' дні',week:'Найближчі '+prefs.interval+' днів'};
  const filtered=all.filter(({row,lot,due})=>{
   const period=food.group(lot,date,prefs.interval,prefs.soon);
@@ -11990,7 +12035,7 @@ function foodScreen(){
    return list.length?'<h3>'+esc(label)+'</h3>'+cards(list):'';
   }).join(''):cards(first);
  return '<div class="kitchen"><section class="card home-hero kitchen-hero"><h2>Моя кухня</h2><p>'+
-  esc(rows.length+' позицій · '+all.filter(x=>x.due.state==='open').length+' відкритих · '+
+  esc(section==='analytics'?rows.length+' позицій':rows.length+' позицій · '+all.filter(x=>x.due.state==='open').length+' відкритих · '+
    all.filter(x=>x.due.day===date).length+' термін сьогодні · '+rows.filter(row=>invSummary(row).low).length+' закінчуються')+'</p>'+
   (all[0]?.due.day?'<p class="sub">Найраніша контрольна дата · '+esc(all[0].due.day)+'</p>':'')+
   '<div class="actions">'+homeButton('food-new','+ Продукт')+homeButton('food-ready','+ Готова страва')+
@@ -12105,7 +12150,7 @@ function rcStepFields(index,step={}){
  return '<fieldset class="fgrid f-wide rc-edit-line"><legend>Крок '+(index+1)+'</legend>'+renovationHidden('sid',step.id||uid())+
   '<label class="f f-wide"><span>Дія</span><textarea name="stext" rows="2">'+esc(step.text||'')+'</textarea></label>'+
   homeInput('Інгредієнти та кількість','sing',step.ingredients)+homeInput('Температура / режим','stemp',step.temperature)+
-  homeInput('Тривалість / таймер, хв','smin',step.minutes,'number','min="1" max="720"')+
+  homeInput('Тривалість / таймер, хв','smin',step.minutes||'','number','min="1" max="720"')+
   homeInput('Порада або застереження','stip',step.tip)+homeSelect('Необов’язковий крок','soptional',[['no','Ні'],['yes','Так']],step.optional?'yes':'no')+
   '<div class="actions">'+homeButton('rc-shift','Вгору','','up')+homeButton('rc-shift','Вниз','','down')+homeButton('rc-remove','Прибрати')+'</div></fieldset>';
 }
