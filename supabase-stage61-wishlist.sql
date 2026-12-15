@@ -161,4 +161,43 @@ revoke all on function public.mp_wish_create(uuid,text,jsonb,text[],integer,bool
 grant execute on function public.mp_wish_read(text) to anon,authenticated;
 grant execute on function public.mp_wish_create(uuid,text,jsonb,text[],integer,boolean,boolean,uuid[]),
  public.mp_wish_manage(uuid,uuid),public.mp_wish_book(text,text,uuid),public.mp_wish_my_bookings(uuid,uuid) to authenticated;
+-- Check newly attached wishlist references against record visibility. Defer until
+-- the end of the transaction so a sync batch can create its target and source together.
+create or replace function public.mp_wish_validate_reference()
+returns trigger language plpgsql security definer set search_path='' as $$
+declare current_data jsonb; previous_data jsonb; target text;
+begin
+ if auth.uid() is null or new.deleted or new.kind not in
+  ('wish','events','finGoals','finDebts','finReserves') then return null; end if;
+ select data into current_data from public.items
+ where household_id=new.household_id and id=new.id and not deleted;
+ if not found then return null; end if;
+ if tg_op='UPDATE' and not old.deleted then previous_data:=old.data; end if;
+ for target in
+  select case when new.kind in ('wish','events')
+   then 'wishLists:'||nullif(current_data->>'listId','')
+   else 'wish:'||nullif(current_data->>'wishId','') end
+  where new.kind<>'finReserves' and (case when new.kind in ('wish','events')
+   then current_data->>'listId' is distinct from previous_data->>'listId'
+   else current_data->>'wishId' is distinct from previous_data->>'wishId' end)
+  union all
+  select 'wish:'||nullif(bucket.value->>'wishId','')
+  from jsonb_each(case when new.kind='finReserves' and jsonb_typeof(current_data->'buckets')='object'
+   then current_data->'buckets' else '{}'::jsonb end) bucket
+  where bucket.value->>'wishId' is distinct from previous_data->'buckets'->bucket.key->>'wishId'
+ loop
+  if target is not null and not exists(
+   select 1 from public.items item
+   where item.household_id=new.household_id and item.id=target and not item.deleted
+    and public.mp_exchange_visible(new.household_id,item.id)
+  ) then raise exception 'Linked wishlist record unavailable' using errcode='42501'; end if;
+ end loop;
+ return null;
+end $$;
+revoke all on function public.mp_wish_validate_reference() from public,anon,authenticated;
+drop trigger if exists mp_wish_validate_reference on public.items;
+create constraint trigger mp_wish_validate_reference
+ after insert or update on public.items deferrable initially deferred
+ for each row execute function public.mp_wish_validate_reference();
+
 commit;

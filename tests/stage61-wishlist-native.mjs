@@ -30,6 +30,21 @@ const argumentsFor=(key,value)=>key==='p_selection'?literal(JSON.stringify(value
 const html=(await readFile('index.html','utf8')).replace('offl();route();Cloud.init();',`
  Cloud.sb={rpc:(name,args)=>window.__wishNativeRpc(name,args)};
  window.__wishState=()=>JSON.stringify(S);
+ if (new URLSearchParams(location.search).has('linked')) window.__wishLinked={
+  action:(name,id)=>ACT[name](null,id),
+  finance:()=>{
+   const results={};
+   for(const scope of ['all','family','personal']){
+    const report=financeExportData({accounts:[],categories:[],kinds:['operations','accounts','funds','installments','schedule','analytics'],scope,currency:'UAH'});
+    results[scope]=[JSON.stringify(report),financeCsv(report),financePrintReport(report)];
+   }
+   return results;
+  },
+  calendar:()=>buildIcs(),
+  selectors:()=>[fundFields({},null),installmentFields({})],
+  exportScreen:()=>{$('#app').innerHTML=exportScreen()},
+  shopping:(screen)=>{CFG.smartShopping=true;U.smartShopping=screen;U.view='shop';render()}
+ };
  window.__wishDerivatives=()=>({
   widgets:Object.fromEntries(Object.entries(WR).map(([key,view])=>[key,view()])),
   foreground:notifs(),reminders:dailyReminders(),export:publicBackupData(),
@@ -83,7 +98,7 @@ async function session(actor,viewport={width:1300,height:850}){
   await page.evaluate(args=>window.__wishProfile(...args),[actor,house,rows,members]);
   return rows;
  };
- await page.goto(base+'#wish');
+ await page.goto(base+(process.env.MP_WISH_LINKED_TEST==='1'?'?linked':'')+'#wish');
  const rows=await refresh();
  return {context,page,rows,refresh};
 }
@@ -166,7 +181,12 @@ async function accountBrowser(){
  };
  return {context,page,login,backupPanel};
 }
-try{
+if(process.env.MP_WISH_LINKED_TEST==='1'){
+ try{
+  const {checkLinkedWishlist}=await import('./stage61-wishlist-linked.mjs');
+  await checkLinkedWishlist({sql,literal,house,a,b,c,d,session,share,base});
+ }finally{await browser.close()}
+}else try{
  const [organizer,recipient,other,outsider,anonymous]=await Promise.all([session(a,{width:390,height:844}),session(b),session(c),session(d),session(null)]);
  assert.match(recipient.rows.find(row=>row.id==='wish:book').data.photo,/^data:image\/png;base64,/);
  for(const actor of [a,c,d,null])assert.equal(await sql(actor,"select data->>'photo' from public.items where id='wish:book'"),'');
