@@ -11,7 +11,7 @@ const [a,b,c,d]=Array.from({length:4},(_,i)=>'10000000-0000-4000-8000-0000000000
 const quote=value=>"'"+String(value).replaceAll("'","''")+"'";
 async function sql(actor,statement){
  const prefix=actor===undefined?'':actor?'set role authenticated; select set_config(\'request.jwt.claim.sub\','+quote(actor)+',false); ':'set role anon; ';
- const r=await exec('docker',['exec',db,'psql','-XqAt','-U','postgres','-v','ON_ERROR_STOP=1','-c',prefix+statement]);
+ const r=await exec('docker',['exec',db,'psql','-XqAt','-U','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-c',prefix+statement]);
  return (actor?r.stdout.split('\n').slice(1).join('\n'):r.stdout).trim();
 }
 const change=(kind,id,data,privateRow=true,expected)=>({id:kind+':'+id,kind,data:{id,...data},private:privateRow,deleted:false,expected});
@@ -35,6 +35,78 @@ for(const actor of [b,c,d,null]){
  await assert.rejects(sync(actor,change('wish','forbidden-'+(actor?.at(-1)||'anon'),{title:'Не дозволено',listId:'surprise',giftPersonId:'close'})));
 }
 assert.equal(await sql(undefined,"select count(*) from public.items where id like 'wish:forbidden-%'"),'0');
+// Both members can write their own wishes in this public collection. The
+// inaccessible contact is the only difference in the rejected requests.
+const cardMarker='H12_PRIVATE_CONTACT_PAYLOAD';
+await sync(a,
+ change('wishLists','h12-collection',{name:'Контрольна сімейна колекція'},false),
+ change('homeItems','h12-hidden',{...contact,title:cardMarker}),
+ change('homeItems','h12-family',{...contact,title:'Доступна сімейна картка'},false));
+const stored=async id=>JSON.parse(await sql(undefined,
+ "select coalesce(jsonb_agg(to_jsonb(i)),'[]') from public.items i where household_id="+quote(house)+' and id='+quote(id)));
+const rejectedLink=promise=>assert.rejects(promise,error=>{
+ const lines=error.stderr?.split('\n')||[];
+ assert.match(lines[0]||'',/^ERROR: {2}42501: Gift record unavailable$/);
+ assert.match(error.stderr,/CONTEXT:.*public\.mp_people_gifts_validate\(\)/);
+ assert.ok(!error.stderr.includes(cardMarker));
+ return true;
+});
+for(const [actor,label] of [[b,'b'],[c,'c']]){
+ const wishId='h12-wish-'+label,ownId='h12-own-'+label,historyId='h12-history-'+label;
+ const wish={title:'Контрольне бажання',listId:'h12-collection',status:'got'};
+ await sync(actor,change('homeItems',ownId,contact));
+ const visible=await snapshot(actor);
+ assert.equal(visible.find(row=>row.id==='wishLists:h12-collection')?.private,false);
+ assert.equal(visible.find(row=>row.id==='homeItems:h12-family')?.private,false);
+ assert.ok(!visible.some(row=>row.id==='homeItems:h12-hidden'));
+
+ await rejectedLink(sync(actor,change('wish',wishId,{...wish,giftPersonId:'h12-hidden'})));
+ assert.deepEqual(await stored('wish:'+wishId),[]);
+ await sync(actor,change('wish',wishId,wish));
+ const update={...wish,title:'Відредаговане бажання'};
+ await sync(actor,change('wish',wishId,update,true,1));
+ const unlinked=await stored('wish:'+wishId);
+ assert.equal(unlinked.length,1);
+ assert.equal(unlinked[0].revision,2);
+ assert.equal(unlinked[0].data.giftPersonId,undefined);
+ await rejectedLink(sync(actor,change('wish',wishId,{...update,giftPersonId:'h12-hidden'},true,2)));
+ assert.deepEqual(await stored('wish:'+wishId),unlinked);
+ await sync(actor,change('wish',wishId,{...update,giftPersonId:ownId},true,2));
+ const ownLink=await stored('wish:'+wishId);
+ assert.equal(ownLink[0].data.giftPersonId,ownId);
+ assert.equal(ownLink[0].revision,3);
+ await rejectedLink(sync(actor,change('wish',wishId,{...update,giftPersonId:'h12-hidden'},true,3)));
+ assert.deepEqual(await stored('wish:'+wishId),ownLink);
+ await sync(actor,change('wish',wishId,{...update,giftPersonId:'h12-family'},true,3));
+ const familyLink=await stored('wish:'+wishId);
+ assert.equal(familyLink[0].data.giftPersonId,'h12-family');
+ assert.equal(familyLink[0].revision,4);
+ await sync(actor,change('wish',wishId,update,true,4));
+ const removed=await stored('wish:'+wishId);
+ assert.equal(removed.length,1);
+ assert.equal(removed[0].revision,5);
+ assert.equal(removed[0].data.giftPersonId,undefined);
+
+ const entry=personId=>({title:'Контрольна історія',giftHistory:{personId,wishId:'',date:'2024-02-29'}});
+ await rejectedLink(sync(actor,change('homeItems',historyId,entry('h12-hidden'))));
+ assert.deepEqual(await stored('homeItems:'+historyId),[]);
+ await sync(actor,change('homeItems',historyId,entry(ownId)));
+ const historyEdit={...entry(ownId),title:'Відредагована історія'};
+ await sync(actor,change('homeItems',historyId,historyEdit,true,1));
+ const allowed=await stored('homeItems:'+historyId);
+ assert.equal(allowed.length,1);
+ assert.equal(allowed[0].private,true);
+ assert.equal(allowed[0].revision,2);
+ assert.equal(allowed[0].data.giftHistory.personId,ownId);
+ await rejectedLink(sync(actor,change('homeItems',historyId,entry('h12-hidden'),true,2)));
+ assert.deepEqual(await stored('homeItems:'+historyId),allowed);
+ await sync(actor,change('homeItems',historyId+'-family',entry('h12-family')));
+ const familyHistory=await stored('homeItems:'+historyId+'-family');
+ assert.equal(familyHistory.length,1);
+ assert.equal(familyHistory[0].private,true);
+ assert.equal(familyHistory[0].data.giftHistory.personId,'h12-family');
+}
+console.log('H12 PostgreSQL 16: allowed collection, exact gift trigger denial, independent row and revision verification, B/C controls');
 const linked={title:'ЛИШЕ_ОРГАНІЗАТОР',listId:'surprise',giftPersonId:'close',secret:true,recipientUid:'',status:'got'};
 await sync(a,change('wish','gift-close',linked));
 assert.equal(await sql(a,`select public.mp_wish_create('${house}','surprise','{"gift-close":1}',array[]::text[],5,false,false,array[]::uuid[])`),'');
