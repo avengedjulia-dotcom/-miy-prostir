@@ -2224,11 +2224,19 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   if(this.pendingJoin)this.openAccount()},
  async boot(){
   const user=this.user, bootId=++this.bootId;
+  const refreshWishlist=()=>{
+   if(bootId===this.bootId&&U.share?.kind==='wish-live')void wishLive(location.hash.slice(1));
+  };
+  if(U.share?.kind==='wish-live'){
+   wishLiveRequest++;
+   U.share={kind:'wish-live',data:null,loading:navigator.onLine};
+   render();
+  }
   this.unsub();
   this.hh=null;
   this.members=[];
   this.switchStore(null);
-  if(!user){this.set('out');render();return}
+  if(!user){this.set('out');render();refreshWishlist();return}
   this.set('boot');
   const{data,error}=await this.sb.from('members').select('household_id,name,role,households(name)').eq('user_id',user.id);
   if(bootId!==this.bootId||user!==this.user)return;
@@ -2238,12 +2246,12 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
     const key=household&&this.profileKey(user.id,household);
     if(key&&lsGet(key,null)){
      this.hh={id:household,name:'Родина',role:'member'};
-     this.switchStore(key);this.set('offline');render();return;
+     this.switchStore(key);this.set('offline');render();refreshWishlist();return;
     }
    }
-   this.set(navigator.onLine===false?'offline':'err',error);return;
+   this.set(navigator.onLine===false?'offline':'err',error);refreshWishlist();return;
   }
-  if(!data?.length){this.set('nohh');render();if(this.pendingJoin)this.openAccount();return}
+  if(!data?.length){this.set('nohh');render();refreshWishlist();if(this.pendingJoin)this.openAccount();return}
   const selected=lsGet(this.selectionKey(user.id),null);
   const m=data.find(x=>x.household_id===selected)||data[0];
   this.hh={id:m.household_id,name:m.households?.name||'Родина',role:m.role,myName:m.name};
@@ -2257,6 +2265,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   await this.sync();
   if(bootId!==this.bootId||user!==this.user)return;
   render();
+  refreshWishlist();
  },
  selectionKey(uid){return KEY+':household:'+CFG.url+':'+uid},
  profileKey(uid,hh){return KEY+':cloud:'+CFG.url+':'+uid+':'+hh},
@@ -15970,9 +15979,9 @@ FORMS['wish-link-create']=async(_fd,form)=>{
  openModal('Посилання для копіювання','<input readonly aria-label="Посилання" value="'+esc(url)+'">'+
   homeButton('wish-link-copy','Копіювати посилання'));
 };
-ACT['wish-link-copy']=async button=>{
- try{await navigator.clipboard.writeText(button.parentElement.querySelector('input').value);toast('Скопійовано')}
- catch{wishLinkFailure()}
+ACT['wish-link-copy']=button=>{
+ const input=button.parentElement.querySelector('input');
+ return copyText(input.value,input);
 };
 ACT['wish-link-manage']=async(_button,id)=>{
  if(!Cloud.hh)return wishLinkFailure();

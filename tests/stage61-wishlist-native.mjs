@@ -30,6 +30,11 @@ const argumentsFor=(key,value)=>key==='p_selection'?literal(JSON.stringify(value
 const html=(await readFile('index.html','utf8')).replace('offl();route();Cloud.init();',`
  Cloud.sb={rpc:(name,args)=>window.__wishNativeRpc(name,args)};
  window.__wishState=()=>JSON.stringify(S);
+ window.__wishDerivatives=()=>({
+  widgets:Object.fromEntries(Object.entries(WR).map(([key,view])=>[key,view()])),
+  foreground:notifs(),reminders:dailyReminders(),export:publicBackupData(),
+  storage:V.storage(),analytics:V.stats()
+ });
  window.__wishProfile=(user,house,rows,members)=>{
   Cloud.user=user?{id:user}:null;Cloud.hh=user?{id:house}:null;Cloud.profile=user;Cloud.members=members;
   S=blank();Cloud.snap={};Cloud.merge(rows);Cloud.diff=()=>[];
@@ -90,12 +95,87 @@ async function share(owner,item,organizer,restricted=true){
  return url;
 }
 const count=async()=>Number(await sql(undefined,"select count(*) from public.mp_wish_reservations where wish_id='book' and cancelled_at is null"));
+async function accountBrowser(){
+ const api='https://wishlist-fixture.invalid';
+ const context=await browser.newContext({serviceWorkers:'block'});
+ const snapshot=actor=>sql(actor,'select public.mp_finance_snapshot('+literal(house)+')');
+ await context.route('**/*',async route=>{
+  const req=route.request(),url=new URL(req.url());
+  if(url.origin===new URL(base).origin){
+   if(url.pathname==='/config.js')return route.fulfill({contentType:'application/javascript',
+    body:'window.MP_CONFIG='+JSON.stringify({supabaseUrl:api,supabaseAnonKey:'synthetic',financeLedger:true})});
+   return route.continue();
+  }
+  if(url.origin!==api)return route.abort();
+  const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'};
+  const fulfill=(json,status=200)=>route.fulfill({json,status,headers});
+  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+  if(url.pathname.endsWith('/token')){
+   const email=req.postDataJSON().email;
+   const id=email==='c@example.test'?c:b;
+   const user={id,email,aud:'authenticated',role:'authenticated',user_metadata:{}};
+   const jwt=[{alg:'HS256'},{sub:id,exp:Math.floor(Date.now()/1000)+3600}].map(x=>
+    Buffer.from(JSON.stringify(x)).toString('base64url')).concat('fixture').join('.');
+   return fulfill({access_token:jwt,refresh_token:'fixture-only',expires_in:3600,token_type:'bearer',user});
+  }
+  if(url.pathname.endsWith('/logout'))return route.fulfill({status:204,headers});
+  const bearer=req.headers().authorization?.split('.')[1];
+  const actor=bearer?JSON.parse(Buffer.from(bearer,'base64url')).sub:null;
+  if(url.pathname.endsWith('/members')){
+   const rows=actor?await snapshot(actor):'';
+   return fulfill(rows?[{household_id:house,user_id:actor,name:'Тестовий учасник',
+    households:{name:'Синтетична сім’я'},role:'member'}]:[]);
+  }
+  const name=url.pathname.split('/').at(-1);
+  if(name==='mp_finance_snapshot')return fulfill(JSON.parse(await snapshot(actor)||'null'));
+  if(name==='mp_wish_read'){
+   const reply=await sql(actor,'select public.mp_wish_read('+literal(req.postDataJSON().p_token)+')');
+   return fulfill(JSON.parse(reply||'null'));
+  }
+  return fulfill({message:'Unexpected local fixture endpoint'},400);
+ });
+ if(context.routeWebSocket)await context.routeWebSocket(api.replace('https:','wss:')+'/**',()=>{});
+ const page=await context.newPage();
+ page.setDefaultTimeout(10000);
+ const login=async(who,hasFamily=true)=>{
+  await page.locator('#syncBtn').click();
+  await page.locator('#mb [name=email]').fill(who+'@example.test');
+  await page.locator('#mb [name=password]').fill('synthetic-password');
+  await page.locator('#mb form[data-form=signin] button[type=submit], #mb form[data-form=signin] button.pri').click();
+  await page.waitForFunction(([user,family])=>window.__mpUid===user&&!!window.__mpHH===family,[who==='c'?c:b,hasFamily]);
+ };
+ await page.goto(base+'#today');
+ const backupPanel=async()=>{
+  await page.locator('[data-act=settings]:visible').first().click();
+  await page.locator('#mb [data-act="daily-backup"]').click();
+ };
+ return {context,page,login,backupPanel};
+}
 try{
  const [organizer,recipient,other,outsider,anonymous]=await Promise.all([session(a,{width:390,height:844}),session(b),session(c),session(d),session(null)]);
  assert.match(recipient.rows.find(row=>row.id==='wish:book').data.photo,/^data:image\/png;base64,/);
  for(const actor of [a,c,d,null])assert.equal(await sql(actor,"select data->>'photo' from public.items where id='wish:book'"),'');
  assert.ok(!JSON.stringify(recipient.rows).includes('SYNTHETIC SECRET MARKER'));
  assert.deepEqual(outsider.rows,[]);
+ const linked=[
+  ['events',{title:'SECRET_EVENT_61',date:'2099-01-05',type:'birthday',listId:'surprise'}],
+  ['finGoals',{title:'SECRET_GOAL_61',target:128500,wishId:'surprise',family:false}],
+  ['shop',{name:'SECRET_PURCHASE_61',list:'all'}],
+  ['hist',{title:'SECRET_HISTORY_61',wishId:'surprise'}],
+  ['trashItems',{kind:'wish',item:{id:'private-trash',title:'SECRET_TRASH_61'}}],
+  ['archiveItems',{kind:'wish',item:{id:'private-archive',title:'SECRET_ARCHIVE_61'}}]
+ ];
+ const fixtures=linked.map(([kind,row])=>({kind,id:kind+':private-linked',private:true,deleted:false,
+  data:{id:'private-linked',...row}}));
+ await sql(a,'select public.mp_sync_items('+literal(house)+','+literal(JSON.stringify(fixtures))+')');
+ const organizerRows=await organizer.refresh();
+ for(const row of fixtures)assert.ok(organizerRows.some(item=>item.id===row.id));
+ for(const actor of [b,c,d]){
+  const ids=fixtures.map(row=>literal(row.id)).join(',');
+  assert.equal(await sql(actor,'select count(*) from public.items where id in ('+ids+')'),'0');
+ }
+ const organizerExport=await organizer.page.evaluate(()=>window.__wishDerivatives().export);
+ assert.doesNotMatch(JSON.stringify(organizerExport),/SECRET_[A-Z]+_61|SYNTHETIC SECRET MARKER/);
  const secretUrl=await share(organizer,'surprise',c);
  await recipient.page.goto(secretUrl);
  await status(recipient.page).waitFor();
@@ -134,6 +214,11 @@ try{
  const reservation=await sql(undefined,"select id from public.mp_wish_reservations where wish_id='book' and cancelled_at is null");
  assert.equal(await sql(b,'select public.mp_wish_my_bookings('+literal(house)+','+literal(reservation)+')'),'[]');
  assert.equal(await count(),1);
+ const derived=await recipient.page.evaluate(()=>window.__wishDerivatives());
+ assert.doesNotMatch(JSON.stringify(derived),/SECRET_[A-Z]+_61|SYNTHETIC SECRET MARKER/);
+ assert.ok(!JSON.stringify(derived).includes(reservation));
+ assert.ok(Object.keys(derived.widgets).length>10);
+ assert.ok(derived.export.wish.every(row=>row.id!=='surprise'));
  const local=await recipient.page.evaluate(()=>window.__wishState());
  assert.ok(!local.includes('SYNTHETIC SECRET MARKER')&&!local.includes(reservation));
  for(const route of ['today','family','calendar','fin','shop','wish']){
@@ -163,8 +248,10 @@ try{
  assert.equal(await count(),1);
  await button(recipient.page,'Поділитися').click();
  await button(recipient.page,'Керування посиланнями').click();
- await recipient.page.locator('#mb p').filter({hasText:'Колекція для перевірки'}).getByRole('button',{name:'Відкликати посилання'}).click();await recipient.page.locator('#askYes').click();
- await recipient.page.locator('#mb').getByText(/Відкликано/).waitFor();
+ const revokeButton=recipient.page.locator('#mb p').filter({hasText:'Колекція для перевірки'})
+  .getByRole('button',{name:'Відкликати посилання'});
+ await revokeButton.click();await recipient.page.locator('#askYes').click();
+ await revokeButton.waitFor({state:'hidden'});
  await organizer.context.setOffline(false);
  await button(organizer.page,'Перевірити доступ').click();
  await status(organizer.page).waitFor();
@@ -196,6 +283,55 @@ try{
   literal(new URL(publicUrl).hash.slice(11))+",'UTF8'))");
  await button(anonymous.page,'Перевірити доступ').click();
  await status(anonymous.page).waitFor();
+ const switcher=await accountBrowser();
+ await switcher.login('c');
+ await switcher.page.goto(secretUrl);
+ await switcher.page.getByRole('heading',{name:'SYNTHETIC SECRET MARKER'}).waitFor();
+ await switcher.page.goto(base+'#today');
+ await switcher.page.locator('#syncBtn').click();
+ await switcher.page.locator('#mb [data-act=signout]').click();
+ await switcher.page.locator('#askYes').click();
+ await switcher.page.waitForFunction(()=>window.__mpUid==='');
+ await switcher.login('b');
+ await switcher.page.goBack();
+ await status(switcher.page).waitFor();
+ await switcher.page.reload();
+ await status(switcher.page).waitFor();
+ assert.ok(!(await switcher.page.locator('body').innerText()).includes('SYNTHETIC SECRET MARKER'));
+ const cache=await switcher.page.evaluate(()=>Object.entries(localStorage));
+ assert.ok(!cache.filter(([key])=>key.includes('10000000-0000-4000-8000-000000000002')).some(([,value])=>
+  value.includes('SYNTHETIC SECRET MARKER')||value.includes('wish:surprise')));
+ await switcher.context.close();
+ const revokedProfile=await accountBrowser();
+ await revokedProfile.login('c');
+ const passphrase='synthetic-stage61-recovery-passphrase';
+ await revokedProfile.backupPanel();
+ await revokedProfile.page.locator('[data-form="daily-backup"] [name="password"]').fill(passphrase);
+ const [file]=await Promise.all([revokedProfile.page.waitForEvent('download'),
+  revokedProfile.page.locator('[data-form="daily-backup"] button').click()]);
+ const archive=await readFile(await file.path());
+ assert.ok(!archive.includes(Buffer.from('SYNTHETIC SECRET MARKER')));
+ await revokedProfile.page.goto(secretUrl);
+ await revokedProfile.page.getByRole('heading',{name:'SYNTHETIC SECRET MARKER'}).waitFor();
+ await sql(undefined,"delete from public.members where household_id="+literal(house)+" and user_id="+literal(c));
+ await revokedProfile.page.evaluate(()=>window.__mpCloud.boot());
+ await status(revokedProfile.page).waitFor();
+ assert.ok(!(await revokedProfile.page.locator('body').innerText()).includes('SYNTHETIC SECRET MARKER'));
+ await revokedProfile.context.close();
+ const recovery=await accountBrowser();
+ await recovery.login('c',false);
+ await recovery.backupPanel();
+ await recovery.page.locator('[data-form="daily-restore"] [name="file"]').setInputFiles({
+  name:'wishlist.json',mimeType:'application/json',buffer:archive});
+ await recovery.page.locator('[data-form="daily-restore"] [name="password"]').fill(passphrase);
+ await recovery.page.locator('[data-form="daily-restore"] button').click();
+ await recovery.page.locator('#toast.show').getByText('Копія іншого профілю або несумісної версії').waitFor();
+ await recovery.page.goto(secretUrl);
+ await status(recovery.page).waitFor();
+ assert.equal(await sql(c,'select public.mp_finance_snapshot('+literal(house)+')'),'');
+ assert.equal(await sql(c,'select public.mp_wish_my_bookings('+literal(house)+','+literal(reservation)+')'),'[]');
+ assert.equal(await count(),1);
+ await recovery.context.close();
  assert.ok(await organizer.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  console.log('Chromium + PostgreSQL 16: limited links, secret receipt denial, idempotent lost response, cancellation, rebooking, offline and revocation');
 }finally{await browser.close()}

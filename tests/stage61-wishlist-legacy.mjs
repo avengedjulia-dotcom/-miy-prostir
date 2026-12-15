@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
 
 const key='miy-prostir-test-v1';
+const width=Number(process.env.MP_VIEWPORT||1280);
 const base=process.env.MP_TEST_URL||'http://127.0.0.1:18978/';
 const previous=execFileSync('git',['show','1d826d7:index.html'],{encoding:'utf8',maxBuffer:4*1024*1024});
 const current=(await readFile('index.html','utf8')).replace('offl();route();Cloud.init();',
@@ -22,7 +23,7 @@ const fixture={
 const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
 let old=true;
 async function context(){
- const ctx=await browser.newContext({acceptDownloads:true,serviceWorkers:'block'});
+ const ctx=await browser.newContext({acceptDownloads:true,serviceWorkers:'block',viewport:{width,height:850}});
  await ctx.route('**/*',route=>{
   const url=new URL(route.request().url());
   if(url.origin!==new URL(base).origin)return route.abort();
@@ -30,6 +31,12 @@ async function context(){
   return route.continue();
  });
  return ctx;
+}
+async function fits(page){
+ assert.ok(await page.evaluate(()=>{
+  const pane=document.querySelector('#mb');
+  return document.documentElement.scrollWidth<=innerWidth&&pane.scrollWidth<=pane.clientWidth+1;
+ }));
 }
 const state=page=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
 try{
@@ -47,11 +54,13 @@ try{
  for(const collection of Object.keys(fixture))assert.deepEqual(after[collection],before[collection]);
  assert.equal(await page.locator('article').filter({hasText:'Архівна книжка'}).locator('img').getAttribute('src'),picture);
  await page.locator('[data-act="qa"][data-v="gift"]').first().click();
+ await fits(page);
  await page.locator('[data-form="quick"] [name="title"]').fill('Нова синтетична ідея');
  await page.locator('[data-form="quick"] button.pri').click();
  await page.getByRole('heading',{name:'Нова синтетична ідея'}).waitFor();
  const added=(await state(page)).wish.find(row=>row.title==='Нова синтетична ідея');
  await page.locator('[data-act="gedit"][data-id="'+added.id+'"]').click();
+ await fits(page);
  await page.locator('#mb [name="title"]').fill('Змінена синтетична ідея');
  await page.locator('#mb button.pri').click();
  await page.getByRole('heading',{name:'Змінена синтетична ідея'}).waitFor();
@@ -60,12 +69,14 @@ try{
  await page.locator('[data-act="gdel"][data-id="'+added.id+'"]').click();
  assert.ok(!(await state(page)).wish.some(row=>row.id===added.id));
  await page.locator('[data-act="wlnew"]').click();
+ await fits(page);
  await page.locator('[data-form="wlist"] [name="name"]').fill('Нова синтетична колекція');
  await page.locator('[data-form="wlist"] [name="private"]').check();
  await page.locator('[data-form="wlist"] button.pri').click();
  const created=(await state(page)).wishLists.find(row=>row.name==='Нова синтетична колекція');
  assert.equal(created.private,true);
  await page.locator('[data-act="wledit"]').click();
+ await fits(page);
  await page.locator('[data-form="wlist-edit"] [name="name"]').fill('Змінена синтетична колекція');
  await page.locator('[data-form="wlist-edit"] button.pri').click();
  assert.equal((await state(page)).wishLists.find(row=>row.id===created.id).name,'Змінена синтетична колекція');
@@ -95,5 +106,5 @@ try{
   assert.deepEqual(recovered[collection].filter(row=>ids.has(row.id)),saved[collection]);
   assert.equal(new Set(recovered[collection].map(row=>row.id)).size,recovered[collection].length);
  }
- console.log('Chromium legacy: 1d826d7 → current, stored wishlist and photo, existing CRUD and guest encrypted restore');
+ console.log('Chromium legacy at '+width+' px: 1d826d7 → current, stored wishlist and photo, CRUD and guest encrypted restore');
 }finally{await browser.close()}

@@ -54,9 +54,20 @@ try{
   await page.getByRole('status').filter({hasText:'Посилання більше не діє'}).waitFor();
   assert.equal(await page.getByRole('heading',{name:'Тестова лампа'}).count(),0);
   assert.equal(reads,2);
-  if(width===1280){
+  {
    await page.goto(base+'#wish');
    await page.evaluate(()=>window.__wishSeed());
+   await page.locator('[data-act="qa"][data-v="gift"]').first().click();
+   const quick=page.locator('[data-form="quick"]');
+   await quick.locator('[name="title"]').fill('Синтетичний сюрприз');
+   await quick.locator('[name="secretGift"]').check();
+   await quick.getByLabel('Отримувач сюрпризу').selectOption('organizer');
+   await quick.locator('button.pri').click();
+   await page.getByRole('heading',{name:'Синтетичний сюрприз'}).waitFor();
+   const gift=page.locator('article').filter({hasText:'Синтетичний сюрприз'});
+   await gift.locator('[data-act="gedit"]').click();
+   assert.equal(await page.getByLabel('Отримувач сюрпризу').inputValue(),'organizer');
+   await page.keyboard.press('Escape');
    await page.getByRole('button',{name:'Поділитися'}).click();
    await page.locator('[name="item"][value="lamp"]').check();
    await page.locator('[name="field"][value="cat"]').check();
@@ -64,6 +75,23 @@ try{
    assert.equal(await page.locator('#mb').getByText('Приватна нотатка').count(),0);
    await page.getByRole('button',{name:'Створити посилання'}).click();
    assert.equal(await page.getByLabel('Посилання',{exact:true}).inputValue(),base+'#wish-live-'+token);
+   await context.grantPermissions(['clipboard-read','clipboard-write']);
+   await page.getByRole('button',{name:'Копіювати посилання'}).click();
+   assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),base+'#wish-live-'+token);
+   if(width===320){
+    await page.evaluate(()=>{
+     navigator.clipboard.writeText=async()=>{throw new Error('Denied in fixture')};
+     const copy=document.execCommand.bind(document);
+     document.execCommand=(command,...args)=>command==='copy'?false:copy(command,...args);
+    });
+    await page.getByRole('button',{name:'Копіювати посилання'}).click();
+    const selected=await page.getByLabel('Посилання',{exact:true}).evaluate(
+     input=>input===document.activeElement?input.value.slice(input.selectionStart,input.selectionEnd):'');
+    assert.equal(selected,base+'#wish-live-'+token);
+    await page.getByText('Текст виділено — скопіюйте його вручну',{exact:true}).waitFor();
+    if(shots)await page.screenshot({path:shots+'/narrow-wishlist-copy.png'});
+   }
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await page.keyboard.press('Escape');
    await page.getByRole('button',{name:'Поділитися'}).click();
    await page.getByRole('button',{name:'Керування посиланнями'}).click();
@@ -81,5 +109,5 @@ try{
   assert.deepEqual(errors,[]);
   await context.close();
  }
- console.log('Chromium: 1280/390/320 px, public projection UI and clearing after server denial (transport adapter)');
+ console.log('Chromium: 1280/390/320 px, public projection, recipient and clipboard (transport adapter)');
 }finally{await browser.close()}
