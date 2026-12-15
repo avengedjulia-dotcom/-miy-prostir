@@ -1404,6 +1404,18 @@ try {
  await reconcile57(await revisions57(),revisedOrdinary);
  await assert.rejects(reconcile57(await revisions57(),revisedOrdinary,'templates:final-list'),{code:'42501'});
  assert.equal((await read()).rows.find(row=>row.id===ordinary.id).data.qty,'300 мл');
+ await assert.rejects(reconcile57(fresh57),{code:'40001'});
+ await as(1);
+ await reconcile57(await revisions57(),revisedOrdinary);
+ await as(0);
+ await write({...reconcileRecipe,expected:1,data:{...reconcileRecipe.data,archived:true}});
+ await assert.rejects(reconcile57(await revisions57(),revisedOrdinary),{code:'42501'});
+ await write({...reconcileRecipe,expected:2});
+ await write({...reconcileRecipe,expected:3,deleted:true});
+ await assert.rejects(reconcile57(await revisions57(),revisedOrdinary),{code:'42501'});
+ assert.equal((await read()).rows.find(row=>row.id===ordinary.id).revision,2);
+ console.log('Stage 5.7 SQL: stale changed result, replay by an authorized member and denial after archiving or deleting the recipe');
+
  console.log('Stage 5.7 SQL: stale inventory reservation rejects write, exact replay is a no-op, protected list requires its own RPC');
 
  if(process.env.MP_LINKS_CHROMIUM_URL){

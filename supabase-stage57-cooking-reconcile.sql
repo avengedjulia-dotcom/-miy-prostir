@@ -14,7 +14,11 @@ declare actor uuid:=auth.uid(); change jsonb; current_row public.items%rowtype; 
 begin
  perform from public.households h where h.id=p_household for update;
  perform from public.members m where m.household_id=p_household and m.user_id=actor for share;
- if not found or not starts_with(p_recipe,'recipes:') or not public.mp_exchange_visible(p_household,p_recipe)
+ if not found or not exists (
+  select 1 from public.items r where r.household_id=p_household and r.id=p_recipe and r.kind='recipes'
+   and not r.deleted and r.data->>'archived' is distinct from 'true'
+   and public.mp_exchange_visible(p_household,r.id)
+ )
  then raise exception 'Recipe unavailable' using errcode='42501'; end if;
  if p_list is not null then
   select * into root from public.items r where r.household_id=p_household and r.id=p_list and r.kind='templates'
@@ -29,7 +33,12 @@ begin
   select * into current_row from public.items r where r.household_id=p_household and r.id=change->>'id';
   if change->>'kind' is distinct from 'shop' or not starts_with(change->>'id','shop:')
    or change->'data'->>'shoppingListId' is distinct from root.data->>'id'
-   or not public.mp_exchange_visible(p_household,'homeItems:'||(change->'data'->>'inventoryId'))
+   or not exists (
+    select 1 from public.items r where r.household_id=p_household
+     and r.id='homeItems:'||(change->'data'->>'inventoryId') and r.kind='homeItems' and not r.deleted
+     and r.data ? 'inventory' and r.data->'inventory'->>'archived' is distinct from 'true'
+     and public.mp_exchange_visible(p_household,r.id)
+   )
    or change->'data' ? 'shoppingReceiptId'
    or coalesce((change->>'deleted')::boolean,false)
    or current_row.id is not null and (
