@@ -140,4 +140,11 @@ first_pid=$!
 overlap "$c" book 5
 [[ $(sql -c 'select count(*) from public.mp_wish_reservations where cancelled_at is null') == 1 ]]
 [[ -n $(tail -1 "$scratch/second") ]]
+still_public=$(create_link false)
+sql -c "delete from public.members where household_id='$house' and user_id='$c';" >/dev/null
+[[ -z $({ actor "$c"; echo "select public.mp_wish_read('$restricted_link');"; } | sql | tail -1) ]]
+[[ -z $({ actor "$c"; book 5; } | sql | tail -1) ]]
+[[ $({ actor "$c"; echo "select public.mp_wish_my_bookings('$house');"; } | sql | tail -1) == '[]' ]]
+{ actor "$b"; echo "select public.mp_sync_items('$house','[{\"id\":\"wish:lamp\",\"kind\":\"wish\",\"expected\":1,\"private\":true,\"deleted\":true,\"data\":{}}]');"; } | sql >/dev/null
+[[ $(sql -c "set role anon; select public.mp_wish_read('$still_public')->'items'") == '[]' ]]
 echo 'PostgreSQL 16: scoped projections, both revocation orders, overlapping cancellation and booking, replay and expiry passed'

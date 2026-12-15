@@ -15,6 +15,7 @@ const html=(await readFile('index.html','utf8')).replace('offl();route();Cloud.i
   U.wl='sample';Cloud.snap={'wishLists:sample':{owner:'owner'},'wish:lamp':{owner:'owner',revision:1}};
   render();
  };
+ window.__legacyWishFixture=()=>pack({n:'Попередня колекція',i:[['Стара ідея','Дім']]});
  offl();route();
 `);
 const browser=await chromium.launch({executablePath:process.env.MP_CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
@@ -69,6 +70,13 @@ try{
    await page.getByRole('button',{name:'Відкликати посилання'}).click();
    await page.locator('#askYes').click();
    await page.locator('#mb').getByText(/Відкликано/).waitFor();
+   const legacy=await page.evaluate(()=>window.__legacyWishFixture());
+   await page.goto(base+'#wish-'+legacy);
+   await page.getByRole('heading',{name:'Стара ідея'}).waitFor();
+   await page.locator('#footNote').getByText(/Серверне відкликання недоступне/).waitFor();
+   assert.equal(await page.getByRole('button',{name:'Забронювати подарунок'}).count(),0);
+   assert.equal(reads,2);
+
   }
   assert.deepEqual(errors,[]);
   await context.close();
