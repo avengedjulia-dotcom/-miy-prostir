@@ -33,8 +33,23 @@ const html=(await readFile('index.html','utf8')).replace('offl();route();Cloud.i
  window.__wishDerivatives=()=>({
   widgets:Object.fromEntries(Object.entries(WR).map(([key,view])=>[key,view()])),
   foreground:notifs(),reminders:dailyReminders(),export:publicBackupData(),
-  storage:V.storage(),analytics:V.stats()
+  storage:V.storage(),analytics:V.stats(),funds:fundFields({},null)
  });
+ window.__wishForeground=async()=>{
+  const sent=[];
+  const permission=Object.getOwnPropertyDescriptor(Notification,'permission');
+  const registration=navigator.serviceWorker.getRegistration;
+  Object.defineProperty(Notification,'permission',{configurable:true,value:'granted'});
+  navigator.serviceWorker.getRegistration=async()=>({showNotification:async(title,options)=>sent.push({title,...options})});
+  try{
+   await notifyForeground();
+   await notifyForeground();
+   return {sent,seen:lsGet('mp-notify-'+today(),[])};
+  }finally{
+   Object.defineProperty(Notification,'permission',permission);
+   navigator.serviceWorker.getRegistration=registration;
+  }
+ };
  window.__wishProfile=(user,house,rows,members)=>{
   Cloud.user=user?{id:user}:null;Cloud.hh=user?{id:house}:null;Cloud.profile=user;Cloud.members=members;
   S=blank();Cloud.snap={};Cloud.merge(rows);Cloud.diff=()=>[];
@@ -158,7 +173,7 @@ try{
  assert.ok(!JSON.stringify(recipient.rows).includes('SYNTHETIC SECRET MARKER'));
  assert.deepEqual(outsider.rows,[]);
  const linked=[
-  ['events',{title:'SECRET_EVENT_61',date:'2099-01-05',type:'birthday',listId:'surprise'}],
+  ['events',{title:'SECRET_EVENT_61',date:new Date().toISOString().slice(0,10),type:'birthday',listId:'surprise'}],
   ['finGoals',{title:'SECRET_GOAL_61',target:128500,wishId:'surprise',family:false}],
   ['shop',{name:'SECRET_PURCHASE_61',list:'all'}],
   ['hist',{title:'SECRET_HISTORY_61',wishId:'surprise'}],
@@ -168,6 +183,9 @@ try{
  const fixtures=linked.map(([kind,row])=>({kind,id:kind+':private-linked',private:true,deleted:false,
   data:{id:'private-linked',...row}}));
  await sql(a,'select public.mp_sync_items('+literal(house)+','+literal(JSON.stringify(fixtures))+')');
+ const ownReminder={kind:'tasks',id:'tasks:b-reminder',private:true,deleted:false,
+  data:{id:'b-reminder',title:'Власна тестова справа',due:'2001-01-01',done:false}};
+ await sql(b,'select public.mp_sync_items('+literal(house)+','+literal(JSON.stringify([ownReminder]))+')');
  const organizerRows=await organizer.refresh();
  for(const row of fixtures)assert.ok(organizerRows.some(item=>item.id===row.id));
  for(const actor of [b,c,d]){
@@ -219,6 +237,15 @@ try{
  assert.ok(!JSON.stringify(derived).includes(reservation));
  assert.ok(Object.keys(derived.widgets).length>10);
  assert.ok(derived.export.wish.every(row=>row.id!=='surprise'));
+ assert.match(derived.funds,/Синтетична книжка/);
+ assert.ok(!derived.funds.includes('value="surprise"'));
+ assert.ok(snapshot.some(row=>row.id===ownReminder.id));
+ assert.ok(fixtures.every(row=>!snapshot.some(item=>item.id===row.id)));
+ assert.match(JSON.stringify(derived.foreground),/Власна тестова справа/);
+ const foreground=await recipient.page.evaluate(()=>window.__wishForeground());
+ assert.deepEqual(foreground.sent,[{title:'Мій простір',body:'Відкрийте застосунок, щоб побачити нагадування.',tag:'mp-daily'}]);
+ assert.doesNotMatch(JSON.stringify(foreground),/SECRET_[A-Z]+_61|SYNTHETIC SECRET MARKER/);
+
  const local=await recipient.page.evaluate(()=>window.__wishState());
  assert.ok(!local.includes('SYNTHETIC SECRET MARKER')&&!local.includes(reservation));
  for(const route of ['today','family','calendar','fin','shop','wish']){
