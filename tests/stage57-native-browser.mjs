@@ -35,12 +35,22 @@ window.__cookNative=(actor,house,rows)=>{
   if(changes.length)await window.__cookRpc('mp_sync_items',{p_changes:changes});
   Cloud.merge(await window.__cookSnapshot());render();
  };
+ Cloud.schedule=()=>{};
  window.__cookRefresh=Cloud.sync;
+ window.__cookAcquire=id=>ACT['ss-acquire'](null,id);
+ window.__cookPending=()=>Cloud.diff();
+ window.__cookAcceptServer=async()=>{
+  const rows=await window.__cookSnapshot();
+  const ids=new Set(rows.map(row=>row.id));
+  S.shop=S.shop.filter(row=>ids.has('shop:'+row.id));
+  for(const row of rows)Cloud.applyRow(row);
+  render();
+ };
  Cloud.merge(rows);render();
 };`);
 const browser=await chromium.launch({executablePath:process.env.MP_CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
 try{
- const lost=new Set(),calls=[],submitted=[];
+ const lost=new Set(),calls=[],submitted=[],hold=new Map();
  await sql(null,await readFile('supabase-stage57-cooking-reconcile.sql','utf8'));
  const normalList='cook-native-open';
  const templates={id:'templates:'+normalList,kind:'templates',private:false,deleted:false,
@@ -68,13 +78,16 @@ try{
    assert.ok(params,name);
    if(name==='mp_cooking_reconcile')submitted.push({actor,args});
    try{
-    const result=await sql(actor,'select public.'+name+'('+params.map(quote).join(',')+')');
+    const statement='select public.'+name+'('+params.map(quote).join(',')+')';
+    const held=hold.get(actor)===name;
+    if(held)hold.delete(actor);
+    const result=await sql(actor,held?"begin; set local application_name='mp57-browser-held'; "+statement+'; select pg_sleep(12); commit;':statement);
     calls.push({actor,name,result:'ok'});
     if(name==='mp_cooking_reconcile'&&lost.delete(actor))throw new Error('Simulated lost response after server commit');
     return {data:name==='mp_protected_menu_review'?JSON.parse(result):result};
    }catch(error){
     const code=/ERROR:\s*([0-9A-Z]{5})/.exec(error.stderr||'')?.[1]||'connection';
-    calls.push({actor,name,result:code});
+    calls.push({actor,name,result:code,detail:String(error.stderr||'').split('\n')[0]});
     if(code==='connection')throw error;
     return {error:{code}};
    }
@@ -240,13 +253,69 @@ try{
  assert.deepEqual(await snapshot(actors[0]),beforeRows);
  const invalid={...batch,p_changes:[testRow('cook-batch-missing','missing-stock','1000000')]};
  await assert.rejects(call(actors[1],invalid),error=>/42501/.test(error.stderr));
+ const [buyer,reviewer]=pages;
+ await Promise.all(pages.map(page=>page.evaluate(()=>window.__cookAcceptServer())));
+ const purchase=async()=>{
+  await buyer.keyboard.press('Escape');
+  await buyer.goto(base+'#shop');
+  await buyer.evaluate(id=>window.__cookAcquire(id),row.data.id);
+  const form=buyer.locator('[data-form="ss-acquire"]');
+  await form.locator('[name="qty"]').fill('200');
+  await form.locator('button.pri').click();
+  await buyer.locator('#askYes').click();
+  await form.waitFor({state:'hidden'});
+  const pending=await buyer.evaluate(()=>window.__cookPending());
+  assert.ok(pending.some(change=>change.data.shoppingPurchase?.quantity==='200000000'),'Browser did not stage the acquisition');
+  assert.ok(pending.some(change=>change.id===row.id),'Browser did not stage the original line');
+
+ };
+ const acquireRows=async()=>(await snapshot(actors[0])).filter(record=>record.data.shoppingPurchase?.sourceId===row.data.id);
+ const waitHeld=()=>until(async()=>Number(await sql(null,
+  "select count(*) from pg_stat_activity where wait_event='PgSleep' and application_name='mp57-browser-held'"))===1);
+ const waitBlocked=rpc=>until(async()=>Number(await sql(null,
+  "select count(*) from pg_stat_activity where wait_event_type='Lock' and query like '%select public."+rpc+"(%'"))===1);
+ const beforePurchase=await ordinary(reviewer,6);
+ await purchase();
+ hold.set(actors[0],'mp_sync_items');
+ const acquiredFirst=buyer.evaluate(()=>window.__cookRefresh());
+ await Promise.race([waitHeld(),acquiredFirst.then(()=>assert.fail(JSON.stringify(calls.at(-1))))]);
+ await beforePurchase.evaluate(button=>button.click());
+ await waitBlocked('mp_cooking_reconcile');
+ await acquiredFirst;
+ await reviewer.getByText(/Запаси, меню або покупки змінилися/).waitFor();
+ const firstReceipt=(await acquireRows())[0];
+ assert.equal(firstReceipt.data.shoppingPurchase.quantity,'200000000');
+ assert.equal((await ordinaryRows())[0].data.inventoryNeed,'1300000000');
+
+ await reviewer.evaluate(()=>window.__cookRefresh());
+ const beforeReview=await ordinary(reviewer,6);
+ await purchase();
+ hold.set(actors[1],'mp_cooking_reconcile');
+ await beforeReview.evaluate(button=>button.click());
+ await waitHeld();
+ const recalculatedFirst=buyer.evaluate(()=>window.__cookRefresh());
+ await waitBlocked('mp_sync_items');
+ await recalculatedFirst;
+ await reviewer.waitForFunction(()=>location.hash==='#shop');
+ assert.equal((await ordinaryRows())[0].data.inventoryNeed,'1600000000');
+ assert.deepEqual(await acquireRows(),[firstReceipt]);
+ assert.ok(calls.some(event=>event.actor===actors[0]&&event.name==='mp_sync_items'&&event.result==='40001'));
+ await buyer.evaluate(()=>window.__cookAcceptServer());
+ await purchase();
+ await buyer.evaluate(()=>window.__cookRefresh());
+ assert.equal((await acquireRows()).length,2);
+ assert.equal((await ordinaryRows())[0].data.inventoryNeed,'1400000000');
+ assert.equal((await snapshot(actors[0])).find(record=>record.id===stock.id).revision,stockChange.expected+1);
+ const afterPurchaseRace=await ordinaryRows();
+ console.log('5.7 purchase versus recalculation: both lock orders tested in Chromium; stale operation rejected, confirmed purchase preserved, fresh purchase uses the recalculated quantity');
+
  await sql(null,'update public.items set deleted=true where household_id='+quote(house)+" and id='recipes:cook-native-recipe'");
  await assert.rejects(call(actors[0],latest),error=>/42501/.test(error.stderr));
  await sql(null,'update public.items set deleted=false,private=true where household_id='+quote(house)+" and id='recipes:cook-native-recipe'");
  await assert.rejects(call(actors[1],latest),error=>/42501/.test(error.stderr));
  const outsider='10000000-0000-4000-8000-000000000003';
  await assert.rejects(call(outsider,latest),error=>/42501/.test(error.stderr));
- assert.deepEqual(await ordinaryRows(),final);
+ assert.deepEqual(await ordinaryRows(),afterPurchaseRace);
  console.log('5.7 ordinary RPC: stale last row rolls back a multi-row packet; invalid product and exact replay after recipe access revocation are rejected');
 
 

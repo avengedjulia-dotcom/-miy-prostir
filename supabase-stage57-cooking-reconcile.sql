@@ -44,8 +44,6 @@ begin
    or current_row.id is not null and (
     not public.mp_exchange_visible(p_household,current_row.id) or current_row.deleted
     or not public.mp_shopping_access(p_household,current_row.id,true)
-    or (current_row.data-array['qty','inventoryNeed','shoppingSources','cookingCredits','cookingClosed','list'])
-       is distinct from ((change->'data')-array['qty','inventoryNeed','shoppingSources','cookingCredits','cookingClosed','list'])
     or current_row.private is distinct from (change->>'private')::boolean
    )
   then raise exception 'Shopping row unavailable' using errcode='42501'; end if;
@@ -59,6 +57,14 @@ begin
   and public.mp_exchange_visible(p_household,i.id);
  if snapshot is distinct from p_revisions then
   raise exception 'Sources changed; recalculate' using errcode='40001'; end if;
+ -- Report a stale snapshot before comparing purchase metadata. A concurrent
+ -- acquisition can legitimately add history fields while the preview is open.
+ if exists (
+  select 1 from jsonb_array_elements(p_changes) c
+  join public.items r on r.household_id=p_household and r.id=c->>'id'
+  where (r.data-array['qty','inventoryNeed','shoppingSources','cookingCredits','cookingClosed','list'])
+     is distinct from ((c->'data')-array['qty','inventoryNeed','shoppingSources','cookingCredits','cookingClosed','list'])
+ ) then raise exception 'Shopping row unavailable' using errcode='42501'; end if;
  perform public.mp_sync_items(p_household,p_changes);
 end $$;
 revoke all on function public.mp_cooking_reconcile(uuid,text,text,jsonb,jsonb) from public,anon;

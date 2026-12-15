@@ -1402,6 +1402,8 @@ try {
  assert.equal((await read()).rows.filter(row=>row.id===ordinary.id).length,1);
  const revisedOrdinary={...ordinary,expected:1,data:{...ordinary.data,qty:'300 мл',inventoryNeed:'300000000'}};
  await reconcile57(await revisions57(),revisedOrdinary);
+ await assert.rejects(reconcile57(await revisions57(),{...revisedOrdinary,expected:2,
+  data:{...revisedOrdinary.data,name:'Changed outside reconciliation'}}),{code:'42501'});
  await assert.rejects(reconcile57(await revisions57(),revisedOrdinary,'templates:final-list'),{code:'42501'});
  assert.equal((await read()).rows.find(row=>row.id===ordinary.id).data.qty,'300 мл');
  await assert.rejects(reconcile57(fresh57),{code:'40001'});
