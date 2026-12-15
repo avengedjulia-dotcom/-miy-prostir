@@ -11928,7 +11928,7 @@ function kitchenAnalysis(rows){
  const shopping=ssRows().filter(row=>visible('shop',row)&&!ssRestricted(row)&&
   (!row.shoppingListId||ssLists().some(list=>list.id===row.shoppingListId)));
  const plans=mpRows().filter(row=>visible('menu',row));
- const info=window.MPKitchenAnalysis.analyze({stocks:rows,shopping,plans,sessions:rcSessions().filter(row=>visible('homeItems',row)),transactions:deviceOps().filter(row=>visible('finTx',row)),
+ const info=window.MPKitchenAnalysis.analyze({stocks:rows,visibleFoodIds:new Set(foodRows().filter(row=>visible('homeItems',row)).map(row=>row.id)),shopping,plans,sessions:rcSessions().filter(row=>visible('homeItems',row)),transactions:deviceOps().filter(row=>visible('finTx',row)),
   start,end,today:day,soon:foodPrefs().soon});
  const count=(label,value)=>'<p>'+esc(label+' · '+value)+'</p>';
  const section=(title,body)=>'<section class="card home-panel"><h3>'+esc(title)+'</h3>'+body+'</section>';
@@ -11950,7 +11950,7 @@ function kitchenAnalysis(rows){
    count('Партії для перевірки терміну',info.stock.unknown)+
    amounts([...info.units].map(([unit,value])=>[unit,'Вільно '+inventory.format(value.free)+' · Зарезервовано '+inventory.format(value.held)])))+
   section('Покупки',count('Відкриті потреби зараз',info.order.open)+count('Підтверджені придбання',info.order.acquired)+
-   count('Є неоприбуткований залишок',info.order.pending)+count('Повернення',info.order.returns)+count('Обміни',info.order.exchanges)+
+   count('Є неоприбуткований залишок зараз',info.order.pending)+count('Повернення',info.order.returns)+count('Обміни',info.order.exchanges)+
    amounts([...info.sources].map(([kind,value])=>[({cooking:'З підбору страв','meal-plan':'З меню',manual:'Додано вручну',refill:'Поповнення'})[kind]||'Інше джерело',value])))+
   section('Меню',count('Активні плани',info.menu.planned)+count('Приготовано',info.menu.cooked)+
    count('Скасовано',info.menu.cancelled)+count('Пропущено',info.menu.skipped)+count('Використано готові порції',info.menu.served))+
@@ -11962,7 +11962,7 @@ function kitchenAnalysis(rows){
    'Надійшло '+units(value.received,unit)+' · Використано '+units(value.used,unit)+' · Списано '+units(value.discarded,unit))+
    '<h4>Причини списання</h4>'+amounts([...info.reasons]))+
   section('Потрібна звірка',count('Запаси з помилками журналу',info.stock.invalid)+
-   count('Придбання з неповними зв’язками',info.review))+'</div>';
+   count('Придбання для звірки',info.review)+count('Позиції чеків із неповними зв’язками',info.receiptReview))+'</div>';
 }
 ACT['kitchen-source']=button=>{
  if(['shop','menu','fin'].includes(button.dataset.v))go(button.dataset.v);

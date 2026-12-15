@@ -55,3 +55,56 @@ test('distinguishes present open demand, acquisitions, partial receipt and cooke
  assert.deepEqual(result.menu,{planned:1,cooked:1,cancelled:1,skipped:0,served:0});
  assert.equal(report().expense.size,0);
 });
+
+test('a partially received acquisition from last month remains pending in the current month',()=>{
+ const purchase={id:'purchase',inventoryId:'milk',list:'bought',
+  shoppingPurchase:{id:'event',sourceId:'demand',dateLocal:'2026-01-31',quantity:'200000000',deferred:true},
+  shoppingReceipts:[{id:'first',quantity:'100000000'}]};
+ const data={stocks:[stock('milk','мл','Молочні',[])],shopping:[
+  {id:'demand',inventoryId:'milk',list:'all'},purchase,purchase]};
+ assert.equal(report(data).order.acquired,0);
+ assert.equal(report(data).order.pending,1);
+ purchase.shoppingReceipts.push({id:'second',quantity:'100000000'});
+ assert.equal(report(data).order.pending,0);
+});
+
+test('only fully classified food receipts and their posted refunds enter food spending',()=>{
+ const milk=stock('milk','мл','Молочні',[]),rice=stock('rice','г','Крупи',[]);
+ const other=stock('unknown','г','Інше',[]),uncategorized=stock('uncategorized','г',undefined,[]);
+ const soap=stock('soap','шт','Гігієна',[]);soap.inventory.group='household';
+ const cases=[
+  ['food',rice,true],['mixed',soap,false],['other',other,false],
+  ['unknown',uncategorized,false],['hidden',rice,false],['missing-anchor',rice,false]
+ ];
+ for(const [id,second,eligible] of cases){
+  const root={id,inventoryId:'milk',shoppingReceiptId:id,shoppingRefund:{payments:['refund']},
+   shoppingReceipt:{lines:[{id,productId:'milk'},{id:id+'-2',productId:second.id}]}};
+  const line={id:id+'-2',inventoryId:second.id,shoppingReceiptId:id};
+  const shopping=id==='hidden'?[root]:id==='missing-anchor'?[line]:[root,line];
+  const result=report({stocks:[milk,second],shopping,transactions:[
+   {id:'paid',type:'expense',amount:1000,cur:'UAH',date:day,shopIds:id==='missing-anchor'?[line.id]:[id]},
+   {id:'refund',type:'refund',amount:200,cur:'UAH',date:day,refundOf:'paid'}
+  ]});
+  assert.deepEqual(result.expense.get('UAH'),eligible?{paid:1000n,refund:200n}:undefined,id);
+ }
+});
+
+test('read-only review counts invalid journals, duplicate purchases, contradictory statuses and incomplete links',()=>{
+ const receipt={id:'lost',inventoryId:'food',list:'bought',shoppingReceiptId:'missing'};
+ const invalid={id:'bad',inventoryId:'food',list:'all',
+  shoppingPurchase:{id:'same-event',sourceId:'unknown',quantity:'1000000',deferred:true},
+  shoppingReceipts:[{id:'too-large',quantity:'2000000'}]};
+ const data={stocks:[stock('food','г','Крупи',[]),stock('bad-stock','г','Крупи',[
+  movement('x','opening','1000000'),movement('x','receive','1000000')
+ ])],visibleFoodIds:new Set(['food','bad-stock','filtered-food']),
+  shopping:[receipt,invalid,{...invalid,id:'duplicate',list:'bought'},
+   {...invalid,id:'unavailable-product',cat:'food',inventoryId:'not-available'},
+   {...invalid,id:'filtered-product',cat:'food',inventoryId:'filtered-food'}]};
+ const original=structuredClone(data);
+ const result=report(data);
+ assert.equal(result.stock.invalid,1);
+ assert.equal(result.review,3);
+ assert.equal(result.receiptReview,1);
+ assert.equal(result.order.pending,0);
+ assert.deepEqual(data,original);
+});

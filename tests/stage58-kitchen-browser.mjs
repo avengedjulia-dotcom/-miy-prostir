@@ -96,11 +96,26 @@ try{
   await field('inv-move','qty').fill('100');
   await field('inv-move','expiry').fill(new Date(Date.now()+7*86400000).toLocaleDateString('sv-SE',{timeZone:'Europe/Kyiv'}));
   await submit('inv-move');await confirm();
+  if(i===0){
+   await kitchen(page);
+   const from=await field('kitchen-analysis','start').inputValue();
+   const to=await field('kitchen-analysis','end').inputValue();
+   await field('kitchen-analysis','start').fill('2099-01-01');
+   await field('kitchen-analysis','end').fill('2099-01-31');
+   await submit('kitchen-analysis');
+   await page.getByText('Підтверджені придбання · 0',{exact:true}).waitFor();
+   await page.getByText('Є неоприбуткований залишок зараз · 1',{exact:true}).waitFor();
+   await field('kitchen-analysis','start').fill(from);
+   await field('kitchen-analysis','end').fill(to);
+   await submit('kitchen-analysis');
+   await action('kitchen-source','shop').click();
+   await action('ss-tab','receipts').click();
+  }
  }
  assert.equal((await state()).shop.find(row=>row.id===purchase.id).shoppingReceipts.length,2);
  await kitchen(page);
  await page.getByText('Підтверджені придбання · 1',{exact:true}).waitFor();
- await page.getByText('Є неоприбуткований залишок · 0',{exact:true}).waitFor();
+ await page.getByText('Є неоприбуткований залишок зараз · 0',{exact:true}).waitFor();
  await page.locator('.home-panel').filter({has:page.getByRole('heading',{name:'Проведені витрати на продукти'})}).getByText('Даних немає').first().waitFor();
  await action('kitchen-source','shop').click();
  await action('ss-tab','receipts').click();
