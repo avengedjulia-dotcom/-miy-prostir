@@ -16492,6 +16492,8 @@ FORMS['holiday-budget-save']=fd=>{
  const goal=goalId&&find(S.finGoals,goalId),fundKey=get('fund');
  const fund=holidayBudgetFunds().find(candidate=>holidayBudgetFundKey(candidate)===fundKey);
  if(goalId&&fundKey)return homeFail('Виберіть ціль або фонд накопичень.');
+ if(wishes.some(row=>row?.secret)&&(goal&&!Cloud.isPriv('finGoals',goal)||fund&&!Cloud.isPriv('finReserves',fund.book)))
+  return homeFail('Спільну ціль або фонд бачать учасники родини. Для сюрпризу виберіть особисту ціль або фонд.');
  if(wishes.some(row=>row?.secret)&&ops.some(row=>row&&!Cloud.isPriv('finTx',row)))
   return homeFail('Витрату на спільному рахунку бачать його учасники. Для сюрпризу виберіть особисту операцію.');
  if(wishes.some(row=>!row)||ops.some(row=>!row||row.type!=='expense'||!holidayBudgetPosted(row))||

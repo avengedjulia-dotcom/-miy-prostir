@@ -114,8 +114,11 @@ begin
   end loop;
   if exists(select from public.items w where w.household_id=new.household_id and w.kind='wish'
      and not w.deleted and w.data->>'secret'='true' and current_row.data->'wishIds' ? (w.data->>'id'))
-    and exists(select from public.items tx where tx.household_id=new.household_id and tx.kind='finTx'
-     and not tx.deleted and not tx.private and current_row.data->'expenseIds' ? (tx.data->>'id')) then
+    and exists(select from public.items finance where finance.household_id=new.household_id
+     and not finance.deleted and not finance.private and (
+      finance.kind='finTx' and current_row.data->'expenseIds' ? (finance.data->>'id')
+      or finance.kind='finGoals' and finance.id='finGoals:'||(current_row.data->>'goalId')
+      or finance.kind='finReserves' and finance.id='finReserves:'||(current_row.data->>'fundBookId'))) then
    raise exception 'Holiday budget relation unavailable' using errcode='42501';
   end if;
   if exists(select from public.items other where other.household_id=new.household_id and other.id<>new.id and

@@ -25,11 +25,11 @@ const legacy=state(),legacySharing=sharingState();
 sql(undefined,readFileSync('supabase-stage64-holiday-budget.sql','utf8'));
 assert.equal(state(),legacy);
 assert.equal(sharingState(),legacySharing);
-sync(a,change('events','k-holiday',{title:'Синтетична подія',type:'holiday',date:'2027-04-10',yearly:true}));
+sync(a,change('events','k-holiday',{title:'Синтетична подія',type:'holiday',date:'2027-04-10',yearly:true,holiday:true,holidayLead:0}));
 sync(a,change('finAccounts','k-common',{name:'Спільний рахунок',cur:'UAH',init:600000,shared:true}),
  change('finAccounts','k-own',{name:'Особистий рахунок',cur:'UAH',init:600000,shared:false},true));
 sync(a,change('finTx','k-shared-cost',{type:'expense',cur:'UAH',date:'2027-04-10',accId:'k-common',amount:250000}),
- change('finTx','k-secret-cost',{type:'expense',cur:'UAH',date:'2027-04-10',accId:'k-own',amount:350000},true));
+ change('finTx','k-secret-cost',{type:'expense',cur:'UAH',date:'2027-04-10',accId:'k-own',amount:350000,payee:'K18_CLOSED_PAYEE'},true));
 sync(a,change('finGoals','k-goal',{title:'Особиста ціль',target:200000,family:false},true),
  change('finReserves','k-own',{accId:'k-own',cur:'UAH',scope:'personal',events:[],
   buckets:{fund:{id:'fund',title:'Особистий фонд',kind:'fund',status:'active',target:200000}}},true));
@@ -108,6 +108,81 @@ for(const relation of isolated.slice(2)){
   '42501: Holiday budget relation unavailable');
  assert.equal(state(),beforeEdit);
 }
+if(process.env.MP_64_PRIVACY==='1'){
+ const goal={title:'K20 Спільна ціль',target:200000,family:true};
+ const fund={accId:'k-common',cur:'UAH',scope:'family',events:[],
+  buckets:{fund:{id:'fund',title:'K20 Спільний фонд',kind:'fund',status:'active',target:200000}}};
+ sync(a,change('finGoals','k-public-goal',goal),change('finReserves','k-common',fund));
+ const before=state();
+ for(const relation of [{goalId:'k-public-goal'},{goalId:'',fundBookId:'k-common',fundId:'fund'}]){
+  denied(()=>sync(a,change('finBudgets','k-private',{...budget,...relation},true,1)),
+   '42501: Holiday budget relation unavailable');
+  assert.equal(state(),before);
+ }
+ for(const [index,relation] of [{goalId:'k-public-goal'},{goalId:'',fundBookId:'k-common',fundId:'fund'}].entries()){
+  sync(b,change('finBudgets','k-public-'+index,{...ordinary,...relation,scope:'family',day:(2034+index)+'-04-10'}));
+ }
+ const card={title:'K19 Сімейна картка',personCard:{category:'family',birthday:{day:10,month:4,year:null}}};
+ sync(b,change('homeItems','k-public-card',card));
+ const wish={title:'K19 Сімейне бажання',status:'idea',listId:'k-public-list'};
+ sync(c,change('wishLists','k-public-list',{name:'Тестова сімейна колекція'}));
+ sync(c,change('wish','k-public-wish',wish));
+ const revisions=()=>state();
+ const checkTransition=(actor,row,unlink)=>{
+  const before=revisions();
+  let refusal;
+  try{sync(actor,row)}catch(error){refusal=String(error.stderr)}
+  assert.ok(refusal,'A linked family source must not become private');
+  assert.equal(revisions(),before);
+  unlink();
+  if(refusal.includes('mp_holiday_budget_validate')){
+   assert.match(refusal,/42501: Holiday budget relation unavailable/);
+   sync(actor,row);
+  }else{
+   const sourceRule={
+    finGoals:/23514: A linked item must be private/,
+    finReserves:/42501: Reserve source unavailable/
+   }[row.kind];
+   assert.ok(sourceRule,refusal);
+   assert.match(refusal,sourceRule);
+   let unlinkedRefusal;
+   try{sync(actor,row)}catch(error){unlinkedRefusal=String(error.stderr)}
+   if(unlinkedRefusal)assert.ok(unlinkedRefusal.includes(refusal.match(/ERROR:.*$/m)[0]),unlinkedRefusal);
+   else console.log('K19: source transition permitted after unlinking:',row.kind);
+
+  }
+  console.log('K19 transition:',row.kind,refusal.match(/ERROR:.*$/m)?.[0]);
+ };
+ const cardBudget={...ordinary,source:'person-birthday:k-public-card',scope:'family',day:'2035-04-10'};
+ sync(b,change('finBudgets','k-card-budget',cardBudget));
+ const cardState=state();
+ denied(()=>sync(b,change('homeItems','k-public-card',{...card,private:true},true,1)),'42501: Holiday budget relation unavailable');
+ assert.equal(state(),cardState);
+ const wishBudget={...ordinary,scope:'family',day:'2036-04-10',wishIds:['k-public-wish']};
+ sync(c,change('finBudgets','k-wish-budget',wishBudget));
+ console.log('K20: shared goal and fund rejected for surprise, accepted for ordinary family budgets');
+ const freeExpense={type:'expense',cur:'UAH',date:'2027-04-10',accId:'k-common',amount:12345,payee:'K18_OPEN_PAYEE'};
+ sync(a,change('finTx','k-public-free',freeExpense));
+ if(process.env.MP_64_PRIVACY_BROWSER){
+  sync(a,change('finBudgets','k-normal-plan',{plan:true,title:'K18 Звичайний місячний бюджет',status:'active',scope:'family',cur:'UAH',limit:800000,limits:{},from:'2027-04-01',to:'2027-04-30'}));
+  const {checkBudgetPrivacy}=await import(process.env.MP_64_PRIVACY_BROWSER);
+  const budgets=['k-private','k-public-0','k-wish-budget'];
+  await checkBudgetPrivacy([a,b,c,d,null].map((user,index)=>({
+   role:'ABCDE'[index],user,budget:budgets[index],rows:user?(JSON.parse(snapshot(user)||'null')?.rows||[]):[]
+  })),house);
+ }
+ checkTransition(c,change('wish','k-public-wish',{...wish,private:true},true,1),
+  ()=>sync(c,change('finBudgets','k-wish-budget',{...wishBudget,wishIds:[]},false,1)));
+ checkTransition(a,change('finGoals','k-public-goal',{...goal,family:false},true,1),
+  ()=>sync(b,change('finBudgets','k-public-0',{...ordinary,scope:'family',day:'2034-04-10'},false,1)));
+ checkTransition(a,change('finReserves','k-common',{...fund,scope:'personal'},true,1),
+  ()=>sync(b,change('finBudgets','k-public-1',{...ordinary,scope:'family',day:'2035-04-10'},false,1)));
+ const expenseBudget={...ordinary,scope:'family',day:'2037-04-10',expenseIds:['k-public-free']};
+ sync(c,change('finBudgets','k-expense-visibility',expenseBudget));
+ checkTransition(a,change('finTx','k-public-free',{...freeExpense,scope:'personal'},true,1),
+  ()=>sync(c,change('finBudgets','k-expense-visibility',{...expenseBudget,expenseIds:[]},false,1)));
+ process.exit(0);
+}
 const get=actor=>sql(actor,"select coalesce(string_agg(id,',' order by id),'') from public.items where id in ('finBudgets:k-family','finBudgets:k-private')");
 assert.equal(get(a),'finBudgets:k-family,finBudgets:k-private');
 assert.equal(get(b),'finBudgets:k-family');
@@ -120,7 +195,7 @@ assert.match(snapshot(b),/finBudgets:k-family/);
 for(const actor of [b,c,d])assert.doesNotMatch(snapshot(actor),/finBudgets:k-private|k-secret-cost|SYNTHETIC SECRET MARKER/);
 denied(()=>sync(a,change('finBudgets','k-repeat',{...budget},true)),'23505');
 const beforeVisibility=state();
-const sourceData={title:'Синтетична подія',type:'holiday',date:'2027-04-10',yearly:true};
+const sourceData={title:'Синтетична подія',type:'holiday',date:'2027-04-10',yearly:true,holiday:true,holidayLead:0};
 denied(()=>sync(a,change('events','k-holiday',sourceData,true,1)),'42501: Holiday budget relation unavailable');
 assert.equal(state(),beforeVisibility);
 const familyRevision=Number(sql(undefined,"select revision from public.items where id='finBudgets:k-family'"));

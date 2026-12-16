@@ -22,9 +22,9 @@ try{
     wish:[{id:'wish',title:'Тестова книга',currency:'UAH',expectedMinor:350000,status:'idea',secret:true}],
     finAccounts:[{id:'cash',name:'Тестовий рахунок',cur:'UAH',init:400000,shared:false},
      {id:'shared',name:'Спільний рахунок',cur:'UAH',init:100000,shared:true}],
-    finReserves:[{id:'cash',accId:'cash',cur:'UAH',scope:'personal',events:[],
+    finReserves:[{id:'shared',accId:'shared',scope:'family',cur:'UAH',events:[],buckets:{common:{id:'common',title:'Спільний фонд',kind:'fund',mode:'bank',status:'active'}}},{id:'cash',accId:'cash',cur:'UAH',scope:'personal',events:[],
      buckets:{fund:{id:'fund',title:'Тестовий фонд',kind:'fund',mode:'bank',status:'active'}}}],
-    finGoals:[{id:'goal',title:'Святкові накопичення',cur:'UAH',family:false}],
+    finGoals:[{id:'shared-goal',title:'Спільна ціль',cur:'UAH',family:true},{id:'goal',title:'Святкові накопичення',cur:'UAH',family:false}],
     finTx:[{id:'shared-expense',type:'expense',accId:'shared',date:'2027-04-10',cur:'UAH',amount:17000,status:'posted'},
      {id:'expense',accId:'cash',type:'expense',date:'2027-04-10',cur:'UAH',amount:250000,status:'posted'},
      {id:'refund',type:'refund',refundOf:'expense',date:'2027-04-11',cur:'UAH',amount:50000,status:'posted'},
@@ -40,6 +40,29 @@ try{
   await button('holiday-budget-open').click();
   await form.locator('[name=limit]').fill('5000');
   await form.locator('[name=wish]').selectOption('wish');
+  if(process.env.MP_64_PRIVACY==='1'){
+   await form.locator('[name=goal]').selectOption('shared-goal');
+   await form.locator('button.pri').click();
+   assert.match(await page.locator('#toast').innerText(),/Для сюрпризу виберіть особисту ціль або фонд/);
+   await form.locator('[name=goal]').selectOption('');
+   await form.locator('[name=fund]').selectOption('["shared","common"]');
+   await form.locator('button.pri').click();
+   assert.match(await page.locator('#toast').innerText(),/Для сюрпризу виберіть особисту ціль або фонд/);
+   assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).finBudgets?.length||0,key),0);
+   await form.locator('[name=fund]').selectOption('["cash","fund"]');
+   await form.locator('button.pri').click();
+   await form.waitFor({state:'hidden'});
+   assert.match(await page.locator('#app').innerText(),/Накопичено: 4000.00 UAH/);
+   await button('holiday-budget-edit').click();
+   await form.locator('[name=fund]').selectOption('');
+   await form.locator('[name=goal]').selectOption('goal');
+   await form.locator('button.pri').click();
+   await form.waitFor({state:'hidden'});
+   assert.match(await page.locator('#app').innerText(),/Накопичено: 2000.00 UAH/);
+   console.log('K20 Chromium '+width+': shared goal and fund rejected, personal goal and fund saved');
+   await context.close();
+   continue;
+  }
   await form.locator('[name=goal]').selectOption('goal');
   await form.locator('[name=expense]').selectOption('shared-expense');
   await form.locator('button.pri').click();
