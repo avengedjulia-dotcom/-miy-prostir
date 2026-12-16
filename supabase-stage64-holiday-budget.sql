@@ -4,6 +4,49 @@ create unique index if not exists mp_holiday_budget_occurrence on public.items
  (household_id, (case when private then owner_id::text else '' end), (data->>'source'), (data->>'day'))
  where kind='finBudgets' and not deleted and data->>'holidayBudget'='true';
 
+create or replace function public.mp_holiday_budget_period(kind text, source jsonb, day date)
+returns boolean language plpgsql immutable set search_path='' as $$
+declare
+ start_day date;
+ month_start date;
+ period_index integer;
+ cadence integer;
+ spacing integer;
+ frequency text;
+ month_no integer;
+ day_no integer;
+begin
+ if kind='homeItems' then
+  month_no:=(source->'personCard'->'birthday'->>'month')::integer;
+  day_no:=(source->'personCard'->'birthday'->>'day')::integer;
+  month_start:=make_date(extract(year from day)::integer,month_no,1);
+  return day=least(month_start+day_no-1,(month_start+interval '1 month')::date-1);
+ end if;
+ start_day:=(source->>'date')::date;
+ if start_day is null or day<start_day then return false; end if;
+ frequency:=coalesce(nullif(source->>'frequency',''),case when source->>'yearly'='true' then 'yearly' end);
+ spacing:=greatest(1,coalesce((source->>'interval')::integer,1));
+ if frequency in ('daily','weekly') then
+  cadence:=spacing*(case when frequency='weekly' then 7 else 1 end);
+  if (day-start_day)%cadence<>0 then return false; end if;
+  period_index:=(day-start_day)/cadence;
+ elsif frequency in ('monthly','yearly') then
+  cadence:=case when frequency='yearly' then 12 else 1 end;
+  if spacing>1 then cadence:=least(366,cadence*spacing); end if;
+  period_index:=(extract(year from day)::integer-extract(year from start_day)::integer)*12
+     +extract(month from day)::integer-extract(month from start_day)::integer;
+  if period_index%cadence<>0 then return false; end if;
+  period_index:=period_index/cadence;
+  month_start:=date_trunc('month',day::timestamp)::date;
+  if day<>least(month_start+extract(day from start_day)::integer-1,(month_start+interval '1 month')::date-1)
+     or period_index>2400 then return false; end if;
+ else
+  return day=start_day;
+ end if;
+ return coalesce((source->>'limit')::integer,0)=0 or period_index<(source->>'limit')::integer;
+end $$;
+revoke all on function public.mp_holiday_budget_period(text,jsonb,date) from public,anon,authenticated;
+
 create or replace function public.mp_holiday_budget_validate()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare actor uuid:=auth.uid(); prior jsonb; current_row public.items%rowtype;
@@ -63,6 +106,10 @@ begin
      (target.kind='finTx' and (target.data->>'type' is distinct from 'expense' or
       coalesce(target.data->>'status','posted')<>'posted')) then
     raise exception 'Holiday budget relation unavailable' using errcode='42501';
+   end if;
+   if target_id=source_id and prior->>'holidayBudget' is distinct from 'true'
+      and public.mp_holiday_budget_period(target.kind,target.data,(current_row.data->>'day')::date) is distinct from true then
+    raise exception 'Invalid holiday budget period' using errcode='22023';
    end if;
   end loop;
   if exists(select from public.items w where w.household_id=new.household_id and w.kind='wish'

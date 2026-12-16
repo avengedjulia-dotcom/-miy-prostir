@@ -19,12 +19,14 @@ try{
   await context.addInitScript(key=>{
    if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({
     events:[{id:'holiday',title:'Синтетичне свято',type:'holiday',date:'2027-04-10',yearly:true,allDay:true}],
-    wish:[{id:'wish',title:'Тестова книга',currency:'UAH',expectedMinor:350000,status:'idea'}],
-    finAccounts:[{id:'cash',name:'Тестовий рахунок',cur:'UAH',init:120000,shared:false}],
+    wish:[{id:'wish',title:'Тестова книга',currency:'UAH',expectedMinor:350000,status:'idea',secret:true}],
+    finAccounts:[{id:'cash',name:'Тестовий рахунок',cur:'UAH',init:400000,shared:false},
+     {id:'shared',name:'Спільний рахунок',cur:'UAH',init:100000,shared:true}],
     finReserves:[{id:'cash',accId:'cash',cur:'UAH',scope:'personal',events:[],
      buckets:{fund:{id:'fund',title:'Тестовий фонд',kind:'fund',mode:'bank',status:'active'}}}],
     finGoals:[{id:'goal',title:'Святкові накопичення',cur:'UAH',family:false}],
-    finTx:[{id:'expense',type:'expense',date:'2027-04-10',cur:'UAH',amount:250000,status:'posted'},
+    finTx:[{id:'shared-expense',type:'expense',accId:'shared',date:'2027-04-10',cur:'UAH',amount:17000,status:'posted'},
+     {id:'expense',accId:'cash',type:'expense',date:'2027-04-10',cur:'UAH',amount:250000,status:'posted'},
      {id:'refund',type:'refund',refundOf:'expense',date:'2027-04-11',cur:'UAH',amount:50000,status:'posted'},
      {id:'save',type:'save',goalId:'goal',date:'2027-04-10',cur:'UAH',amount:200000,status:'posted'}]
    }));
@@ -39,6 +41,10 @@ try{
   await form.locator('[name=limit]').fill('5000');
   await form.locator('[name=wish]').selectOption('wish');
   await form.locator('[name=goal]').selectOption('goal');
+  await form.locator('[name=expense]').selectOption('shared-expense');
+  await form.locator('button.pri').click();
+  assert.match(await page.locator('#toast').innerText(),/Для сюрпризу виберіть особисту операцію/);
+  assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).finBudgets?.length||0,key),0);
   await form.locator('[name=expense]').selectOption('expense');
   await form.locator('button.pri').click();
   await form.waitFor({state:'hidden'});
@@ -51,6 +57,23 @@ try{
   await form.locator('button.pri').click();
   await form.waitFor({state:'hidden'});
   assert.match(await page.locator('#app').innerText(),/Перевищення: 1000.00 UAH/);
+  const beforeUnlink=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
+  await button('holiday-budget-edit').click();
+  for(const name of ['wish','expense'])await form.locator('[name='+name+']').selectOption([]);
+  await form.locator('[name=goal]').selectOption('');
+  await form.locator('button.pri').click();
+  await form.waitFor({state:'hidden'});
+  const unlinked=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
+  assert.deepEqual(unlinked.finBudgets[0].wishIds,[]);
+  assert.deepEqual(unlinked.finBudgets[0].expenseIds,[]);
+  assert.equal(unlinked.finBudgets[0].goalId,'');
+  for(const kind of ['wish','finTx','finAccounts','finGoals','finReserves'])assert.deepEqual(unlinked[kind],beforeUnlink[kind]);
+  await button('holiday-budget-edit').click();
+  await form.locator('[name=wish]').selectOption('wish');
+  await form.locator('[name=goal]').selectOption('goal');
+  await form.locator('[name=expense]').selectOption('expense');
+  await form.locator('button.pri').click();
+  await form.waitFor({state:'hidden'});
   await button('holiday-budget-archive').click();
   assert.match(await page.locator('#app').innerText(),/В архіві/);
   await page.reload();
@@ -60,7 +83,7 @@ try{
   assert.equal(stored.finBudgets.length,1);
   assert.deepEqual(stored.finBudgets[0].expenseIds,['expense']);
   assert.equal(stored.wish[0].id,'wish');
-  assert.equal(stored.finTx.length,3);
+  assert.equal(stored.finTx.length,4);
   await page.clock.setFixedTime(new Date('2028-04-09T12:00:00Z'));
   await button('holiday-budget-back').click();
   await button('holiday-budget-open').click();
@@ -69,7 +92,7 @@ try{
   assert.equal(await form.locator('[name=expense]').evaluate(select=>select.selectedOptions.length),0);
   await form.locator('button.pri').click();
   await form.waitFor({state:'hidden'});
-  assert.match(await page.locator('#app').innerText(),/Накопичено: 1200.00 UAH/);
+  assert.match(await page.locator('#app').innerText(),/Накопичено: 1500.00 UAH/);
   const years=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).finBudgets,key);
   assert.deepEqual(years.map(row=>[row.day,row.expenseIds]),[['2027-04-10',['expense']],['2028-04-10',[]]]);
   await button('holiday-budget-back').click();
@@ -131,7 +154,7 @@ try{
    assert.deepEqual(recovered.finBudgets[0].expenseIds,['expense']);
    assert.equal(recovered.finBudgets[1].note,'K64_PRIVATE_OFFLINE_NOTE');
    assert.equal(recovered.finBudgets[1].fundId,'fund');
-   assert.equal(recovered.finTx.length,3);
+   assert.equal(recovered.finTx.length,4);
    await clean.close();
   }
   assert.deepEqual(errors,[]);
