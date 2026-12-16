@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
 
-export async function checkBudgetPrivacy(profiles,house){
+export async function checkBudgetPrivacy(profiles,house,completion=false){
  const base=new URL(process.env.MP_TEST_URL||'http://127.0.0.1:18978/');
  const html=(await readFile('index.html','utf8')).replace('offl();route();Cloud.init();',`
   window.loadPrivacy=(user,house,rows)=>{
@@ -11,6 +11,9 @@ export async function checkBudgetPrivacy(profiles,house){
    render();
   };
   window.openPrivacyBudget=id=>ACT['holiday-budget-view'](null,id);
+  window.privacyCompletionState=()=>({day:U.calSel,person:U.closePerson,tasks:recordsFor('tasks'),
+   archive:S.archiveItems,trash:S.trashItems});
+  window.navigatePrivacy=view=>{go(view);render()};
   window.openPrivacyExport=()=>{U.ft='export';go('fin');render()};
   window.privacySurfaces=()=>({
    search:['gifts','calendar','fin','wish'].flatMap(recordsFor),
@@ -52,6 +55,62 @@ export async function checkBudgetPrivacy(profiles,house){
    await page.clock.setFixedTime(new Date('2027-04-10T12:00:00Z'));
    await page.goto(new URL('#gifts',base).href);
    await page.evaluate(({user,house,rows})=>window.loadPrivacy(user,house,rows),{user,house:['A','B','C'].includes(role)?house:null,rows});
+   if(completion){
+    const member=['A','B','C'].includes(role);
+    await page.evaluate(()=>window.navigatePrivacy('today'));
+    const main=page.locator('#app');
+    const prohibited=role==='A'?/k18-(today|archive|trash)-[BC]/:closed;
+    assert.doesNotMatch(await main.innerText(),prohibited);
+    const data=await page.evaluate(()=>window.privacyCompletionState());
+    for(const candidate of ['A','B','C']){
+     const allowed=role===candidate;
+     assert.equal(data.tasks.some(record=>record.id==='k18-today-'+candidate),allowed);
+     assert.equal(data.archive.some(record=>record.id==='k18-archive-'+candidate),allowed);
+     assert.equal(data.trash.some(record=>record.id==='k18-trash-'+candidate),allowed);
+    }
+    assert.equal(await main.locator('[data-act=stage-tasks][data-v=today] strong').innerText(),member?'1':'0');
+    if(member){
+     await main.locator('[data-act=stage-tasks][data-v=today]').click();
+     await page.waitForURL('**/#tasks');
+     await main.locator('.rt').filter({hasText:'K18 Справа '+role}).first().waitFor();
+    }
+    for(const other of ['A','B','C'].filter(candidate=>candidate!==role))
+     assert.doesNotMatch(await main.innerText(),new RegExp('K18 Справа '+other));
+    await page.evaluate(()=>window.navigatePrivacy('storage'));
+    await main.getByRole('heading',{name:'Архів і кошик',exact:true}).waitFor();
+    if(member){
+     await main.locator('[data-act=restoreStored][data-v=archiveItems][data-id=k18-archive-'+role+']').waitFor();
+     await main.locator('[data-act=restoreStored][data-v=trashItems][data-id=k18-trash-'+role+']').waitFor();
+     await main.getByText('K18 Архів '+role,{exact:true}).waitFor();
+     await main.getByText('K18 Кошик '+role,{exact:true}).waitFor();
+    }
+    for(const other of ['A','B','C'].filter(candidate=>candidate!==role))
+     assert.doesNotMatch(await main.innerText(),new RegExp('K18 (Архів|Кошик) '+other));
+    if(role!=='A')assert.doesNotMatch(await main.innerText(),closed);
+    await page.evaluate(()=>window.openPrivacyBudget('k-family'));
+    const receipt=main.locator('[data-act=txedit][data-id=k-shared-cost]');
+    if(member){
+     await receipt.click();
+     const form=page.locator('[data-form=tx]');
+     assert.equal(await form.locator('[name=id]').inputValue(),'k-shared-cost');
+     assert.equal(await form.locator('[name=amount]').inputValue(),'2500,00');
+     await page.keyboard.press('Escape');
+     await main.locator('[data-act=holiday-budget-calendar][data-id="2027-04-10"]').click();
+     await page.waitForURL('**/#calendar');
+     assert.equal((await page.evaluate(()=>window.privacyCompletionState())).day,'2027-04-10');
+     await main.getByText('Синтетична подія',{exact:true}).first().waitFor();
+     const person=main.locator('[data-act=people-open][data-id=k16-contact]').first();
+     await person.click();
+     assert.equal((await page.evaluate(()=>window.privacyCompletionState())).person,'k16-contact');
+     await main.getByText('K16 Сімейна картка',{exact:true}).first().waitFor();
+    }else{
+     assert.equal(await receipt.count(),0);
+     assert.doesNotMatch(await main.innerText(),/K16 Сімейна картка|Синтетична подія|2500[,.]00/);
+    }
+    if(role!=='A')assert.doesNotMatch(await main.innerText(),closed);
+    await context.close();
+    continue;
+   }
    const surfaces=await page.evaluate(()=>window.privacySurfaces());
    if(role!=='A')assert.doesNotMatch(JSON.stringify(surfaces),closed,role);
    if(budget){
@@ -118,5 +177,6 @@ export async function checkBudgetPrivacy(profiles,house){
    await context.close();
   }
  }finally{await browser.close()}
- console.log('K16 selectors and K18 family CSV/JSON/HTML: actual forms, downloads and comparison without holiday budgets');
+ if(completion)console.log('K16/K18 Chromium A–E: finance, calendar, person, today, archive and trash');
+ else console.log('K16 selectors and K18 family CSV/JSON/HTML: actual forms, downloads and comparison without holiday budgets');
 }

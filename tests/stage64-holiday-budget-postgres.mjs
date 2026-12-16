@@ -108,6 +108,24 @@ for(const relation of isolated.slice(2)){
   '42501: Holiday budget relation unavailable');
  assert.equal(state(),beforeEdit);
 }
+if(process.env.MP_64_PRIVACY_COMPLETION){
+ sync(a,change('homeItems','k16-contact',{title:'K16 Сімейна картка',personCard:{category:'family'}}));
+ sync(a,change('events','k-holiday',{title:'Синтетична подія',type:'holiday',date:'2027-04-10',yearly:true,holiday:true,holidayLead:0,personId:'k16-contact'},false,1));
+ for(const [index,actor] of [a,b,c].entries()){
+  const role='ABC'[index];
+  sync(actor,change('tasks','k18-today-'+role,{title:'K18 Справа '+role,due:'2027-04-10',done:false},true),
+   change('archiveItems','k18-archive-'+role,{item:{id:'old-'+role,title:'K18 Архів '+role,done:true},kind:'tasks'},true),
+   change('trashItems','k18-trash-'+role,{item:{id:'removed-'+role,title:'K18 Кошик '+role},kind:'tasks'},true));
+ }
+ const {checkBudgetPrivacy}=await import(process.env.MP_64_PRIVACY_COMPLETION);
+ const before=state();
+ await checkBudgetPrivacy([a,b,c,d,null].map((user,index)=>({
+  role:'ABCDE'[index],user,rows:user?(JSON.parse(snapshot(user)||'null')?.rows||[]):[]
+ })),house,true);
+ assert.equal(state(),before);
+ console.log('K16/K18: database rows and revisions unchanged');
+ process.exit(0);
+}
 if(process.env.MP_64_PRIVACY==='1'){
  const goal={title:'K20 Спільна ціль',target:200000,family:true};
  const fund={accId:'k-common',cur:'UAH',scope:'family',events:[],
