@@ -69,16 +69,17 @@ assert.ok(booking);
 assert.equal(sql(undefined,`select count(*) from public.mp_wish_reservations where id=${quote(booking)} and cancelled_at is null`),'1');
 assert.equal(ledger(),bookingState);
 assert.equal(snapshot(b),bBeforeBooking);
+const budgetTransport=(actor,name,args)=>{
+  if(name==='mp_finance_snapshot')return JSON.parse(snapshot(actor)||'null');
+  assert.equal(name,'mp_sync_items');
+  return JSON.parse(sql(actor,"select coalesce(jsonb_agg(to_jsonb(result)),'[]') from public.mp_sync_items("+
+   quote(house)+','+quote(JSON.stringify(args.p_changes))+') result'));
+ };
 if(process.env.MP_64_FAMILY_BROWSER){
  const {checkFamilyBudgetViews}=await import(process.env.MP_64_FAMILY_BROWSER);
  await checkFamilyBudgetViews([a,b,c,d,null].map((user,index)=>({
   role:'ABCDE'[index],user,rows:user?(JSON.parse(snapshot(user)||'null')?.rows||[]):[]
- })),house,(actor,name,args)=>{
-  if(name==='mp_finance_snapshot')return JSON.parse(snapshot(actor));
-  assert.equal(name,'mp_sync_items');
-  return JSON.parse(sql(actor,"select coalesce(jsonb_agg(to_jsonb(result)),'[]') from public.mp_sync_items("+
-   quote(house)+','+quote(JSON.stringify(args.p_changes))+') result'));
- },()=>({ledger:ledger(),budget:JSON.parse(sql(undefined,"select to_jsonb(i) from public.items i where id='finBudgets:k-family'"))}));
+ })),house,budgetTransport,()=>({ledger:ledger(),budget:JSON.parse(sql(undefined,"select to_jsonb(i) from public.items i where id='finBudgets:k-family'"))}));
  // Restore the test value through the application protocol for later fixture assertions.
  const revision=Number(sql(undefined,"select revision from public.items where id='finBudgets:k-family'"));
  sync(a,change('finBudgets','k-family',family.data,false,revision));
@@ -156,6 +157,61 @@ assert.equal(contenders.filter(result=>!result.error).length,1);
 assert.match(contenders.find(result=>result.error).stderr,/23505/);
 assert.equal(sql(undefined,"select count(*) from public.items where id like 'finBudgets:k-race-%' and not deleted"),'1');
 assert.equal(ledger(),recordsBeforeBudget);
+if(process.env.MP_64_SYNC_ONLY==='1'){
+ const expense='k-race-cost';
+ sync(a,change('finTx',expense,{type:'expense',cur:'UAH',date:'2027-04-10',accId:'k-common',amount:15000}));
+ const first=change('finBudgets','k-expense-a',{...family.data,day:'2031-04-10',expenseIds:[]});
+ const second=change('finBudgets','k-expense-b',{...family.data,day:'2032-04-10',expenseIds:[]});
+ sync(a,first);sync(b,second);
+ const financial=ledger();
+ const readBudget=id=>sql(undefined,'select to_jsonb(i) from public.items i where id='+quote(id));
+ const unchanged=readBudget(second.id);
+ const attach=(actor,row,application,hold=false)=>new Promise(resolve=>{
+  const item={...row,expected:1,data:{...row.data,expenseIds:[expense]}};
+  const query=`set application_name='${application}';set role authenticated;
+   select set_config('request.jwt.claim.sub','${actor}',false);
+   begin; select * from public.mp_sync_items('${house}',${quote(JSON.stringify([item]))});
+   ${hold?'select pg_sleep(8);':''} commit;`;
+  execFile('docker',['exec',db,'psql','-XqAt','-U','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-c',query],
+   (error,_stdout,stderr)=>resolve({error,stderr}));
+ });
+ const waitFor=async(predicate)=>{
+  for(let attempt=0;attempt<45;attempt++){
+   if(predicate())return;
+   await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  assert.fail('Expected overlapping PostgreSQL transactions');
+ };
+ const firstAttach=attach(a,first,'k64-expense-owner',true);
+ await waitFor(()=>sql(undefined,"select count(*) from pg_stat_activity where application_name='k64-expense-owner' and wait_event='PgSleep'")==='1');
+ const secondAttach=attach(b,second,'k64-expense-waiter');
+ await waitFor(()=>sql(undefined,"select count(*) from pg_stat_activity where application_name='k64-expense-waiter' and cardinality(pg_blocking_pids(pid))>0")==='1');
+ const [winner,loser]=await Promise.all([firstAttach,secondAttach]);
+ assert.equal(winner.error,null);
+ assert.match(loser.stderr,/42501: Holiday budget relation unavailable/);
+ assert.match(loser.stderr,/mp_holiday_budget_validate/);
+ assert.equal(readBudget(second.id),unchanged);
+ assert.deepEqual(JSON.parse(readBudget(first.id)).data.expenseIds,[expense]);
+ assert.equal(ledger(),financial);
+ sync(a,{...first,expected:2});
+ sync(b,{...second,expected:1,data:{...second.data,expenseIds:[expense]}});
+ assert.deepEqual(JSON.parse(readBudget(second.id)).data.expenseIds,[expense]);
+ assert.equal(ledger(),financial);
+ console.log('K23: independent connections overlapped, one expense link, unchanged loser and ledger, unlink/relink succeeds');
+}
+if(process.env.MP_64_SYNC_ONLY==='1'&&process.env.MP_64_FAMILY_BROWSER){
+ const {checkFamilyBudgetViews}=await import(process.env.MP_64_FAMILY_BROWSER);
+  const id='k-recovery',cost='k-recovery-cost';
+  sync(a,change('finTx',cost,{type:'expense',cur:'UAH',date:'2027-04-10',accId:'k-common',amount:7500}));
+  sync(c,change('finBudgets',id,{...family.data,day:'2033-04-10',expenseIds:[cost]}),
+   change('people','k-recovery-person',{name:'Профіль C',uid:c}));
+  const current=()=>JSON.parse(snapshot(c)||'null')?.rows||[];
+  const recovery={user:c,id,rows:current(),current,
+   revoke:()=>sql(undefined,'delete from public.members where household_id='+quote(house)+' and user_id='+quote(c)),
+   membership:()=>JSON.parse(sql(c,"select coalesce(jsonb_agg(to_jsonb(m)),'[]') from public.members m where user_id="+quote(c))),
+   read:()=>sql(undefined,"select jsonb_agg(to_jsonb(i) order by id) from public.items i where kind in ('finAccounts','finTx','finGoals','finReserves','finBudgets')")};
+ await checkFamilyBudgetViews([],house,budgetTransport,null,recovery);
+}
 sql(undefined,'delete from public.members where household_id='+quote(house)+' and user_id='+quote(c));
 assert.equal(get(c),'');
 denied(()=>sync(c,change('finBudgets','k-revoked',{...budget,wishIds:[]},true)),'42501');
