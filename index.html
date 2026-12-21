@@ -16380,7 +16380,7 @@ function holidayOverview(){
 function holidayBudgetSource(id){
  if(id.startsWith('person-birthday:')){
   const row=personRow(id.slice('person-birthday:'.length));
-  return row?.personCard.birthday?{row,title:'День народження · '+row.title,
+  return row?.personCard.birthday&&!row.archived?{row,title:'День народження · '+row.title,
    occurs:day=>holidayDates.occurrence(row.personCard.birthday,Number(day.slice(0,4)))===day}:null;
  }
  const row=activeCalendarEvents().find(event=>event.id===id&&holidayEvent(event));

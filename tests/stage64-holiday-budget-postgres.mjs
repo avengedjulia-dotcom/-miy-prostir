@@ -75,6 +75,22 @@ const budgetTransport=(actor,name,args)=>{
   return JSON.parse(sql(actor,"select coalesce(jsonb_agg(to_jsonb(result)),'[]') from public.mp_sync_items("+
    quote(house)+','+quote(JSON.stringify(args.p_changes))+') result'));
  };
+if(process.env.MP_64_LIFECYCLE){
+ const card={title:'K21 Тестова картка',personCard:{category:'family',memberUid:b,birthday:{day:10,month:4,year:null}}};
+ sync(a,change('homeItems','k-life-card',card,true));
+ const gift={...JSON.parse(sql(undefined,"select data from public.items where id='wish:surprise'")),
+  giftPersonId:'k-life-card',status:'idea',currency:'UAH',expectedMinor:67123};
+ sync(a,change('wish','surprise',gift,true,1));
+ sync(a,change('finBudgets','k-life',{...budget,source:'person-birthday:k-life-card',goalId:'',
+  fundBookId:'k-own',fundId:'fund',expenseIds:['k-secret-cost']},true));
+ const {checkBudgetLifecycle}=await import(process.env.MP_64_LIFECYCLE);
+ const read=id=>JSON.parse(sql(undefined,'select to_jsonb(i) from public.items i where id='+quote(id))||'null');
+ await checkBudgetLifecycle({house,actors:[a,b,c,d,null],snapshot:actor=>actor?(budgetTransport(actor,'mp_finance_snapshot',{})?.rows||[]):[],
+  transport:budgetTransport,read,ledger,sharingState,booking,
+  replayDelivery:()=>{const row=read('homeItems:delivered-surprise');sync(a,change('homeItems','delivered-surprise',row.data,true));},
+  deliveryCount:()=>sql(undefined,"select count(*) from public.items where not deleted and data->'giftHistory'->>'wishId'='surprise'")});
+ process.exit(0);
+}
 if(process.env.MP_64_FAMILY_BROWSER){
  const {checkFamilyBudgetViews}=await import(process.env.MP_64_FAMILY_BROWSER);
  await checkFamilyBudgetViews([a,b,c,d,null].map((user,index)=>({
