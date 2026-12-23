@@ -134,14 +134,21 @@ export async function verifyStage65({actor,house,transport,items,booking}){
   // The fixture's first family expense is already linked to another budget.
   await budget.locator('[name=expense]').selectOption('l65-receipt');
   await submit(budget);
-  const budgets=rows('finBudgets').filter(row=>row.data.source==='person-birthday:l65-person');
-  assert.equal(budgets.length,1);
-  assert.equal(budgets[0].private,false);
-  assert.equal(budgets[0].data.day,'2027-04-10');
-  assert.deepEqual(budgets[0].data.wishIds,['l65-family']);
-  assert.deepEqual(budgets[0].data.expenseIds,['l65-receipt']);
-  assert.match(await main.innerText(),/Витрачено з урахуванням повернень: 190.00 UAH/);
+  const beforeBudgets=rows('finBudgets');
+  const birthdayBudgets=beforeBudgets.filter(row=>row.data.source==='person-birthday:l65-person');
+  assert.equal(birthdayBudgets.length,1);
+  const [familyBudget]=birthdayBudgets;
+  assert.equal(familyBudget.private,false);
+  assert.equal(familyBudget.data.day,'2027-04-10');
+  assert.equal(familyBudget.data.limit,300000);
+  assert.equal(familyBudget.data.cur,'UAH');
+  assert.deepEqual(familyBudget.data.wishIds,['l65-family']);
+  assert.deepEqual(familyBudget.data.expenseIds,['l65-receipt']);
+  assert.match(await main.innerText(),/Витрачено з урахуванням повернень: 190[.]00 UAH/);
+  const beforePerson=rows('homeItems').find(row=>row.id==='homeItems:l65-person');
+  assert.ok(beforePerson);
   const beforeDelivery=tx();
+  assert.ok(beforeDelivery.some(row=>row.id==='finTx:l65-receipt'));
   await navigate('wish');
   await btn('gstat','l65-family').click();
   await sync();
@@ -150,13 +157,22 @@ export async function verifyStage65({actor,house,transport,items,booking}){
   if(await personBack.count())await personBack.click();
   await btn('people-delivery','l65-family').click();
   await submit(page.locator('[data-form=people-delivery-save]'));
-  assert.equal(rows('wish').find(row=>row.data.id==='l65-family').data.giftPersonId,'l65-person');
+  await navigate('calendar');
+  await btn('holiday-budget-open','person-birthday:l65-person').click();
+  await btn('holiday-budget-edit',familyBudget.data.id).waitFor();
+  assert.match(await main.innerText(),/Витрачено з урахуванням повернень: 190[.]00 UAH/);
+  // PostgreSQL rows include their revisions, IDs, and all source links.
+  assert.deepEqual(rows('finBudgets'),beforeBudgets);
+  assert.deepEqual(rows('homeItems').find(row=>row.id===beforePerson.id),beforePerson);
+  const deliveredWish=rows('wish').find(row=>row.id==='wish:l65-family');
+  assert.equal(deliveredWish.data.giftPersonId,'l65-person');
+  assert.equal(deliveredWish.data.status,'got');
   const history=rows('homeItems').filter(row=>row.data.giftHistory?.wishId==='l65-family');
   assert.equal(history.length,1);
   assert.equal(history[0].data.giftHistory.personId,'l65-person');
   assert.equal(history[0].private,true);
   assert.deepEqual(tx(),beforeDelivery);
   assert.equal(booking(),holds);
-  console.log('L03/L07/B: linked wish, managed birthday, family budget and expense, private delivery without new charges');
+  console.log('L07/B: calendar reopened the same budget at 190.00 UAH; budget and person rows and revisions unchanged; one private delivery; ledger unchanged');
  }finally{await browser.close()}
 }
