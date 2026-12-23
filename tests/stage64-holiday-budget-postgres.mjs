@@ -75,6 +75,19 @@ const budgetTransport=(actor,name,args)=>{
   return JSON.parse(sql(actor,"select coalesce(jsonb_agg(to_jsonb(result)),'[]') from public.mp_sync_items("+
    quote(house)+','+quote(JSON.stringify(args.p_changes))+') result'));
  };
+if(process.env.MP_65_INTEGRATION){
+ const personal=JSON.parse(sql(undefined,"select data from public.items where id='wish:surprise'"));
+ sync(a,change('wish','surprise',{...personal,currency:'UAH',expectedMinor:8500},true,1));
+ const card={title:'L65 Сімейна картка',personCard:{category:'family',birthday:{day:10,month:4,year:null}}};
+ sync(a,change('homeItems','l65-person',card),
+  change('wishLists','l65-list',{name:'L65 Родинні ідеї'}));
+ sync(a,change('wish','l65-family',{title:'L65 Сімейний подарунок',listId:'l65-list',currency:'UAH',expectedMinor:19000,status:'idea'}));
+ sync(a,change('finTx','l65-receipt',{type:'expense',cur:'UAH',date:'2027-04-10',accId:'k-common',amount:19000}));
+ const {verifyStage65}=await import(process.env.MP_65_INTEGRATION);
+ const items=()=>JSON.parse(state());
+ await verifyStage65({actor:a,house,transport:budgetTransport,items,booking:sharingState});
+ process.exit(0);
+}
 if(process.env.MP_64_LIFECYCLE){
  const card={title:'K21 Тестова картка',personCard:{category:'family',memberUid:b,birthday:{day:10,month:4,year:null}}};
  sync(a,change('homeItems','k-life-card',card,true));
