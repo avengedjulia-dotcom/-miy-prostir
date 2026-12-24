@@ -27,7 +27,8 @@ begin
   raise exception 'Media record unavailable' using errcode='42501';
  end if;
  if new.deleted then return null; end if;
- if (old_section is not null and (old_section is distinct from section or old.private is distinct from new.private))
+ if (old_section is not null and (old_section is distinct from section or
+   (section not in ('media','mediaList') and old.private is distinct from new.private)))
   or 1<>(select count(*) from unnest(array['media','mediaPersonal','mediaList','mediaEntry']) key where new.data ? key)
  then raise exception 'Invalid media record' using errcode='22023'; end if;
  details:=new.data->section;
@@ -43,6 +44,16 @@ begin
     or coalesce(length(details->>'cover'),0)>1398130
     or (coalesce(details->>'cover','')<>'' and details->>'cover' !~ '^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'))
   then raise exception 'Invalid media card' using errcode='22023'; end if;
+  if old_section is not null and old.private is distinct from new.private and exists(
+   select from public.items entry
+   where entry.household_id=new.household_id and entry.kind='homeItems' and not entry.deleted
+    and entry.data ? 'mediaEntry' and (
+     (section='mediaList' and entry.data->'mediaEntry'->>'list'=substring(new.id from 11)
+      and entry.private is distinct from new.private)
+     or (section='media' and new.private and entry.data->'mediaEntry'->>'item'=substring(new.id from 11)
+      and (not entry.private or entry.owner_id is distinct from new.owner_id))
+    )
+  ) then raise exception 'Media visibility conflicts with existing links' using errcode='23514'; end if;
   return null;
  end if;
 

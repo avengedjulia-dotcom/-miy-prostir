@@ -16645,7 +16645,8 @@ function mediaScreen(){
  const options=key=>[...new Set(mediaRows().map(row=>row.media[key]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'uk'));
  return pageHead('Медіатека','Моя медіатека','',homeButton('media-new','Додати твір'))+
   '<div class="actions">'+[['catalog','Каталог'],['history','Історія завершення'],['archive','Архів']].map(([key,label])=>homeButton('media-view',label,key)).join('')+
-  homeButton('media-list-new','Створити список')+'</div>'+
+  homeButton('media-list-new','Створити список')+
+  (list&&ownsRecord('homeItems',list)?homeButton('media-list-edit','Редагувати список',list.id):'')+'</div>'+
   '<section class="card"><form class="fgrid" data-form="media-filter">'+
   homeInput('Пошук','query',filters.query,'search')+
   homeSelect('Тип','type',Object.entries(mediaModel.types),filters.type,'Усі')+
@@ -16683,7 +16684,7 @@ function mediaEditor(row,type){
   homeInput('Назва','title',row?.title,'text','required maxlength="140"')+
   homeInput('Категорія','category',media.category,'text','maxlength="80"')+
   homeInput('Жанр','genre',media.genre,'text','maxlength="80"')+
-  (row?'':homeSelect('Видимість','scope',[['personal','Особиста'],['family','Сімейна']],'personal'))+
+  mediaScope(row)+
   '<label class="f"><span>Обкладинка (PNG, JPEG або WebP, до 1 МіБ)</span><input name="cover" type="file" accept="image/png,image/jpeg,image/webp"></label>'+
   (media.cover?'<label class="cb"><input name="removeCover" type="checkbox"> Прибрати обкладинку</label>':'')));
 }
@@ -16713,6 +16714,39 @@ function mediaSaveRows(change,close=true){
  if(close)closeModal();
  render();
  return true;
+}
+const mediaScope=row=>homeSelect('Видимість','scope',[['personal','Особиста'],['family','Сімейна']],row?.private===false?'family':'personal');
+const mediaVisibilityError='Не можна змінити видимість: наявні зв’язки мають несумісний доступ.';
+async function mediaSaveCard(row,next){
+ if(row&&row.private!==next.private){
+  const incompatible=mediaEntries().some(entry=>row.mediaList?
+   entry.mediaEntry.list===row.id&&entry.private!==next.private:
+   next.private&&entry.mediaEntry.item===row.id&&(!entry.private||!ownsRecord('homeItems',entry)));
+  if(incompatible)return homeFail(mediaVisibilityError);
+  const id='homeItems:'+row.id, snapshot=Cloud.snap[id];
+  if(Cloud.hh&&snapshot){
+   if(!navigator.onLine)return homeFail('Для зміни видимості підключіться до мережі.');
+   const profile=profileIdentity(), form=$('#modal form'), house=Cloud.hh.id;
+   if(!form||form.dataset.busy)return;
+   form.dataset.busy='1';
+   try{
+    const {data,error}=await Cloud.sb.rpc('mp_sync_items',{p_household:house,p_changes:[
+     {id,kind:'homeItems',data:next,private:next.private,deleted:false,expected:snapshot.revision}
+    ]});
+    if(profile!==profileIdentity()||house!==Cloud.hh?.id)return;
+    if(error||data?.length!==1||data[0].id!==id){
+     return homeFail(error?.message?.includes('Media visibility conflicts')?mediaVisibilityError:
+      'Не вдалося змінити видимість. Оновіть дані й повторіть спробу.');
+    }
+    Cloud.applyRow({...data[0],kind:'homeItems',data:next,owner_id:snapshot.owner||Cloud.user.id});Cloud.storeLocal();
+    closeModal();render();
+    return;
+   }catch(_){
+    return homeFail('Не вдалося змінити видимість. Перевірте з’єднання.');
+   }finally{delete form.dataset.busy}
+  }
+ }
+ mediaSaveRows(()=>{if(row)Object.assign(row,next);else S.homeItems.push(next);if(next.media)U.mediaId=next.id});
 }
 ACT['media-open']=(_,id)=>{if(mediaRow(id)){U.mediaId=id;closeModal();go('media')}};
 ACT['media-back']=()=>{U.mediaId='';render()};
@@ -16744,8 +16778,11 @@ FORMS['media-save']=async(fd,form)=>{
  }catch(_){return homeFail('Оберіть справжнє зображення PNG, JPEG або WebP до 1 МіБ.')}
  finally{delete form.dataset.busy}
  if(!form.isConnected||profile!==profileIdentity())return;
- const next={...row,id:id||uid(),title,private:row?.private??fd.get('scope')!=='family',media:{type,category,genre,cover}};
- mediaSaveRows(()=>{if(row)Object.assign(row,next);else S.homeItems.push(next);U.mediaId=next.id});
+ const media={...row?.media,type};
+ for(const [field,value] of Object.entries({category,genre,cover}))
+  if(!row||value||Object.hasOwn(media,field))media[field]=value;
+ const next={...row,id:id||uid(),title,private:fd.get('scope')!=='family',media};
+ await mediaSaveCard(row,next);
 };
 function mediaUpdatePersonal(row,data){
  const previous=mediaPersonal(row.id);
@@ -16789,13 +16826,21 @@ ACT['media-quote-remove']=(button,id)=>{
  const row=mediaRow(id),old=mediaMine(id);
  if(row&&old)mediaUpdatePersonal(row,{...old,quotes:old.quotes.filter(q=>q.id!==button.dataset.v)});
 };
-ACT['media-list-new']=()=>openModal('Створити список',utilityForm('media-list-new',
- homeInput('Назва списку','title','','text','required maxlength="140"')+
- homeSelect('Видимість','scope',[['personal','Особистий'],['family','Сімейний']],'family')));
-FORMS['media-list-new']=fd=>{
- const title=mediaText(fd,'title');
- if(fd.get('profile')!==profileIdentity()||!title||title.length>140)return;
- mediaSaveRows(()=>S.homeItems.push({id:uid(),title,private:fd.get('scope')!=='family',mediaList:true}));
+function mediaListEditor(row){
+ openModal(row?'Редагувати список':'Створити список',utilityForm('media-list-new',
+  renovationHidden('id',row?.id||'')+homeInput('Назва списку','title',row?.title||'','text','required maxlength="140"')+
+  mediaScope(row||{private:false})));
+}
+ACT['media-list-new']=()=>mediaListEditor();
+ACT['media-list-edit']=(_,id)=>{
+ const row=find(mediaLists(),id);
+ if(row&&ownsRecord('homeItems',row))mediaListEditor(row);
+};
+FORMS['media-list-new']=async(fd,form)=>{
+ const title=mediaText(fd,'title'),id=mediaText(fd,'id'),row=find(mediaLists(),id);
+ if(fd.get('profile')!==profileIdentity()||form.dataset.busy||!title||title.length>140||
+    id&&(!row||!ownsRecord('homeItems',row)))return;
+ await mediaSaveCard(row,{...row,id:id||uid(),title,private:fd.get('scope')!=='family',mediaList:true});
 };
 ACT['media-list-add']=(_,id)=>{
  const row=mediaRow(id);

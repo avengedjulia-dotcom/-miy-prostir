@@ -117,11 +117,36 @@ try {
      await form('media-quote').locator('[name=text]').fill(quote);
      await submit(form('media-quote'));
     }
+    const readPersonal=async()=>(await state()).homeItems.find(row=>row.mediaPersonal);
+    const initial=await readPersonal();
+    const [first,second]=initial.mediaPersonal.quotes;
+    assert.notEqual(first.id,second.id);
     await page.getByRole('button',{name:'Редагувати цитату',exact:true}).first().click();
     await form('media-quote').locator('[name=text]').fill('Уточнена цитата');
     await submit(form('media-quote'));
+    let expected={...initial,mediaPersonal:{...initial.mediaPersonal,quotes:[{...first,text:'Уточнена цитата'},second]}};
+    assert.deepEqual(await readPersonal(),expected);
     await button('media-quote-remove').click();
-    assert.deepEqual((await state()).homeItems.find(row=>row.mediaPersonal).mediaPersonal.quotes.map(q=>q.text),['Друга тестова цитата']);
+    expected.mediaPersonal.quotes=[second];
+    assert.deepEqual(await readPersonal(),expected);
+    for(const [rating,review] of [['4','Оновлений тестовий відгук'],['','Оновлений тестовий відгук']]){
+     await button('media-progress').click();
+     await progress.locator('[name=rating]').selectOption(rating);
+     await progress.locator('[name=review]').fill(review);
+     await submit(progress);
+     expected.mediaPersonal.rating=rating?Number(rating):null;
+     expected.mediaPersonal.review=review;
+     assert.deepEqual(await readPersonal(),expected);
+    }
+    await page.reload();
+    await button('media-open').waitFor();
+    assert.deepEqual(await readPersonal(),expected);
+    await page.locator('[data-act=media-open][data-id="'+initial.mediaPersonal.item+'"]').click();
+    await button('media-progress').click();
+    await progress.locator('[name=rating]').selectOption('5');
+    await submit(progress);
+    expected.mediaPersonal.rating=5;
+    assert.deepEqual(await readPersonal(),expected);
    }
    const saved=await state();
    const current=saved.homeItems.find(row=>row.title===title);
