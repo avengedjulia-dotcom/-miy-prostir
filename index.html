@@ -615,6 +615,7 @@ details.more summary{cursor:pointer;font-weight:700;padding:8px 0;color:var(--in
 <script src="config.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="src/stage-one.js"></script>
+<script src="src/leisure.js"></script>
 <script src="src/people-gifts.js"></script>
 <script src="src/holidays-calendar.js"></script>
 <script src="src/holiday-budget.js"></script>
@@ -1034,7 +1035,7 @@ const FORMS={
  'task-edit'(fd){const t=find(S.tasks,fd.get('id'));const n=t&&readTask(fd,t);if(!n)return;const{id,created,done,...rest}=n;updateSeries(t,n,fd.get('seriesScope'));if(!rest.series)delete t.series;Object.assign(t,rest);toast('Зміни збережено');return 1},
  sub(fd){const t=find(S.tasks,fd.get('id')),x=String(fd.get('t')||'').trim();if(!t||!x)return;t.subs=t.subs||[];t.subs.push({t:x,d:false});U.openT.add(t.id);return 1},
  event(fd){const e=readEvent(fd);if(!e)return;S.events.push({id:uid(),...e,done:false,doneY:[]});U.calSel=e.date;U.calM=e.date.slice(0,8)+'01';toast('Подію додано');return 1},
- 'event-edit'(fd){const ev=find(S.events,fd.get('id')),e=ev&&readEvent(fd);if(!e)return;Object.assign(ev,e,{private:fd.has('_pv')?e.private:!!ev.private});toast('Подію оновлено');return 1},
+ 'event-edit'(fd){const ev=find(S.events,fd.get('id')),e=ev&&readEvent(fd);if(!e)return;Object.assign(ev,e,{private:!!(ev.leisureId&&Cloud.privateRef('homeItems',ev.leisureId))||(fd.has('_pv')?e.private:!!ev.private)});toast('Подію оновлено');return 1},
  shop:addShop,
  'shop-edit'(fd){const s=find(S.shop,fd.get('id'));if(!s)return;const name=String(fd.get('name')||'').trim();if(!name){toast('Вкажіть назву','err');return}
   Object.assign(s,{name,qty:s.inventoryId?s.qty:String(fd.get('qty')||'').trim(),cat:SCAT[fd.get('cat')]?fd.get('cat'):'other',sub:String(fd.get('sub')||'').trim(),prio:PRIO[fd.get('prio')]?fd.get('prio'):'mid',price:parsePrice(fd.get('price'))});
@@ -1226,7 +1227,7 @@ ${subs.length?`<div><div class="pbar"><i style="width:${sd/subs.length*100}%"></
 <div class="tcf">${whoTag(t)||'<span></span>'}<span style="display:flex"><button class="ib" data-act="tedit" data-id="${esc(t.id)}" aria-label="Редагувати">${I.edit}</button><button class="ib del" data-act="tdel" data-id="${esc(t.id)}" aria-label="Видалити">${I.trash}</button></span></div></article>`}
 function eventRow(e,d){const done=evDone(e,d);return`<li class="row${done?' is-done':''}">${e.managedBirthday?'':chkBtn('edone',e.id,done,(done?'Зняти позначку: ':'Виконано: ')+esc(e.title),` data-d="${esc(d)}"`)}
 <div class="rb"><div class="rt">${esc(e.title)}</div><div class="meta"><span class="tag" style="background:${ECOL[e.type]||'var(--sky)'};color:#202020">${ETYPE[e.type]||'Нагадування'}</span>${e.time?`<span class="tag">${I.clock}${esc(e.time)}</span>`:''}${e.yearly?`<span class="tag">${I.repeat}Щороку</span>`:''}${e.private?`<span class="tag">${I.lock}Особиста</span>`:''}</div>${e.note?`<p class="note">${esc(e.note)}</p>`:''}
-<div class="mini">${wishBtn(e.listId)}${personRow(e.personId)?homeButton('people-open','Ідеї подарунків',e.personId):''}${(holidayEvent(e)||e.managedBirthday)?homeButton('holiday-budget-open','Бюджет свята',e.id,occurrenceCover(e,d)||d):''}${e.managedBirthday?'':gcalBtn(gcalUrl(e.title,e.date,e.time,e.note,eventRRule(e)))}</div></div>
+<div class="mini">${wishBtn(e.listId)}${e.leisureId&&leisureRow(e.leisureId)?homeButton('leisure-open','Ідея дозвілля',e.leisureId):''}${personRow(e.personId)?homeButton('people-open','Ідеї подарунків',e.personId):''}${(holidayEvent(e)||e.managedBirthday)?homeButton('holiday-budget-open','Бюджет свята',e.id,occurrenceCover(e,d)||d):''}${e.managedBirthday?'':gcalBtn(gcalUrl(e.title,e.date,e.time,e.note,eventRRule(e)))}</div></div>
 <div class="ra"><button class="ib" data-act="eedit" data-id="${esc(e.id)}" aria-label="Редагувати подію">${I.edit}</button>${e.managedBirthday?'':`<button class="ib del" data-act="edel" data-id="${esc(e.id)}" aria-label="Видалити подію">${I.trash}</button>`}</div></li>`}
 const ECOL={remind:'#7DD6F5',meet:'#FF9854',holiday:'#F5ACD7'};
 function shopRow(s){const b=s.list==='bought';return`<li class="row${b?' is-done':''}">${chkBtn('sbuy',s.id,b,(b?'Повернути до списку: ':'Куплено: ')+esc(s.name))}
@@ -2335,7 +2336,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   if(k==='log')return this.privateRef('tasks',x.tid);
   if(k==='tasks')return this.privateRef('finPay',x.payId);
   if(k==='wish'&&x.secret)return true;
-  if(k==='events'&&x.personId&&this.privateRef('homeItems',x.personId))return true;
+  if(k==='events'&&(this.privateRef('homeItems',x.personId)||this.privateRef('homeItems',x.leisureId)))return true;
   if(k==='events'||k==='wish')return this.privateRef('wishLists',x.listId);
   return false;
  },
@@ -2356,7 +2357,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   const index=bucket.findIndex(x=>x.id===id);
   if(!row.deleted){
    const data={...row.data,id};
-   if(row.kind==='homeItems'&&(data.personCard||data.giftHistory))data.private=row.private;
+   if(row.kind==='homeItems'&&(data.personCard||data.giftHistory||data.leisure))data.private=row.private;
    if(index===-1)bucket.push(data);else bucket[index]=data;
    this.snap[row.id]={revision:row.revision,fingerprint:recordFingerprint(data,row.private),private:row.private,owner:row.owner_id,homeSpace:!!data.homeType,homeChore:!!data.chore,appliance:!!(data.appliance||data.chore?.deviceId),renovation:!!data.renovation,utility:!!data.utility,mealStage:mpIsStage(data),recipeBook:!!(data.book||data.cook||data.recipeFeedback),inventory:!!(data.inventory||data.inventoryId||data.foodStockId),plant:!!(data.plant||data.chore?.plantId),pet:!!(data.pet||data.chore?.petId||data.petEventId)};
   }else{
@@ -2689,7 +2690,7 @@ const homeGroups=[['Прибирання','#DED0FC'],['Рослини','#70D4AB'
 let homeFilter='';
 const homeLinked=x=>S.tasks.filter(t=>t.homeId===x.id&&!t.private);
 const homeBtn=(act,label,id='',v='')=>`<button class="btn sm" data-act="${act}" data-id="${esc(id)}" data-v="${esc(v)}">${label}</button>`;
-V.home=()=>{const ts=S.tasks.filter(t=>t.cat==='home'&&!t.private&&!t.done&&t.due&&t.due<=today());const rows=S.homeItems.filter(x=>!x.personCard&&!x.giftHistory&&!x.homeType&&!x.renovation&&!x.utility&&!x.pet&&!x.plant&&!x.inventory&&!x.cook&&!x.recipeFeedback&&(!homeFilter||x.cat===homeFilter));return `<h2>Наш дім</h2><div class="card" style="padding:18px;background:#D4F84C;color:#202020"><b>СЬОГОДНІ ВДОМА</b><h2>${ts.length} справ потребують уваги</h2>${ts.slice(0,5).map(t=>`<p>${esc(t.title)} · ${esc(t.due)}</p>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0">${homeGroups.map(([c,color])=>`<button class="card" style="padding:16px;text-align:left;background:${color};color:#202020;border:2px solid #202020;cursor:pointer" data-act="homefilter" data-v="${esc(c)}"><b>${esc(c)}</b><p>${S.homeItems.filter(x=>x.cat===c).length} записів</p></button>`).join('')}<button class="card" style="padding:16px" data-act="homeallstock">Запаси →</button></div><div class="actions">${homeBtn('homefilter','Усі записи')}${homeBtn('homeadd','+ Додати запис','',homeFilter)}</div><h3>${esc(homeFilter||'Усі записи')}</h3>${rows.map(x=>`<div class="card" style="padding:14px;margin:10px 0">${safeImg(x.photo)?`<img alt="" src="${safeImg(x.photo)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px">`:''}<h3>${esc(x.title)}</h3><p class="sub">${esc(x.cat)} · ${esc(x.zone||'')}</p><p>${esc(x.note||'')}</p>${x.detail?`<p>${esc(x.detail)}</p>`:''}${homeLinked(x).map(t=>`<div style="margin:8px 0"><b>${esc(t.title)}</b><p class="sub">${esc(t.due||'Без дати')} ${esc(t.time||'')} · ${esc(find(S.people,t.who)?.name||'Не призначено')}</p>${homeBtn('tdone',t.done?'Відновити':'Виконано',t.id)} ${homeBtn('tedit','Редагувати справу',t.id)}</div>`).join('')}<div class="actions">${homeBtn('homecare','+ Дія / догляд',x.id)}${homeBtn('homeedit','Редагувати',x.id)}${homeBtn('homedel','Видалити',x.id)}</div></div>`).join('')||'<p class="sub">Додайте перший запис.</p>'}`};
+V.home=()=>{const ts=S.tasks.filter(t=>t.cat==='home'&&!t.private&&!t.done&&t.due&&t.due<=today());const rows=S.homeItems.filter(x=>!x.leisure&&!x.personCard&&!x.giftHistory&&!x.homeType&&!x.renovation&&!x.utility&&!x.pet&&!x.plant&&!x.inventory&&!x.cook&&!x.recipeFeedback&&(!homeFilter||x.cat===homeFilter));return `<h2>Наш дім</h2><div class="card" style="padding:18px;background:#D4F84C;color:#202020"><b>СЬОГОДНІ ВДОМА</b><h2>${ts.length} справ потребують уваги</h2>${ts.slice(0,5).map(t=>`<p>${esc(t.title)} · ${esc(t.due)}</p>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0">${homeGroups.map(([c,color])=>`<button class="card" style="padding:16px;text-align:left;background:${color};color:#202020;border:2px solid #202020;cursor:pointer" data-act="homefilter" data-v="${esc(c)}"><b>${esc(c)}</b><p>${S.homeItems.filter(x=>x.cat===c).length} записів</p></button>`).join('')}<button class="card" style="padding:16px" data-act="homeallstock">Запаси →</button></div><div class="actions">${homeBtn('homefilter','Усі записи')}${homeBtn('homeadd','+ Додати запис','',homeFilter)}</div><h3>${esc(homeFilter||'Усі записи')}</h3>${rows.map(x=>`<div class="card" style="padding:14px;margin:10px 0">${safeImg(x.photo)?`<img alt="" src="${safeImg(x.photo)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px">`:''}<h3>${esc(x.title)}</h3><p class="sub">${esc(x.cat)} · ${esc(x.zone||'')}</p><p>${esc(x.note||'')}</p>${x.detail?`<p>${esc(x.detail)}</p>`:''}${homeLinked(x).map(t=>`<div style="margin:8px 0"><b>${esc(t.title)}</b><p class="sub">${esc(t.due||'Без дати')} ${esc(t.time||'')} · ${esc(find(S.people,t.who)?.name||'Не призначено')}</p>${homeBtn('tdone',t.done?'Відновити':'Виконано',t.id)} ${homeBtn('tedit','Редагувати справу',t.id)}</div>`).join('')}<div class="actions">${homeBtn('homecare','+ Дія / догляд',x.id)}${homeBtn('homeedit','Редагувати',x.id)}${homeBtn('homedel','Видалити',x.id)}</div></div>`).join('')||'<p class="sub">Додайте перший запис.</p>'}`};
 ACT.homefilter=b=>{homeFilter=b.dataset.v||'';render()};ACT.homeallstock=()=>go('supplies');
 function homeEditor(x={},cat=''){openModal(x.id?'Редагувати запис':'Новий запис',`<form data-form="homev2" class="fgrid"><input type="hidden" name="id" value="${esc(x.id||'')}"><label class="f f-wide">Назва<input name="title" required value="${esc(x.title||'')}"></label><label class="f">Категорія<select name="cat">${homeGroups.map(([c])=>`<option${c===(x.cat||cat)?' selected':''}>${esc(c)}</option>`).join('')}</select></label><label class="f">Зона / кімната<input name="zone" value="${esc(x.zone||'')}"></label><label class="f f-wide">Фото<input type="file" name="photo" accept="image/*"></label><label class="f f-wide">Деталі (сорт, вага, модель, гарантія)<textarea name="detail">${esc(x.detail||'')}</textarea></label><label class="f f-wide">Нотатки<textarea name="note">${esc(x.note||'')}</textarea></label><button class="btn pri f-wide">Зберегти</button></form>`)}
 ACT.homeadd=b=>homeEditor({},b?.dataset.v);ACT.homeedit=(b,id)=>{const x=find(S.homeItems,id);if(x)homeEditor(x)};
@@ -4181,12 +4182,12 @@ function publicBackupData(){
  for(const kind of KINDS)copy[kind]=copy[kind].filter(row=>!row.secret&&!Cloud.isPriv(kind,row)&&!Cloud.snap[kind+':'+row.id]?.private);
  copy.finBudgets=copy.finBudgets.filter(row=>!row.holidayBudget);
  for(const wish of copy.wish)delete wish.giftPersonId;
- for(const event of copy.events)delete event.personId;
+ for(const event of copy.events){delete event.personId;delete event.leisureId}
  delete copy.prefs.productivity;
  delete copy.prefs.choreSession;
  delete copy.prefs.plantTemplates;
  delete copy.prefs.renovationContractors;
- copy.homeItems=copy.homeItems.filter(row=>!row.personCard&&!row.giftHistory&&!row.renovation&&!row.utility&&!row.pet&&!row.plant&&!row.inventory&&!row.cook&&!row.recipeFeedback);
+ copy.homeItems=copy.homeItems.filter(row=>!row.leisure&&!row.personCard&&!row.giftHistory&&!row.renovation&&!row.utility&&!row.pet&&!row.plant&&!row.inventory&&!row.cook&&!row.recipeFeedback);
  delete copy.prefs.recipeFavorites;
  delete copy.prefs.shoppingImportSources;
  delete copy.prefs.shoppingAssignmentDrafts;
@@ -4400,7 +4401,7 @@ function recordsFor(module) {
  if(module==='gifts')return peopleSearchRecords();
  return docs.concat((searchSources[module]||[]).flatMap(([kind,action,category])=>{
   const rows=(kind==='analysisScenario'?analysisScenarios().filter(row=>row.scope===(U.fscope||'all')).map(row=>({id:row.id,title:row.title,private:true})):kind==='budgetSearch'?S.finBudgets.filter(b=>b.plan&&b.status==='active').map(b=>({id:b.id,title:b.title})):kind==='reserveSearch'?allBuckets().filter(({bucket})=>bucket.status!=='archive').map(({book,bucket})=>({id:bucket.id,title:bucket.title,private:book.scope==='personal'})):kind==='events'?activeCalendarEvents():kind==='inbox'?readInbox():kind==='habits'?activeHabits():kind==='goals'?goals().filter(goal=>goal.status!=='archive'):S[kind])||[];
-  return rows.filter(row=>!row.personCard&&!row.giftHistory&&!row.pet&&!row.plant&&!row.inventory&&!row.cook&&!row.recipeFeedback&&!row.chore?.petId&&!row.chore?.plantId&&searchable(kind,row)).map(row=>{
+  return rows.filter(row=>!row.leisure&&!row.personCard&&!row.giftHistory&&!row.pet&&!row.plant&&!row.inventory&&!row.cook&&!row.recipeFeedback&&!row.chore?.petId&&!row.chore?.plantId&&searchable(kind,row)).map(row=>{
    const embedded=row.item||row;
    const title=embedded.title||embedded.name||embedded.payee||(kind==='menu'?find(S.recipes,row.recipeId)?.title:'')||row.text||row.note||row.url||TXT[row.type]||'Запис';
    const description=(kind==='finDebts'||kind==='finShared')?'':[embedded.note,embedded.text,embedded.description,embedded.sub,kind==='recipes'?[...(embedded.ingredients||[]).map(i=>i.name),...(embedded.steps||[])].join(' '):''].filter(Boolean).join(' · ');
@@ -7493,6 +7494,7 @@ adapters.recipes.search=()=>rcGlobalSearch();
 adapters.recipes.integrations=['shop','supplies'];
 adapters.shop.integrations=['supplies','fin'];
 adapters.wish.integrations=['fin','calendar','gifts'];
+adapters.leisure={render:()=>leisureScreen(),search:()=>leisureSearch(),integrations:['calendar']};
 adapters.gifts={render:()=>V.gifts(),search:()=>recordsFor('gifts'),integrations:['wish']};
 adapters.home.integrations=['tasks','calendar'];
 const modules=Stage.registry(adapters);
@@ -16507,6 +16509,109 @@ FORMS['holiday-budget-save']=fd=>{
  const before=structuredClone(S),budget={...old,id,holidayBudget:true,source,day,cur,scope,limit,wishIds,expenseIds,goalId,fundBookId:fund?.book.id||'',fundId:fund?.bucket.id||'',note:get('note'),limits:{},updated:Date.now()};
  if(old)S.finBudgets[S.finBudgets.indexOf(old)]=budget;else S.finBudgets.push(budget);
  if(homePersist(before)){closeModal();ACT['holiday-budget-view'](null,id)}
+};
+
+const leisure = window.MPLeisure;
+V.leisure = leisureScreen;
+const leisureRows = () => S.homeItems.filter(row=>row.leisure&&searchable('homeItems',row));
+const leisureRow = id => find(leisureRows(), id);
+const leisureOptions = map => Object.entries(map);
+const leisureMoney = value => value==null?'':financeLedger.input(value,'UAH');
+const leisureLabels = idea => [leisure.categories[idea.category],leisure.moods[idea.mood],leisure.seasons[idea.season],
+ idea.minutes!=null?idea.minutes+' хв':'',idea.budget!=null?leisureMoney(idea.budget)+' грн':''].filter(Boolean).join(' · ');
+function leisureSearch(){
+ return leisureRows().filter(row=>!row.archived).map(row=>({kind:'homeItems',id:row.id,title:row.title,
+  label:leisureLabels(row.leisure),description:row.note,action:'leisure-open',row}));
+}
+function leisureScreen(){
+ const row=leisureRow(U.leisureId), filters=U.leisureFilters||{};
+ if(row)return pageHead('Дозвілля',esc(row.title),'',homeButton('leisure-back','До каталогу'))+
+  '<section class="card"><p>'+esc(leisureLabels(row.leisure))+'</p><p>'+esc(row.private?'Особиста ідея':'Сімейна ідея')+
+  (row.archived?' · В архіві':'')+'</p><p class="note">'+esc(row.note||'')+'</p><div class="actions">'+
+  (!row.archived?homeButton('leisure-calendar','Додати до календаря',row.id):'')+
+  (ownsRecord('homeItems',row)?homeButton('leisure-edit','Редагувати',row.id)+homeButton('leisure-archive',row.archived?'Відновити':'Архівувати',row.id):'')+'</div></section>';
+ const rows=leisure.eligible(leisureRows(),filters,!!U.leisureArchived);
+ return pageHead('Дозвілля','Ідеї для відпочинку','',homeButton('leisure-new','Додати ідею'))+
+  '<section class="card"><form class="fgrid" data-form="leisure-filter">'+
+  homeSelect('Категорія','category',leisureOptions(leisure.categories),filters.category,'Усі категорії')+
+  homeSelect('Настрій','mood',leisureOptions(leisure.moods),filters.mood,'Будь-який')+
+  homeSelect('Сезон','season',leisureOptions(leisure.seasons),filters.season,'Будь-який')+
+  homeInput('До, хв','duration',filters.minutes,'number','min="1" max="10080"')+
+  homeInput('Бюджет до, грн','budget',leisureMoney(filters.budget),'text','inputmode="decimal"')+
+  '<div class="actions f-wide"><button class="btn pri">Застосувати</button>'+homeButton('leisure-reset','Скинути')+'</div></form></section>'+
+  '<div class="actions">'+homeButton('leisure-archive-view',U.leisureArchived?'Активні ідеї':'Архів')+
+  (!U.leisureArchived&&rows.length?homeButton('leisure-random','Випадкова ідея'):'')+'</div>'+
+  '<div class="home-grid">'+(rows.map(item=>'<article class="card"><h3>'+esc(item.title)+'</h3><p class="sub">'+
+   esc(leisureLabels(item.leisure))+'</p>'+homeButton('leisure-open','Відкрити',item.id)+'</article>').join('')||
+   '<p class="sub">'+(U.leisureArchived?'В архіві немає відповідних ідей.':'Немає ідей за цими умовами. Змініть фільтри або додайте ідею.')+'</p>')+'</div>';
+}
+function leisureEditor(row){
+ const idea=row?.leisure||{};
+ openModal(row?'Редагувати ідею':'Додати ідею',utilityForm('leisure-save',
+  renovationHidden('id',row?.id||'')+homeInput('Назва','title',row?.title,'text','required maxlength="140"')+
+  homeSelect('Категорія','category',leisureOptions(leisure.categories),idea.category||'date')+
+  homeSelect('Настрій','mood',leisureOptions(leisure.moods),idea.mood||'calm')+
+  homeSelect('Сезон','season',leisureOptions(leisure.seasons),idea.season||'any')+
+  homeInput('Тривалість, хв','duration',idea.minutes,'number','min="1" max="10080"')+
+  homeInput('Орієнтовний бюджет, грн','budget',leisureMoney(idea.budget),'text','inputmode="decimal"')+
+  homeSelect('Видимість','scope',[['personal','Особиста'],['family','Сімейна']],row?.private===false?'family':'personal')+
+  '<label class="f f-wide"><span>Нотатка</span><textarea name="note" maxlength="600">'+esc(row?.note||'')+'</textarea></label>'));
+}
+const leisureFields = fd => Object.fromEntries(['category','mood','season','duration','budget'].map(key=>[key,String(fd.get(key)||'').trim()]));
+const leisureParse = value => financeLedger.parse(value,'UAH');
+ACT['leisure-open']=(_,id)=>{if(leisureRow(id)){closeModal();U.leisureId=id;go('leisure')}};
+ACT['leisure-back']=()=>{U.leisureId='';render()};
+ACT['leisure-new']=()=>leisureEditor();
+ACT['leisure-edit']=(_,id)=>{const row=leisureRow(id);if(row&&ownsRecord('homeItems',row))leisureEditor(row)};
+ACT['leisure-archive-view']=()=>{U.leisureArchived=!U.leisureArchived;render()};
+ACT['leisure-reset']=()=>{U.leisureFilters={};render()};
+ACT['leisure-random']=()=>{
+ const row=!U.leisureArchived&&leisure.pick(leisureRows(),U.leisureFilters||{});
+ if(row)ACT['leisure-open'](null,row.id);
+};
+ACT['leisure-archive']=(_,id)=>{
+ const row=leisureRow(id);
+ if(!row||!ownsRecord('homeItems',row))return;
+ const before=structuredClone(S);
+ row.archived=!row.archived;
+ if(homePersist(before)){U.leisureArchived=row.archived;U.leisureId='';render()}
+};
+FORMS['leisure-filter']=fd=>{
+ const fields=leisureFields(fd), numeric=leisure.normalize({...fields,category:'date',mood:'calm',season:'any'},leisureParse);
+ if(!numeric)return homeFail('Перевірте бюджет і тривалість.');
+ U.leisureFilters={...fields,minutes:numeric.minutes,budget:numeric.budget};
+ render();
+};
+FORMS['leisure-save']=fd=>{
+ if(fd.get('profile')!==profileIdentity())return;
+ const id=String(fd.get('id')), row=leisureRow(id);
+ if(id&&(!row||!ownsRecord('homeItems',row)))return;
+ const title=String(fd.get('title')||'').trim(),note=String(fd.get('note')||'').trim();
+ const idea=leisure.normalize(leisureFields(fd),leisureParse),isPrivate=fd.get('scope')!=='family';
+ if(!title||title.length>140||note.length>600||!idea)return homeFail('Перевірте назву, бюджет і тривалість.');
+ if(isPrivate&&row&&!row.private&&S.events.some(event=>event.leisureId===id&&!event.private))
+  return homeFail('Спочатку зробіть пов’язані події особистими або видаліть їх.');
+ const before=structuredClone(S), updated={...row,id:id||uid(),title,note,private:isPrivate,leisure:idea};
+ if(row)Object.assign(row,updated);else S.homeItems.push(updated);
+ if(homePersist(before)){closeModal();U.leisureId=updated.id;render()}
+};
+ACT['leisure-calendar']=(_,id)=>{
+ const row=leisureRow(id);
+ if(!row||row.archived)return;
+ openModal('Додати до календаря',utilityForm('leisure-event',renovationHidden('id',id)+
+  homeInput('Дата','date',today(),'date','required'), 'Додати подію'));
+};
+FORMS['leisure-event']=fd=>{
+ if(fd.get('profile')!==profileIdentity())return;
+ const row=leisureRow(fd.get('id')),date=String(fd.get('date')||'');
+ if(!row||row.archived||!Daily.dateValid(date))return homeFail('Виберіть доступну ідею та коректну дату.');
+ const id='leisure:'+row.id+':'+date,existing=find(S.events,id)||S.events.find(event=>event.leisureId===row.id&&event.date===date);
+ if(!existing){
+  const before=structuredClone(S);
+  S.events.push({id,title:row.title,type:'meet',date,allDay:true,private:Cloud.isPriv('homeItems',row),leisureId:row.id});
+  if(!homePersist(before))return;
+ }
+ closeModal();dateForCalendar(existing?.date||date);go('calendar');render();
 };
 
 offl();route();Cloud.init();
