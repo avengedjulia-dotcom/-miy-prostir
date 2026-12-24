@@ -34,10 +34,13 @@ const period={from:'2027-04-10',to:'2027-04-11',destination:'SYNTHETIC_CITY',not
  {id:'stay-a',title:'Stay',kind:'stay',status:'confirmed',cur:'UAH',date:'2027-04-10',end:'2027-04-11'},
  {id:'pack-a',title:'Bag',kind:'packing',qty:2,packed:true},
  {id:'memory-a',title:'Memory',kind:'memory',notes:'SYNTHETIC_TRIP_MEMORY',date:'2027-04-11'}
-],refs:[{kind:'tasks',id:'trip-task'},{kind:'events',id:'trip-event'},{kind:'finTx',id:'trip-expense'},
- {kind:'finGoals',id:'trip-goal'},{kind:'finBudgets',id:'trip-budget'}]};
+],refs:[{kind:'tasks',id:'trip-task',generated:true},{kind:'events',id:'trip-event',generated:true},{kind:'finTx',id:'trip-expense'},
+ {kind:'finGoals',id:'trip-goal'},{kind:'finBudgets',id:'trip-budget'},{kind:'finReserves',id:'fund-account',bucket:'trip-fund'}]};
 sync(a,item('finSet','main',{cur:'UAH',cushionMonths:6,mode:'family',monthStart:1,onboarded:false,rates:{},ratesDate:'',th:[75,90,100]}),
  item('finAccounts','trip-account',{name:'Synthetic account',shared:true,cur:'UAH',init:90000}),
+ item('finAccounts','fund-account',{name:'Synthetic fund account',shared:true,cur:'EUR',init:3500}),
+ item('finReserves','fund-account',{accId:'fund-account',scope:'family',cur:'EUR',events:[],
+  buckets:{'trip-fund':{id:'trip-fund',title:'Synthetic fund',kind:'fund',mode:'bank',status:'active'}}}),
  item('finTx','trip-expense',{date:'2027-04-10',status:'posted',type:'expense',accId:'trip-account',cur:'UAH',amount:12000}),
  item('finGoals','trip-goal',{title:'Synthetic savings',family:true,target:30000}),
  item('finTx','trip-save',{date:'2027-04-10',status:'posted',type:'save',goalId:'trip-goal',cur:'UAH',amount:7000}),
@@ -60,6 +63,7 @@ assert.throws(()=>sync(b,update(row(trip.id),{title:'Forbidden edit'})),/Travel 
 assert.throws(()=>sync(a,update(row(trip.id),{trip:{...period,to:period.from}})),/Invalid travel entry|outside trip period/);
 assert.throws(()=>sync(a,update(row(task.id),{due:'2027-04-30'})),/Travel link would become unavailable/);
 assert.throws(()=>sync(a,update(row(event.id),{},true)),/Travel link would become unavailable/);
+assert.throws(()=>sync(a,update(row(trip.id),{private:true},true)),/Travel link unavailable/);
 assert.deepEqual(read(),saved);
 const sealed=item('homeItems','trip-sealed',{title:'SYNTHETIC_TRIP_SEALED',private:true,
  trip:{...period,items:[],refs:[{kind:'tasks',id:'private-task'}]}},true);
@@ -80,7 +84,7 @@ assert.throws(()=>sync(a,update(beforeArchive,{title:'Stale'})),/Item changed or
 if(process.env.MP_TRAVEL_PROFILE_BROWSER){
  const {verifyTravelProfiles}=await import(process.env.MP_TRAVEL_PROFILE_BROWSER);
  await verifyTravelProfiles({profiles:[a,b,d].map((actor,index)=>({actor,house,shared:index<2,personal:index===0,rows:rows(actor)})),
-  transport:(actor,name,args)=>name==='mp_finance_snapshot'?JSON.parse(snapshot(actor)):sync(actor,...args.p_changes)});
+  transport:(actor,name,args)=>name==='mp_finance_snapshot'?JSON.parse(snapshot(actor)||'null'):sync(actor,...args.p_changes)});
  assert.equal(row(trip.id).data.trip.notes,'Синтетична офлайн-правка');
  assert.equal(row(trip.id).revision,beforeArchive.revision+3);
 }

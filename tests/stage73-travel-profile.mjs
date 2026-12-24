@@ -73,6 +73,7 @@ export async function verifyTravelProfiles({profiles,transport}){
     const detail=await page.locator('#app').innerText();
     assert.match(detail,/Фактичні витрати: 120[.]00 UAH · Ліміт бюджету: 500[.]00 UAH · Залишок: 380[.]00 UAH/);
     assert.match(detail,/Накопичено · Synthetic savings · 70[.]00 UAH/);
+    assert.match(detail,/Накопичено · Synthetic fund · 35[.]00 EUR/);
     assert.equal(await page.locator('[data-act=trip-edit]').count(),personal?1:0);
    }
    if(personal){

@@ -23,7 +23,8 @@ begin
    select from public.items trip cross join lateral jsonb_array_elements(trip.data->'trip'->'refs') as links(link)
    where trip.household_id=new.household_id and trip.kind='homeItems' and not trip.deleted
     and links.link->>'kind'=new.kind and new.id=new.kind||':'||(links.link->>'id')
-    and (new.deleted or (new.private and (not trip.private or trip.owner_id is distinct from new.owner_id))
+    and (new.deleted or (links.link->>'generated'='true' and new.private is distinct from trip.private)
+     or (new.private and (not trip.private or trip.owner_id is distinct from new.owner_id))
      or (target_day is not null and target_day not between trip.data->'trip'->>'from' and trip.data->'trip'->>'to')
      or (new.kind='finReserves' and new.data->'buckets'->(links.link->>'bucket')->>'kind' is distinct from 'fund'))
   ) then raise exception 'Travel link would become unavailable' using errcode='23514'; end if;
@@ -92,6 +93,7 @@ begin
    and id=target_kind||':'||(ref->>'id') and not deleted for share;
   if not found or (target.private and (not new.private or target.owner_id is distinct from new.owner_id))
    or (actor is not null and not public.mp_exchange_visible(new.household_id,target.id))
+   or (ref->>'generated'='true' and (target_kind not in ('tasks','events') or target.private is distinct from new.private))
    or (target_kind='finTx' and (target.data->>'type' is distinct from 'expense'
       or coalesce(target.data->>'status','posted')<>'posted'))
    or (target_kind='finReserves' and target.data->'buckets'->(ref->>'bucket')->>'kind' is distinct from 'fund')

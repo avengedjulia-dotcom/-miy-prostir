@@ -7,7 +7,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = ROOT / "stage-7.3-artifacts"
 ARCHIVE = ARTIFACTS / "miy-prostir-stage73-https.zip"
-EXPECTED_DIGEST = "65225cd61f9b9e9fa8da0290218207aa9b05ebf06eba64ad20a1ecbbae8a65d5"
+EXPECTED_DIGEST = "8a6622f94942dcc17f42a5227220f9919ada6e46e8d0b58c90b157c15829ea20"
 PACKAGING = {".nojekyll": b"", "config.js": b"window.MP_CONFIG = {};\n"}
 
 

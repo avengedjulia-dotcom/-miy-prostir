@@ -16977,7 +16977,7 @@ ACT['trip-remove']=async(_,id)=>{
 };
 function tripRefAllowed(row,ref){
  const target=tripMatch(row,ref);
- if(!target)return false;
+ if(!target||ref.generated&&Cloud.isPriv(ref.kind,target.source)!==row.private)return false;
  const date=ref.kind==='tasks'?target.source.due:ref.kind==='events'?target.source.date:'';
  return !date||travel.inPeriod(date,row.trip);
 }
@@ -17135,7 +17135,7 @@ FORMS['trip-create-link']=fd=>{
  const id=uid(),entry={id,title,time,private:row.private,created:Date.now()};
  if(kind==='tasks')Object.assign(entry,{due:date,cat:'home',status:'todo',prio:'none',subs:[],done:false});
  else Object.assign(entry,{date,type:'meet',allDay:!time,done:false,doneY:[]});
- tripCommit(()=>{S[kind].push(entry);row.trip.refs.push({kind,id})});
+ tripCommit(()=>{S[kind].push(entry);row.trip.refs.push({kind,id,generated:true})});
 };
 
 for(const [form,kind,field] of [['task-edit','tasks','due'],['event-edit','events','date']]){
