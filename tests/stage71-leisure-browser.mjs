@@ -9,7 +9,12 @@ const key='miy-prostir-test-v1';
 async function checkProjections(profiles){
  const html=(await readFile('index.html','utf8')).replace('offl();route();Cloud.init();',`
  window.loadLeisureProfile=({actor,house,rows})=>{
-  Cloud.user={id:actor};Cloud.hh={id:house};Cloud.snap={};S=blank();Cloud.merge(rows);render();
+  Cloud.user={id:actor};Cloud.hh={id:house};Cloud.snap={};S=blank();Cloud.merge(rows);
+  if(window.leisureTransport){
+   CFG.financeLedger=true;Cloud.profile=Cloud.profileKey(actor,house);
+   Cloud.sb={rpc:window.leisureTransport};window.leisureSync=()=>Cloud.sync();
+  }
+  render();
  };
  window.leisurePublicBackup=publicBackupData;
  offl();route();`);
@@ -23,6 +28,10 @@ async function checkProjections(profiles){
    return route.continue();
   });
   const page=await context.newPage();
+  if(canSeePersonal&&process.env.MP_LEISURE_BRIDGE)await page.exposeFunction('leisureTransport',async(name,args)=>{
+   const response=await fetch(process.env.MP_LEISURE_BRIDGE,{method:'POST',body:JSON.stringify({name,args})});
+   return response.json();
+  });
   await page.clock.setFixedTime(new Date('2027-04-10T12:00:00Z'));
   await page.goto(new URL('#calendar',base).href);
   await page.evaluate(profile=>window.loadLeisureProfile(profile),{actor,house,rows});
@@ -36,6 +45,21 @@ async function checkProjections(profiles){
   const backup=await page.evaluate(()=>window.leisurePublicBackup());
   assert.doesNotMatch(JSON.stringify(backup),/STAGE71_PRIVATE|STAGE71_EVENT_closed/);
   assert.equal(backup.events.some(event=>event.title==='STAGE71_EVENT_shared'),canSeeFamily);
+  if(canSeePersonal&&process.env.MP_LEISURE_BRIDGE){
+   await page.goto(new URL('#leisure',base).href);
+   await page.evaluate(profile=>window.loadLeisureProfile(profile),{actor,house,rows});
+   await page.locator('[data-act=leisure-open][data-id=shared]').click();
+   await context.setOffline(true);
+   await page.locator('[data-act=leisure-edit]').click();
+   const editor=page.locator('[data-form=leisure-save]');
+   await editor.locator('[name=note]').fill('Зміна без мережі');
+   await editor.locator('button.pri').click();
+   assert.equal(await page.evaluate(()=>window.leisureSync()),false);
+   await context.setOffline(false);
+   await page.waitForFunction(()=>navigator.onLine);
+   assert.equal(await page.evaluate(()=>window.leisureSync()),true);
+   console.log('Chromium to local PostgreSQL: offline edit synchronized on reconnect');
+  }
   await context.close();
  }
  console.log('Chromium: PostgreSQL owner/member/outsider projections in calendar, global search and shared export');

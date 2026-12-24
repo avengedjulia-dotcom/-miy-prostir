@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {createServer} from 'node:http';
+import {promisify} from 'node:util';
+import {execFile,execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 
 const database=process.env.MP_WISH_DB;
@@ -67,6 +69,28 @@ console.log('PostgreSQL 16: migration replay, A/B/outsider/anon snapshots, relat
 if(process.env.MP_LEISURE_BROWSER){
  const profiles=[owner,member,outsider].map((actor,index)=>({actor,house,rows:JSON.parse(snapshot(actor)||'null')?.rows||[],
   canSeeFamily:index<2,canSeePersonal:index===0}));
- execFileSync(process.execPath,[process.env.MP_LEISURE_BROWSER],{stdio:'inherit',
-  env:{...process.env,MP_LEISURE_SNAPSHOTS:JSON.stringify(profiles)}});
+ const bridge=createServer(async(req,res)=>{
+  try{
+   let body='';
+   for await(const chunk of req)body+=chunk;
+   const {name,args}=JSON.parse(body);
+   const data=name==='mp_finance_snapshot'?JSON.parse(snapshot(owner)):
+    name==='mp_sync_items'?JSON.parse(sync(owner,...args.p_changes)):null;
+   res.end(JSON.stringify({data}));
+  }catch(error){
+   res.end(JSON.stringify({error:{message:String(error.stderr||error.message)}}));
+  }
+ });
+ await new Promise(resolve=>bridge.listen(0,'127.0.0.1',resolve));
+ try{
+  const {stdout,stderr}=await promisify(execFile)(process.execPath,[process.env.MP_LEISURE_BROWSER],{
+   env:{...process.env,MP_LEISURE_SNAPSHOTS:JSON.stringify(profiles),
+    MP_LEISURE_BRIDGE:'http://127.0.0.1:'+bridge.address().port}});
+  process.stdout.write(stdout);
+  process.stderr.write(stderr);
+  const edited=state().find(row=>row.id===family.id);
+  assert.equal(edited.data.note,'Зміна без мережі');
+  assert.equal(edited.revision,4);
+  assert.deepEqual(state().filter(row=>row.kind.startsWith('fin')),financial);
+ }finally{bridge.close()}
 }
