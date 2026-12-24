@@ -25,14 +25,15 @@ sql(undefined,"update public.items set data=jsonb_set(data,'{private}','true') w
 sync(a,item('finSet','main',{cur:'UAH',cushionMonths:6,mode:'family',monthStart:1,onboarded:false,rates:{},ratesDate:'',th:[75,90,100]}));
 sync(a,item('people','care-actor-a',{uid:a,name:'Синтетичний A'}));
 sync(b,item('people','care-actor-b',{uid:b,name:'Синтетичний B'}));
+sync(c,item('people','care-actor-c',{uid:c,name:'Синтетичний C'}));
 const initial=read();
 for(const migration of ['supabase-stage62-people-gifts.sql','supabase-stage63-holidays-calendar.sql','supabase-stage64-holiday-budget.sql','supabase-stage71-leisure.sql','supabase-stage72-media.sql','supabase-stage73-travel.sql','supabase-stage74-selfcare.sql','supabase-stage74-selfcare.sql'])
  sql(undefined,readFileSync(migration,'utf8'));
 assert.deepEqual(read(),initial);
 const product=(id,title,privateRow=false,extra={})=>item('homeItems',id,{title,private:privateRow,care:{kind:'product',...extra}},privateRow);
-const shared=product('care-family','SYNTHETIC_CARE_FAMILY',false,{opened:'2027-02-28',expires:'2028-02-29'});
+const shared=product('care-family','SYNTHETIC_CARE_FAMILY',false,{opened:'2027-02-28',expires:'2028-02-29',notes:'SYNTHETIC_SHARED_NOTES'});
 const personal=product('care-private','SYNTHETIC_CARE_PRIVATE',true,{notes:'SYNTHETIC_PRIVATE_NOTES'});
-const own=product('care-b','SYNTHETIC_CARE_B',true);
+const own=product('care-b','SYNTHETIC_CARE_B',true,{notes:'SYNTHETIC_B_NOTES'});
 const routine=item('homeItems','care-routine',{title:'SYNTHETIC_CARE_ROUTINE',private:false,
  care:{kind:'routine',period:'morning',days:[0,3],order:1,time:'07:35',product:'care-family',dayOrder:{3:2}}});
 const need=item('homeItems','care-need',{title:'SYNTHETIC_CARE_NEED',private:true,care:{kind:'need',qty:2,purchase:'care-shop'}},true);
@@ -60,7 +61,15 @@ assert.deepEqual(row(own.id),beforeB);
 const currentA=row(personal.id);
 sync(b,update(beforeB,{title:'SYNTHETIC_CARE_B_UPDATED'}));
 assert.deepEqual(row(personal.id),currentA);
-assert.throws(()=>sync(a,update(beforeA,{title:'Stale'})),/stale|revision|conflict/i);
+const staleState=read();
+const staleDraft=update(beforeA,{title:'Stale'});
+for(let attempt=0;attempt<2;attempt++){
+ assert.throws(()=>sync(a,staleDraft),/stale|revision|conflict/i);
+ assert.deepEqual(read(),staleState);
+}
+const unchangedReplay=update(beforeA,{title:'SYNTHETIC_CARE_A_UPDATED'});
+sync(a,unchangedReplay);
+assert.deepEqual(read(),staleState);
 sync(a,update(row(shared.id),{archived:true}));
 assert.equal(row(routine.id).data.care.product,'care-family');
 sync(a,update(row(shared.id),{archived:false}));
@@ -69,21 +78,29 @@ sync(a,reviseCare(row(personal.id),{},false));
 assert.match(snapshot(b),/SYNTHETIC_CARE_A_UPDATED/);
 sync(a,reviseCare(row(personal.id),{},true));
 assert.doesNotMatch(snapshot(b),/SYNTHETIC_CARE_A_UPDATED/);
-sync(a,product('care-archive-family','SYNTHETIC_ARCH_SHARED',false,{notes:'Shared'}),
- product('care-archive-private','SYNTHETIC_ARCH_PRIVATE',true,{notes:'Private'}),
+const scopeProbe=product('care-scope','SYNTHETIC_SCOPE_CONTROL',true,{brand:'Тестовий бренд',category:'Креми',
+ opened:'2027-01-01',expires:'2027-12-01',notes:'SYNTHETIC_SCOPE_NOTES',impressions:'SYNTHETIC_SCOPE_IMPRESSIONS'});
+sync(a,scopeProbe,product('care-archive-family','SYNTHETIC_ARCH_SHARED',false,{notes:'SYNTHETIC_ARCH_SHARED_NOTES'}),
+ product('care-archive-private','SYNTHETIC_ARCH_PRIVATE',true,{notes:'SYNTHETIC_ARCH_PRIVATE_NOTES'}),
  item('shop','care-shop-shared',{name:'SYNTHETIC_SHOP_SHARED',qty:'1',cat:'beauty',list:'all'}),
- item('trashItems','care-trash-family',{kind:'homeItems',item:{id:'old-care-family',title:'SYNTHETIC_CARE_TRASH_FAMILY',care:{kind:'product'}},at:1800000000000},true),
- item('trashItems','care-trash-private',{kind:'homeItems',item:{id:'old-care-private',title:'SYNTHETIC_CARE_TRASH_PRIVATE',private:true,care:{kind:'product'}},at:1800000000000},true));
+ item('trashItems','care-trash-family',{kind:'homeItems',item:{id:'old-care-family',title:'SYNTHETIC_CARE_TRASH_FAMILY',care:{kind:'product',notes:'SYNTHETIC_TRASH_FAMILY_NOTES'}},at:1800000000000},true),
+ item('trashItems','care-trash-private',{kind:'homeItems',item:{id:'old-care-private',title:'SYNTHETIC_CARE_TRASH_PRIVATE',private:true,care:{kind:'product',notes:'SYNTHETIC_TRASH_PRIVATE_NOTES'}},at:1800000000000},true));
 for(const id of ['care-archive-family','care-archive-private'])sync(a,update(row('homeItems:'+id),{archived:true}));
 if(process.env.MP_SELFCARE_PROFILE_BROWSER){
  const {verifySelfcareProfiles}=await import(process.env.MP_SELFCARE_PROFILE_BROWSER);
  await verifySelfcareProfiles({house,profiles:[a,b,c,d].map((actor,index)=>({actor,index})),read,
+  assertAnonymousDenied:()=>assert.throws(()=>snapshot(null),/permission denied/),
   transport:(actor,name,args)=>name==='mp_finance_snapshot'?JSON.parse(snapshot(actor)||'null'):sync(actor,...args.p_changes)});
 }
 const beforeRevoke=read();
 const revokedDraft=update(row(own.id),{title:'Revoked'});
+const householdKeys=actor=>JSON.parse(sql(actor,
+ "select coalesce(jsonb_agg(id order by id),'[]') from public.items where household_id="+quote(house)));
+assert.ok(householdKeys(b).includes(shared.id));
+assert.ok(rows(b).some(record=>record.id===own.id));
 sql(undefined,'delete from public.members where household_id='+quote(house)+' and user_id='+quote(b));
-assert.doesNotMatch(snapshot(b),/SYNTHETIC_CARE_FAMILY/);
+assert.equal(JSON.parse(snapshot(b)||'null'),null);
+assert.deepEqual(householdKeys(b),[]);
 assert.throws(()=>sync(b,revokedDraft),/denied|not a member|unavailable|not writable/i);
 assert.deepEqual(read(),beforeRevoke);
 assert.deepEqual(read().filter(record=>!['homeItems','shop','trashItems'].includes(record.kind)),initial.filter(record=>!['homeItems','shop','trashItems'].includes(record.kind)));

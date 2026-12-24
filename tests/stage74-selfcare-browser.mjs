@@ -4,10 +4,9 @@ import {chromium} from 'playwright-core';
 const offline=process.env.MP_SELFCARE_OFFLINE==='1';
 const base=new URL(process.env.MP_TEST_URL||'http://127.0.0.1:18978/');
 const oldHtml=execFileSync('git',['show','20f1b7f:index.html'],{encoding:'utf8',maxBuffer:4*1024*1024});
-// const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC','base64');
 const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost']});
 try{
- for(const width of (offline?[390]:[1280,390,320])){
+ for(const width of (offline||process.env.MP_SELFCARE_FOLLOWUP==='1'?[390]:[1280,390,320])){
   const context=await browser.newContext({viewport:{width,height:880},serviceWorkers:offline?'allow':'block'});
   let previous=!offline&&width===1280;
   if(!offline)await context.route('**/*',route=>{
@@ -20,6 +19,7 @@ try{
   const fixture={
    tasks:[{id:'old-task',title:'Синтетична справа',due:'2027-04-10'}],
    events:[{id:'old-event',title:'Синтетична подія',date:'2027-04-10',leisureId:'old-leisure'}],
+   shop:[{id:'existing-care-shop',name:'Наявний тестовий засіб',qty:'7',cat:'beauty',list:'all',private:true,price:31,prio:'high',sub:'Тест'}],
    stock:[{id:'old-stock',name:'Синтетичний запас',qty:'2'}],
    homeItems:[{id:'old-inventory',title:'Синтетична крупа',inventory:{group:'food',unit:'г',moves:[]}},
     {id:'old-trip',title:'Попередня подорож',trip:{from:'2027-04-10',to:'2027-04-10',items:[],refs:[]}},
@@ -90,11 +90,25 @@ try{
   assert.deepEqual(await get(other.title),other);
   await field(invalid,'opened').fill('2027-04-01');
   await submit(invalid);
+  const editedOther={...other,care:{...other.care,opened:'2027-04-01',expires:'2027-04-10'}};
   assert.match(await card(other.id).innerText(),/Сьогодні/);
+  const productEdits={title:'Тестова сироватка',brand:'Інший бренд',category:'Сироватки',
+   opened:'2027-03-03',expires:'2027-04-09',notes:'Оновлені тестові нотатки'};
   await edit(product.id);
-  await field(form('care-save'),'expires').fill('2027-04-09');
-  await field(form('care-save'),'opened').fill('2027-03-03');
+  for(const [name,value] of Object.entries(productEdits))await field(form('care-save'),name).fill(value);
   await submit(form('care-save'));
+  const {title,...productFields}=productEdits;
+  const editedProduct={...product,title,care:{...product.care,...productFields}};
+  const byId=async id=>(await rows()).find(row=>row.id===id);
+  const assertProduct=async expected=>{
+   assert.deepEqual(await byId(expected.id),expected);
+   const node=card(expected.id);
+   assert.equal(await node.locator('h3').innerText(),expected.title);
+   const {brand,category,opened,expires,notes,impressions}=expected.care;
+   for(const value of [brand+' · '+category,opened,expires,'Нотатки: '+notes,'Враження: '+impressions])
+    assert.ok((await node.innerText()).includes(value),value);
+  };
+  await assertProduct(editedProduct);
   assert.match(await card(product.id).innerText(),/Дата минула/);
   const trash=async row=>{
    await card(row.id).locator('[data-act=care-trash]').click();
@@ -103,32 +117,72 @@ try{
    assert.deepEqual((await state()).trashItems.find(entry=>entry.item.id===row.id).item,row);
   };
   await trash(await add('product',{title:'Контрольний засіб'}));
-  const schedule=[];
-  for(const period of ['morning','evening']){
+  const routine=async id=>byId(id);
+  const schedule={};
+  const ordered=day=>page.locator('[data-care-day="'+day+'"]').evaluateAll(cards=>cards.map(node=>node.dataset.careRow));
+  const assertSchedule=async()=>{
+   assert.deepEqual(await ordered(''),Object.values(schedule).flatMap(({one,two})=>[two.id,one.id]));
+   for(const day of [0,1,2,3,4,5,6]){
+    await page.locator('[data-act=care-day][data-id="'+day+'"]').click();
+    assert.deepEqual(await ordered(day),Object.values(schedule).flatMap(({one,two})=>
+     day===0?[one.id,two.id]:day===3?[one.id]:day===4?[two.id]:[]),'day '+day);
+   }
+   for(const {one,two} of Object.values(schedule)){
+    assert.deepEqual(await routine(one.id),one);
+    assert.deepEqual(await routine(two.id),two);
+    const text=await card(one.id,'').innerText();
+    for(const expected of ['Уточнений опис','Понеділок, Четвер · 08:40',editedProduct.title])
+     assert.ok(text.includes(expected),expected);
+   }
+  };
+  for(const [index,period] of ['morning','evening'].entries()){
    const one=await add('routine',{title:'Тест A '+period,description:'Перший опис',product:product.id,time:'07:25'},period,[0,2]);
    const two=await add('routine',{title:'Тест B '+period,description:'Другий опис',product:other.id},period,[0,4]);
-   const order=day=>page.locator('[data-care-day="'+day+'"]').evaluateAll((elements,ids)=>elements.map(el=>el.dataset.careRow).filter(id=>ids.includes(id)),[one.id,two.id]);
-   assert.deepEqual(await order(''),[one.id,two.id]);
+   const firstOrder=index+1;
+   assert.deepEqual(one.care,{kind:'routine',period,description:'Перший опис',product:product.id,time:'07:25',days:[0,2],order:firstOrder});
+   assert.deepEqual(two.care,{kind:'routine',period,description:'Другий опис',product:other.id,time:'',days:[0,4],order:firstOrder+1});
+   assert.deepEqual((await ordered('')).slice(-2),[one.id,two.id]);
+   await page.locator('[data-act=care-day][data-id="0"]').click();
+   assert.deepEqual(await ordered(0),[...Object.values(schedule).flatMap(({one,two})=>[one.id,two.id]),one.id,two.id]);
+   for(const [day,expected] of [[2,[one.id]],[3,Object.values(schedule).map(({one})=>one.id)],
+    [4,[...Object.values(schedule).map(({two})=>two.id),two.id]]]){
+    await page.locator('[data-act=care-day][data-id="'+day+'"]').click();
+    assert.deepEqual(await ordered(day),expected,'original day '+day);
+   }
+   await page.locator('[data-act=care-day][data-id="0"]').click();
    await card(two.id,'').locator('[data-act=care-up]').click();
-   assert.deepEqual(await order(''),[two.id,one.id]);
+   assert.deepEqual((await ordered('')).slice(-2),[two.id,one.id]);
    await card(one.id,'0').locator('[data-act=care-up]').click();
-   assert.deepEqual(await order('0'),[one.id,two.id]);
+   assert.deepEqual((await ordered(0)).slice(-2),[one.id,two.id]);
    await edit(one.id,'');
    await field(form('care-save'),'time').fill('08:40');
    await field(form('care-save'),'description').fill('Уточнений опис');
    await form('care-save').locator('[name=days][value="2"]').uncheck();
    await form('care-save').locator('[name=days][value="3"]').check();
    await submit(form('care-save'));
-   assert.deepEqual((await get(one.title)).care.days,[0,3]);
-   assert.equal((await get(one.title)).care.time,'08:40');
-   assert.equal((await get(one.title)).care.description,'Уточнений опис');
    await trash(await add('routine',{title:'Контрольна процедура '+period},period));
-   schedule.push(one);
+   schedule[period]={one:{...one,care:{...one.care,days:[0,3],time:'08:40',description:'Уточнений опис',dayOrder:{0:firstOrder-2}}},
+    two:{...two,care:{...two.care,order:firstOrder-1}}};
+   await assertSchedule();
   }
+  const eveningBefore=[await routine(schedule.evening.one.id),await routine(schedule.evening.two.id)];
+  await edit(schedule.morning.one.id,'');
+  await field(form('care-save'),'description').fill('Ранковий опис після звірки');
+  await submit(form('care-save'));
+  assert.deepEqual([await routine(schedule.evening.one.id),await routine(schedule.evening.two.id)],eveningBefore);
+  await edit(schedule.morning.one.id,'');
+  await field(form('care-save'),'description').fill('Уточнений опис');
+  await submit(form('care-save'));
+  await assertSchedule();
   const need=await add('need',{title:'Тестова покупка',qty:'2'});
+  assert.deepEqual(need.care,{kind:'need',qty:2});
   await edit(need.id);await field(form('care-save'),'qty').fill('4');await submit(form('care-save'));
-  const transfer=async()=>{
+  const editedNeed={...need,care:{kind:'need',qty:4}};
+  assert.deepEqual(await byId(need.id),editedNeed);
+  assert.match(await card(need.id).innerText(),/Кількість: 4/);
+  const transfer=async existing=>{
    await card(need.id).locator('[data-act=care-shop]').click();
+   if(existing)await field(form('care-shop'),'purchase').selectOption(existing);
    await submit(form('care-shop'));
   };
   await transfer();
@@ -146,19 +200,55 @@ try{
   assert.equal(await page.locator('[data-form=shop-edit] [name=name]').inputValue(),need.title);
   await page.keyboard.press('Escape');
   await trash(await add('need',{title:'Контроль для кошика',qty:'1'}));
-  const current=await get(product.title);
-  await card(product.id).locator('[data-act=care-archive]').click();
-  for(const item of schedule)assert.match(await card(item.id,'').innerText(),/Засіб недоступний або в архіві/);
-  await button('care-archive-view').click();
-  await card(product.id).locator('[data-act=care-archive]').click();
-  assert.deepEqual(await get(product.title),{...current,archived:false});
-  await button('care-archive-view').click();
-  assert.equal((await get(schedule[0].title)).care.product,product.id);
+  const shopsBefore=(await state()).shop;
+  const existing=shopsBefore.find(row=>row.id==='existing-care-shop');
+  assert.deepEqual(existing,fixture.shop[0]);
+  await card(need.id).locator('[data-act=care-detach]').click();
+  for(let attempt=0;attempt<2;attempt++){
+   assert.deepEqual(await byId(need.id),editedNeed);
+   await transfer(existing.id);
+   assert.deepEqual(await byId(need.id),{...editedNeed,care:{...editedNeed.care,purchase:existing.id}});
+   assert.deepEqual((await state()).shop,shopsBefore);
+   await card(need.id).locator('[data-act=care-detach]').click();
+  }
+  await transfer(existing.id);
+  const archivedRoutine=schedule.morning.one;
+  for(const [target,expected] of [[editedProduct,editedProduct],[archivedRoutine,archivedRoutine]]){
+   const cardBefore=await rows();
+   await card(target.id).locator('[data-act=care-archive]').click();
+   assert.deepEqual(await rows(),cardBefore.map(row=>row.id===target.id?{...row,archived:true}:row));
+   if(target.id===editedProduct.id){
+    for(const {one} of Object.values(schedule))assert.match(await card(one.id,'').innerText(),/Засіб недоступний або в архіві/);
+   }else assert.equal(await page.locator('[data-care-row="'+target.id+'"]').count(),0);
+   await button('care-archive-view').click();
+   await card(target.id).locator('[data-act=care-archive]').click();
+   assert.deepEqual(await byId(target.id),{...expected,archived:false});
+   assert.deepEqual(await rows(),cardBefore.map(row=>row.id===target.id?{...row,archived:false}:row));
+   assert.deepEqual((await state()).shop,shopsBefore);
+   await button('care-archive-view').click();
+  }
+  schedule.morning.one={...archivedRoutine,archived:false};
+  const assertFinal=async()=>{
+   await assertProduct({...editedProduct,archived:false});
+   assert.deepEqual(await byId(other.id),editedOther);
+   assert.equal(await card(other.id).locator('h3').innerText(),editedOther.title);
+   assert.match(await card(other.id).innerText(),/Відкриття: 2027-04-01 · Термін: 2027-04-10 · Сьогодні/);
+   await assertSchedule();
+   assert.deepEqual(await byId(need.id),{...editedNeed,care:{...editedNeed.care,purchase:existing.id}});
+   assert.match(await card(need.id).innerText(),/Пов’язано з покупкою · Наявний тестовий засіб/);
+   assert.deepEqual((await state()).shop,shopsBefore);
+  };
+  await assertFinal();
   const beforeReload=await rows();
   await page.reload();
+  if(offline)assert.equal(await page.evaluate(()=>navigator.onLine),false);
   assert.deepEqual(await rows(),beforeReload);
-  await card(schedule[0].id,'').locator('[data-act=care-detach]').click();
-  assert.equal((await get(schedule[0].title)).care.product,undefined);
+  await assertFinal();
+  if(!offline&&process.env.MP_SELFCARE_FOLLOWUP!=='1'){
+   const routineId=schedule.morning.one.id;
+   await card(routineId,'').locator('[data-act=care-detach]').click();
+   assert.equal((await byId(routineId)).care.product,undefined);
+  }
   const after=await state();
   for(const key of ['finTx','finAccounts','finGoals','finReserves','finBudgets','stock'])
    assert.deepEqual(after[key],before[key],key);
