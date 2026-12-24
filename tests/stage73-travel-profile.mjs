@@ -15,6 +15,15 @@ export async function verifyTravelProfiles({profiles,transport,read}){
  window.tripBackup=()=>ACT['daily-backup']();
  window.tripDecode=(data,password)=>Daily.decodeBackup(data,password);
  offl();route();`);
+ const financialIds={
+  finTx:{family:['trip-expense','trip-save'],personal:['private-expense','private-save','private-shared-goal']},
+  finGoals:{family:['trip-goal'],personal:['private-goal']},
+  finReserves:{family:['fund-account'],personal:['private-fund']},
+  finAccounts:{family:['trip-account','fund-account'],personal:['private-account','private-fund']}
+ };
+ const allTripIds=['trip-shared','trip-private','trip-full-private','trip-sealed','trip-arch-shared','trip-arch-private','trip-b'];
+ const memoryImage=page=>page.locator('[data-trip-section=memory] img');
+ const memoryNotes=page=>page.locator('[data-trip-section=memory] .note');
  const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
  try{
   for(const {actor,house,shared,personal,rows} of profiles){
@@ -78,13 +87,30 @@ export async function verifyTravelProfiles({profiles,transport,read}){
    const encrypted=await readFile(await download.path(),'utf8');
    assert.doesNotMatch(encrypted,/SYNTHETIC_TRIP_/);
    const restored=await page.evaluate(({encrypted,password})=>window.tripDecode(encrypted,password),{encrypted,password});
+   for(const [kind,{family,personal:privateIds}] of Object.entries(financialIds)){
+    const allowed=[...(shared?family:[]),...(personal?privateIds:[])].sort();
+    const ids=[...family,...privateIds];
+    const snapshot=rows.filter(row=>row.kind===kind&&ids.includes(row.data?.id));
+    const actual=restored.state[kind].filter(row=>ids.includes(row.id)).sort((a,b)=>a.id.localeCompare(b.id));
+    assert.deepEqual(snapshot.map(row=>row.data.id).sort(),allowed,kind+' snapshot');
+    assert.deepEqual(actual.map(row=>row.id),allowed,kind+' backup');
+    assert.deepEqual(actual,snapshot.map(row=>row.data).sort((a,b)=>a.id.localeCompare(b.id)),kind+' values');
+   }
    const controlIds=['trip-task','trip-event','full-private-task','private-event','trip-expense','private-expense','trip-goal','private-goal','fund-account','private-fund','trip-trash'];
    for(const kind of ['tasks','events','finTx','finGoals','finReserves','trashItems']){
     const expected=rows.filter(row=>row.kind===kind&&controlIds.includes(row.data?.id)).map(row=>row.data.id).sort();
     const actual=restored.state[kind].filter(row=>controlIds.includes(row.id)).map(row=>row.id).sort();
     assert.deepEqual(actual,expected,kind);
    }
+   if(!shared){
+    assert.ok(!rows.some(row=>allTripIds.includes(row.data?.id)));
+    assert.equal(await memoryImage(page).count(),0);
+   }
    const tripRows=restored.state.homeItems.filter(row=>row.trip).sort((a,b)=>a.id.localeCompare(b.id));
+   for(const id of ['trip-private','trip-full-private','trip-sealed','trip-arch-private']){
+    assert.equal(rows.some(row=>row.id==='homeItems:'+id),personal,id+' snapshot');
+    assert.equal(tripRows.some(row=>row.id===id),personal,id+' backup');
+   }
    assert.deepEqual(tripRows,rows.filter(row=>row.data?.trip).map(row=>({...row.data,private:row.private})).sort((a,b)=>a.id.localeCompare(b.id)));
    await page.keyboard.press('Escape');
    if(personal){
@@ -107,6 +133,12 @@ export async function verifyTravelProfiles({profiles,transport,read}){
    }
    if(personal){
     await page.locator('[data-act=trip-open][data-id=trip-full-private]').click();
+    const source=rows.find(row=>row.id==='homeItems:trip-full-private').data.trip;
+    assert.equal(await memoryImage(page).getAttribute('src'),source.items[0].photo);
+    assert.equal(await memoryNotes(page).innerText(),'SYNTHETIC_PRIVATE_MEMORY');
+    await page.getByText('SYNTHETIC_PRIVATE_NOTES',{exact:true}).waitFor();
+    const familyPhoto=rows.find(row=>row.id==='homeItems:trip-shared').data.trip.items.find(item=>item.kind==='memory').photo;
+    assert.notEqual(source.items[0].photo,familyPhoto);
     const text=await page.locator('#app').innerText();
     assert.match(text,/Фактичні витрати: 13[.]00 UAH/);
     assert.match(text,/SYNTHETIC_PRIVATE_GOAL · 27[.]00 UAH/);
@@ -115,7 +147,13 @@ export async function verifyTravelProfiles({profiles,transport,read}){
    }
    if(shared){
     await page.locator('[data-act=trip-open][data-id=trip-shared]').click();
+    const source=rows.find(row=>row.id==='homeItems:trip-shared').data.trip;
+    assert.equal(await memoryImage(page).count(),1);
+    assert.equal(await memoryImage(page).getAttribute('src'),source.items.find(item=>item.kind==='memory').photo);
+    assert.equal(await memoryNotes(page).innerText(),'SYNTHETIC_TRIP_MEMORY');
+    await page.getByText('SYNTHETIC_SHARED_NOTES',{exact:true}).waitFor();
     const detail=await page.locator('#app').innerText();
+    assert.doesNotMatch(detail,/SYNTHETIC_PRIVATE_/);
     assert.match(detail,/Фактичні витрати: 120[.]00 UAH · Ліміт бюджету: 500[.]00 UAH · Залишок: 380[.]00 UAH/);
     assert.match(detail,/Накопичено · Synthetic savings · 70[.]00 UAH/);
     assert.match(detail,/Накопичено · Synthetic fund · 35[.]00 EUR/);

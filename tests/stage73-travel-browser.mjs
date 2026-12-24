@@ -46,36 +46,13 @@ try{
    for(const kind of Object.keys(fixture))assert.deepEqual(after[kind],before[kind],kind);
   }
   const balance=()=>page.evaluate(()=>Object.fromEntries(window.__mpFin.S.finAccounts.map(account=>[account.id,window.__mpFin.accBal(account)])));
-  const financeBefore=await state();
-  assert.deepEqual(await balance(),{account:80000,'fund-account':2000});
-  for(const [id,term,previousAmount,amount] of [['expense','Синтетична витрата',10000,'120'],['saving','Синтетична ціль',5000,'70'],['fund-deposit','Синтетичне поповнення',2000,'35']]){
-   const previous=financeBefore.finTx.find(row=>row.id===id);
-   assert.equal(previous.amount,previousAmount);
-   await page.locator('#q').fill(term);
-   await page.locator('#sres [data-act=stage-search-open]').click();
-   const tx=page.locator('[data-form=tx]');
-   assert.equal(await tx.locator('[name=id]').inputValue(),id);
-   await tx.locator('[name=amount]').fill(amount);
-   await tx.locator('button.pri').click();
-   await tx.waitFor({state:'hidden'});
-   const saved=(await state()).finTx.find(row=>row.id===id);
-   assert.equal(saved.id,id);
-   assert.equal(saved.amount,Number(amount)*100);
-   assert.equal(saved.status,'posted');
-   for(const key of ['type','date','cur','payee'])assert.equal(saved[key],previous[key]);
-   if(previous.accId)assert.equal(saved.accId,previous.accId);
-   if(previous.goalId)assert.equal(saved.goalId,previous.goalId);
-  }
-  assert.deepEqual((await state()).finTx.map(row=>row.id),financeBefore.finTx.map(row=>row.id));
-  assert.deepEqual(await balance(),{account:78000,'fund-account':3500});
-  const settledBalances=await balance();
   await page.goto(new URL('#all',base).href);
   await page.locator('#app a[href="#trips"]').click();
   const button=action=>page.locator('[data-act='+action+']:visible').first();
   const field=(form,name)=>form.locator('[name='+name+']');
   const form=name=>page.locator('[data-form='+name+']');
   const submit=async target=>{await target.locator('button.pri').click();await target.waitFor({state:'hidden'})};
-  const before=await state(), read=async()=>(await state()).homeItems.find(row=>row.trip);
+  const beforeTrip=await state(), read=async()=>(await state()).homeItems.find(row=>row.trip);
   await button('trip-new').click();
   const trip=form('trip-save');
   await field(trip,'title').fill('Сімейна тестова подорож');
@@ -194,11 +171,51 @@ try{
   await editPart(ticket,{endTime:'10:30',notes:'Уточнений квиток'});
   await editPart(stay,{location:'Адреса готелю',notes:'Уточнене житло'});
   for(const kind of ['booking','ticket','stay'])await removeControl(kind,'Зайвий '+kind);
-  const rendered=await page.locator('#app').innerText();
-  assert.match(rendered,/План бронювань: 100[.]00 UAH · Фактичні витрати: 120[.]00 UAH · Ліміт бюджету: 500[.]00 UAH · Залишок: 380[.]00 UAH/);
-  assert.match(rendered,/План бронювань: 25[.]00 EUR/);
-  assert.match(rendered,/Накопичено · Мета подорожі · 70[.]00 UAH/);
-  assert.match(rendered,/Накопичено · Резерв подорожі · 35[.]00 EUR/);
+  const financeBefore=await state();
+  for(const key of ['finTx','finAccounts','finBudgets','finGoals','finReserves','stock'])assert.deepEqual(financeBefore[key],beforeTrip[key],key);
+  const linked=await read();
+  assert.equal(linked.id,start.id);
+  assert.deepEqual(linked.trip.items.filter(item=>item.expense==='expense').map(item=>item.id),[booking.id,ticket.id]);
+  assert.deepEqual(linked.trip.refs.filter(ref=>ref.kind==='finTx'),[{kind:'finTx',id:'expense'}]);
+  const assertSummary=async(actual,left,savings,fund)=>{
+   const rendered=await page.locator('#app').innerText();
+   assert.ok(rendered.includes('План бронювань: 100.00 UAH · Фактичні витрати: '+actual+'.00 UAH · Ліміт бюджету: 500.00 UAH · Залишок: '+left+'.00 UAH'));
+   assert.ok(rendered.includes('План бронювань: 25.00 EUR'));
+   assert.ok(rendered.includes('Накопичено · Мета подорожі · '+savings+'.00 UAH'));
+   assert.ok(rendered.includes('Накопичено · Резерв подорожі · '+fund+'.00 EUR'));
+  };
+  await assertSummary(100,400,50,20);
+  let summary=[100,400,50,20];
+  assert.deepEqual(await balance(),{account:80000,'fund-account':2000});
+  for(const [id,term,previousAmount,amount] of [['expense','Синтетична витрата',10000,'120'],['saving','Синтетична ціль',5000,'70'],['fund-deposit','Синтетичне поповнення',2000,'35']]){
+   const previous=financeBefore.finTx.find(row=>row.id===id);
+   assert.equal(previous.amount,previousAmount);
+   await page.locator('#q').fill(term);
+   await page.locator('#sres [data-act=stage-search-open]').click();
+   const tx=page.locator('[data-form=tx]');
+   assert.equal(await tx.locator('[name=id]').inputValue(),id);
+   await tx.locator('[name=amount]').fill(amount);
+   await tx.locator('button.pri').click();
+   await tx.waitFor({state:'hidden'});
+   const saved=(await state()).finTx.find(row=>row.id===id);
+   assert.equal(saved.id,id);
+   assert.equal(saved.amount,Number(amount)*100);
+   assert.equal(saved.status,'posted');
+   for(const key of ['type','date','cur','payee'])assert.equal(saved[key],previous[key]);
+   if(previous.accId)assert.equal(saved.accId,previous.accId);
+   if(previous.goalId)assert.equal(saved.goalId,previous.goalId);
+   await page.goto(new URL('#trips',base).href);
+   await page.getByRole('heading',{name:start.title,exact:true}).waitFor();
+   assert.deepEqual(await read(),linked);
+   if(id==='expense')summary=[120,380,50,20];
+   else if(id==='saving')summary=[120,380,70,20];
+   else summary=[120,380,70,35];
+   await assertSummary(...summary);
+  }
+  assert.deepEqual((await state()).finTx.map(row=>row.id),financeBefore.finTx.map(row=>row.id));
+  assert.deepEqual(await balance(),{account:78000,'fund-account':3500});
+  const settledBalances=await balance();
+  const before=await state();
   for(const [kind,title,date,time] of [['tasks','Підготувати маршрут','2027-04-10','09:15'],['events','Початок подорожі','2027-04-11','11:30']]){
    let original;
    for(let round=0;round<2;round++){

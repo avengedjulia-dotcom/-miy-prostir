@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
 const url=new URL(process.env.MP_TRAVEL_OFFLINE_URL||'http://127.0.0.1:18981/');
 assert.ok(['127.0.0.1','localhost'].includes(url.hostname));
-const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost']});
 try{
  const context=await browser.newContext();
  const page=await context.newPage();
@@ -52,21 +52,40 @@ try{
  }
  for(const item of controls)await entry(item.id,'trip-part-remove').click();
  await entry(bag.id,'trip-pack').click();
+ function assertExact(row){
+  assert.equal(row.id,first.id);
+  assert.equal(row.trip.notes,'Офлайн нотатка');
+  assert.deepEqual([row.trip.from,row.trip.to],['2027-04-10','2027-04-12']);
+  assert.deepEqual(row.trip.items.map(item=>item.id),[route2.id,route1.id,day1.id,day2.id,bag.id]);
+  assert.deepEqual(row.trip.items.filter(item=>item.kind==='days').map(item=>[item.id,item.date,item.route]),
+   [[day1.id,'2027-04-10',route1.id],[day2.id,'2027-04-11',route2.id]]);
+  for(const id of [route1.id,day1.id,bag.id])assert.equal(row.trip.items.find(item=>item.id===id).notes,'Уточнення без мережі');
+  const packed=row.trip.items.find(item=>item.id===bag.id);
+  assert.equal(packed.qty,2);
+  assert.equal(packed.packed,true);
+  for(const control of controls)assert.ok(!row.trip.items.some(item=>item.id===control.id||item.title===control.title));
+ }
  const offline=await state();
- assert.deepEqual(offline.trip.items.map(item=>item.id),[route2.id,route1.id,day1.id,day2.id,bag.id]);
- assert.deepEqual(offline.trip.items.filter(item=>item.kind==='days').map(item=>[item.id,item.date,item.route]),
-  [[day1.id,'2027-04-10',route1.id],[day2.id,'2027-04-11',route2.id]]);
+ assertExact(offline);
+ await page.reload();
+ await button('trip-open').click();
+ assertExact(await state());
+ assert.deepEqual(await state(),offline);
  await button('trip-archive').click();
+ assertExact(await state());
+ assert.deepEqual(await state(),{...offline,archived:true});
  await page.reload();
  await button('trip-archives').click();
  await button('trip-open').click();
+ assertExact(await state());
+ assert.deepEqual(await state(),{...offline,archived:true});
  await button('trip-archive').click();
  const restored=await state();
- assert.equal(restored.id,first.id);
- assert.equal(restored.trip.notes,'Офлайн нотатка');
+ assertExact(restored);
  assert.deepEqual(restored,{...offline,archived:false});
  await page.reload();
  await button('trip-open').waitFor();
+ assertExact(await state());
  assert.deepEqual(await state(),restored);
  console.log('Chromium ZIP offline: offline route, days and packing CRUD, order, dates, links, archive and reload');
 }finally{await browser.close()}

@@ -26,7 +26,7 @@ const initial=read();
 for(const migration of ['supabase-stage71-leisure.sql','supabase-stage72-media.sql','supabase-stage73-travel.sql','supabase-stage73-travel.sql'])
  sql(undefined,readFileSync(migration,'utf8'));
 assert.deepEqual(read(),initial);
-const period={from:'2027-04-10',to:'2027-04-11',destination:'SYNTHETIC_CITY',notes:'',items:[
+const period={from:'2027-04-10',to:'2027-04-11',destination:'SYNTHETIC_CITY',notes:'SYNTHETIC_SHARED_NOTES',items:[
  {id:'route-a',title:'Stop A',kind:'route'},{id:'day-a',title:'First day',kind:'days',route:'route-a',date:'2027-04-10'},
  {id:'day-b',title:'Second day',kind:'days',date:'2027-04-11'},{id:'place-a',title:'Test place',kind:'places',route:'route-a',day:'day-b'},
  {id:'booking-a',title:'Booking',kind:'booking',status:'confirmed',cur:'UAH',cost:10000,expense:'trip-expense'},
