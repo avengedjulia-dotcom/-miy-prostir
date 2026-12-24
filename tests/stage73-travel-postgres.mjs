@@ -45,12 +45,35 @@ sync(a,item('finSet','main',{cur:'UAH',cushionMonths:6,mode:'family',monthStart:
  item('finGoals','trip-goal',{title:'Synthetic savings',family:true,target:30000}),
  item('finTx','trip-save',{date:'2027-04-10',status:'posted',type:'save',goalId:'trip-goal',cur:'UAH',amount:7000}),
  item('finBudgets','trip-budget',{title:'Synthetic budget',plan:true,scope:'family',cur:'UAH',limit:50000,from:'2027-04-01',to:'2027-04-30'}));
+const sharedPhoto='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
+const privatePhoto='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC';
+period.items.find(item=>item.kind==='memory').photo=sharedPhoto;
+sync(a,item('finAccounts','private-account',{name:'Private UAH',shared:false,cur:'UAH',init:20000},true),
+ item('finAccounts','private-fund',{name:'Private EUR',shared:false,cur:'EUR',init:1900},true),
+ item('finReserves','private-fund',{accId:'private-fund',scope:'personal',cur:'EUR',events:[],
+  buckets:{'private-bucket':{id:'private-bucket',title:'SYNTHETIC_PRIVATE_FUND',kind:'fund',mode:'bank',status:'active',target:0,restore:true}}},true),
+ item('finGoals','private-goal',{title:'SYNTHETIC_PRIVATE_GOAL',family:false,target:10000},true),
+ item('finTx','private-expense',{date:period.from,status:'posted',type:'expense',accId:'private-account',cur:'UAH',amount:1300,payee:'SYNTHETIC_PRIVATE_EXPENSE'},true),
+ item('finTx','private-save',{date:period.from,status:'posted',type:'save',goalId:'private-goal',cur:'UAH',amount:2700},true),
+ item('finTx','private-shared-goal',{date:period.from,status:'posted',type:'save',goalId:'trip-goal',cur:'UAH',amount:2300,scope:'personal'},true));
 const finance=read().filter(row=>row.kind.startsWith('fin'));
 const trip=item('homeItems','trip-shared',{title:'SYNTHETIC_TRIP_SHARED',private:false,trip:period});
 const task=item('tasks','trip-task',{title:'Synthetic task',due:period.from});
 const event=item('events','trip-event',{title:'Synthetic event',date:period.to,type:'meet'});
 const personal=item('homeItems','trip-private',{title:'SYNTHETIC_TRIP_PRIVATE',private:true,trip:{...period,items:[],refs:[]}},true);
 sync(a,trip,task,event,personal);
+const fullPrivate=item('homeItems','trip-full-private',{title:'SYNTHETIC_PRIVATE_FULL',private:true,
+ trip:{...period,notes:'SYNTHETIC_PRIVATE_NOTES',items:[
+  {id:'private-memory',title:'Private photo',kind:'memory',notes:'SYNTHETIC_PRIVATE_MEMORY',date:period.from,photo:privatePhoto}
+ ],refs:[{kind:'tasks',id:'full-private-task',generated:true},{kind:'events',id:'private-event',generated:true},
+  {kind:'finTx',id:'private-expense'},{kind:'finGoals',id:'private-goal'},{kind:'finReserves',id:'private-fund',bucket:'private-bucket'}]}},true);
+const bTrip=item('homeItems','trip-b',{title:'SYNTHETIC_B_TRIP',private:true,trip:{...period,items:[],refs:[]}},true);
+sync(a,fullPrivate,item('tasks','full-private-task',{title:'SYNTHETIC_PRIVATE_TASK',due:period.from,private:true},true),
+ item('events','private-event',{title:'SYNTHETIC_PRIVATE_EVENT',date:period.to,type:'meet',private:true},true),
+ item('homeItems','trip-arch-shared',{...trip.data,title:'SYNTHETIC_ARCH_SHARED',archived:true,trip:{...period,items:period.items.filter(item=>item.kind==='memory'),refs:[]}}),
+ item('homeItems','trip-arch-private',{...fullPrivate.data,title:'SYNTHETIC_ARCH_PRIVATE',archived:true},true),
+ item('trashItems','trip-trash',{kind:'homeItems',item:{...fullPrivate.data,id:'trashed-trip',title:'SYNTHETIC_PRIVATE_TRASH'},at:1800000000000},true));
+sync(b,bTrip);
 const saved=read();
 sync(a,trip,task,event,personal);
 assert.deepEqual(read(),saved);
@@ -76,6 +99,17 @@ assert.match(snapshot(b),/SYNTHETIC_TRIP_PRIVATE/);
 assert.doesNotMatch(snapshot(d),/SYNTHETIC_TRIP_PRIVATE/);
 sync(a,update(row(personal.id),{private:true},true));
 assert.doesNotMatch(snapshot(b),/SYNTHETIC_TRIP_PRIVATE/);
+const beforeDetach=read(),sourceTask=row(task.id),sourceTrip=row(trip.id);
+assert.throws(()=>sync(a,{...update(sourceTask),deleted:true,data:{}}),/Travel link would become unavailable/);
+assert.deepEqual(read(),beforeDetach);
+sync(a,update(sourceTrip,{trip:{...period,refs:period.refs.filter(ref=>ref.id!=='trip-task')}}));
+assert.deepEqual(row(task.id),sourceTask);
+sync(a,{...update(sourceTask),deleted:true,data:{}});
+assert.equal(row(task.id).deleted,true);
+assert.deepEqual(row(trip.id).data.trip.refs,period.refs.filter(ref=>ref.id!=='trip-task'));
+sync(a,item('tasks','trip-task',sourceTask.data,false,row(task.id).revision));
+sync(a,update(row(trip.id),{trip:period}));
+assert.deepEqual(row(task.id).data,sourceTask.data);
 const beforeArchive=row(trip.id);
 sync(a,update(beforeArchive,{archived:true}));
 sync(a,update(row(trip.id),{archived:false}));
@@ -83,7 +117,7 @@ assert.deepEqual(row(trip.id).data,{...beforeArchive.data,archived:false});
 assert.throws(()=>sync(a,update(beforeArchive,{title:'Stale'})),/Item changed or is no longer writable/);
 if(process.env.MP_TRAVEL_PROFILE_BROWSER){
  const {verifyTravelProfiles}=await import(process.env.MP_TRAVEL_PROFILE_BROWSER);
- await verifyTravelProfiles({profiles:[a,b,d].map((actor,index)=>({actor,house,shared:index<2,personal:index===0,rows:rows(actor)})),
+ await verifyTravelProfiles({profiles:[a,b,c,d].map((actor,index)=>({actor,house,shared:index<3,personal:index===0,rows:rows(actor)})),read,
   transport:(actor,name,args)=>name==='mp_finance_snapshot'?JSON.parse(snapshot(actor)||'null'):sync(actor,...args.p_changes)});
  assert.equal(row(trip.id).data.trip.notes,'Синтетична офлайн-правка');
  assert.equal(row(trip.id).revision,beforeArchive.revision+3);

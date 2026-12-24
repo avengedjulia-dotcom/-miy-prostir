@@ -6,6 +6,7 @@ const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['-
 try{
  const context=await browser.newContext();
  const page=await context.newPage();
+ await page.clock.setFixedTime(new Date('2027-04-10T12:00:00Z'));
  await page.goto(new URL('#trips',url).href);
  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
  await context.setOffline(true);
@@ -17,6 +18,7 @@ try{
  const trip=form('trip-save');
  await trip.locator('[name=title]').fill('Подорож без мережі');
  await trip.locator('[name=destination]').fill('Тестове місце');
+ await trip.locator('[name=to]').fill('2027-04-12');
  await submit(trip);
  const first=await state();
  await page.reload();
@@ -24,11 +26,36 @@ try{
  await button('trip-edit').click();
  await trip.locator('[name=notes]').fill('Офлайн нотатка');
  await submit(trip);
- await page.locator('[data-trip-section=packing] [data-act=trip-part]').click();
  const part=form('trip-part');
- await part.locator('[name=title]').fill('Річ офлайн');
- await submit(part);
- await button('trip-pack').click();
+ const entry=(id,action)=>page.locator('[data-trip-entry="'+id+'"] [data-act="'+action+'"]');
+ async function add(kind,title,values={}){
+  await page.locator('[data-trip-section='+kind+'] [data-act=trip-part]').click();
+  await part.locator('[name=title]').fill(title);
+  for(const [key,value] of Object.entries(values)){
+   const input=part.locator('[name='+key+']');
+   if(key==='route')await input.selectOption(value);
+   else await input.fill(value);
+  }
+  await submit(part);
+  return (await state()).trip.items.find(item=>item.title===title);
+ }
+ const route1=await add('route','Перший пункт'),route2=await add('route','Другий пункт');
+ await entry(route2.id,'trip-up').click();
+ const day1=await add('days','Перший день',{date:'2027-04-10',route:route1.id});
+ const day2=await add('days','Другий день',{date:'2027-04-11',route:route2.id});
+ const bag=await add('packing','Річ офлайн',{qty:'2'});
+ const controls=[await add('route','Зайвий пункт'),await add('days','Зайвий день',{date:'2027-04-12'}),await add('packing','Зайва річ')];
+ for(const id of [route1.id,day1.id,bag.id]){
+  await entry(id,'trip-part-edit').click();
+  await part.locator('[name=notes]').fill('Уточнення без мережі');
+  await submit(part);
+ }
+ for(const item of controls)await entry(item.id,'trip-part-remove').click();
+ await entry(bag.id,'trip-pack').click();
+ const offline=await state();
+ assert.deepEqual(offline.trip.items.map(item=>item.id),[route2.id,route1.id,day1.id,day2.id,bag.id]);
+ assert.deepEqual(offline.trip.items.filter(item=>item.kind==='days').map(item=>[item.id,item.date,item.route]),
+  [[day1.id,'2027-04-10',route1.id],[day2.id,'2027-04-11',route2.id]]);
  await button('trip-archive').click();
  await page.reload();
  await button('trip-archives').click();
@@ -37,10 +64,9 @@ try{
  const restored=await state();
  assert.equal(restored.id,first.id);
  assert.equal(restored.trip.notes,'Офлайн нотатка');
- assert.equal(restored.trip.items.length,1);
- assert.equal(restored.trip.items[0].packed,true);
+ assert.deepEqual(restored,{...offline,archived:false});
  await page.reload();
  await button('trip-open').waitFor();
  assert.deepEqual(await state(),restored);
- console.log('Chromium ZIP offline: creation, reload, edit, packing, archive and restore with stable IDs');
+ console.log('Chromium ZIP offline: offline route, days and packing CRUD, order, dates, links, archive and reload');
 }finally{await browser.close()}

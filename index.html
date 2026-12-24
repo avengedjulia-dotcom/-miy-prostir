@@ -1545,7 +1545,7 @@ function catSpend(from,to,flt=()=>true){const m={};const add=(c,v)=>{m[c]=(m[c]|
   else if(t.type==='transfer'&&t.fee)add('e-fin',txBase(t,t.fee))}
  return m}
 function totals(from,to,flt=()=>true){let inc=0,exp=0;for(const t of S.finTx){if(!financeLedger.posted(t)||t.date<from||t.date>to||!flt(t))continue;if(t.type==='income')inc+=txBase(t);else if(t.type==='debtIn'&&t.interest)inc+=txBase(t,t.interest)}const cs=catSpend(from,to,flt);for(const k in cs)exp+=cs[k];return{inc,exp,flow:inc-exp}}
-function goalSaved(g){let s=0;for(const t of S.finTx){if(!financeLedger.posted(t)||t.goalId!==g.id)continue;if(t.type==='save')s+=txBase(t);else if(t.type==='unsave')s-=txBase(t)}return s}
+function goalSaved(g,operations=S.finTx){let s=0;for(const t of operations){if(!financeLedger.posted(t)||t.goalId!==g.id)continue;if(t.type==='save')s+=txBase(t);else if(t.type==='unsave')s-=txBase(t)}return s}
 function virtualReserve(){let r=0;for(const t of S.finTx){if(!financeLedger.posted(t))continue;if(t.type==='save'&&!t.accTo)r+=txBase(t);else if(t.type==='unsave'&&!t.accId)r-=txBase(t)}return Math.max(0,r)}
 function available(){return accountValue(visAccs().filter(a=>a.inAvail!==false&&a.type!=='credit'),today())??NaN}
 function netWorth(){return debtFinancialTotals(base()).net??NaN}
@@ -16925,8 +16925,8 @@ const tripMatch=(row,ref)=>tripTargets(row,ref.kind).find(item=>item.id===ref.id
 function tripLinks(row){
  const refs=row.trip.refs.map(ref=>({ref,target:tripMatch(row,ref)}));
  const expenseIds=new Set(refs.filter(({ref,target})=>ref.kind==='finTx'&&target).map(({ref})=>ref.id));
- const operations=S.finTx.filter(tx=>searchable('finTx',tx)&&permittedFinance('finTx',tx,row.private?'all':'family')&&
-  (expenseIds.has(tx.id)||tx.type==='refund'&&expenseIds.has(tx.refundOf)));
+ const accessibleOperations=S.finTx.filter(tx=>searchable('finTx',tx)&&permittedFinance('finTx',tx,row.private?'all':'family'));
+ const operations=accessibleOperations.filter(tx=>expenseIds.has(tx.id)||tx.type==='refund'&&expenseIds.has(tx.refundOf));
  const budget=refs.find(({ref,target})=>ref.kind==='finBudgets'&&target)?.target.source;
  const limit=Number.isSafeInteger(budget?.limit)?budget.limit+(Number.isSafeInteger(budget.carried)?budget.carried:0):null;
  const totals=travel.finances(row.trip.items,operations,holidayBudgetPosted);
@@ -16942,7 +16942,7 @@ function tripLinks(row){
    (cur===budget?.cur&&Number.isSafeInteger(limit)?' · Ліміт бюджету: '+esc(tripMoney(limit,cur))+
     ' · Залишок: '+esc(tripMoney(BigInt(limit)-value.actual,cur)):'')+'</p>').join('')+
   refs.filter(({ref,target})=>target&&['finGoals','finReserves'].includes(ref.kind)).map(({ref,target})=>'<p>Накопичено · '+
-   esc(target.title)+' · '+esc(ref.kind==='finGoals'?tripMoney(goalSaved(target.source),base()):
+   esc(target.title)+' · '+esc(ref.kind==='finGoals'?tripMoney(goalSaved(target.source,accessibleOperations),base()):
     tripMoney(reservePosition(target.book,target.source),target.book.cur))+'</p>').join('')+'</section>';
 }
 function tripEditor(row){
