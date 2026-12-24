@@ -1692,4 +1692,12 @@ try {
  console.log('Chores SQL: migration replay, shared result, duplicate retry, stale competing completion, immutable completion and outsider isolation');
  console.log('Home SQL: idempotent migration, shared edit, owner-only private record, rejected dependent links, outsider denied');
  console.log('PostgreSQL projection: migration/replay, A and B visibility, third-party denial, private-account reference rejection, edit, atomic conflict, cancellation, deletion, protected refunds, splits, fees, reserve funding, idempotency, concurrency revisions, classified obligations, private settlements, recurring payments and savings, exchange uniqueness, and RLS');
+ await db.exec('reset role');
+ const previousItems=(await db.query('select to_jsonb(i) row from public.items i order by household_id,id')).rows;
+ for(const migration of ['supabase-stage71-leisure.sql','supabase-stage72-media.sql','supabase-stage73-travel.sql','supabase-stage74-selfcare.sql']){
+  await load(migration);
+  await load(migration);
+  assert.deepEqual((await db.query('select to_jsonb(i) row from public.items i order by household_id,id')).rows,previousItems,migration);
+ }
+ console.log('PGlite: stage 7.1–7.4 migrations applied twice; existing rows unchanged');
 } finally { await db.close() }
