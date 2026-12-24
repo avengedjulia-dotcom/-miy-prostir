@@ -8,10 +8,11 @@ const baseline=execFileSync('git',['show','3a2a9e4:index.html'],{encoding:'utf8'
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC','base64');
 const replacement=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC','base64');
 const key='miy-prostir-test-v1';
+const n11Only=process.env.MP_MEDIA_N11_ONLY==='1';
 try {
- for(const width of [1280,390,320]){
+ for(const width of (n11Only?[1280]:[1280,390,320])){
   const context=await browser.newContext({viewport:{width,height:880},serviceWorkers:'block'});
-  let previous=width===1280;
+  let previous=width===1280&&!n11Only;
   await context.route('**/*',route=>{
    const url=new URL(route.request().url());
    if(url.origin!==base.origin)return route.abort();
@@ -67,15 +68,17 @@ try {
    await submit(editor);
    await button('media-back').waitFor();
   }
-  for(const [type,title] of Object.entries(titles)){
+  for(const [type,title] of (n11Only?[['book',titles.book]]:Object.entries(titles))){
    await create(type,title,type==='book'?'family':'personal');
    await button('media-progress').click();
    await progress.locator('[name=status]').selectOption(type==='series'?'active':'done');
    if(type==='book'){
     await progress.locator('[name=pages]').fill('100');
-    await progress.locator('[name=page]').fill('101');
-    await submit(progress);
-    await page.getByText('Перевірте оцінку, межі прогресу та дату.').waitFor();
+    if(!n11Only){
+     await progress.locator('[name=page]').fill('101');
+     await submit(progress);
+     await page.getByText('Перевірте оцінку, межі прогресу та дату.').waitFor();
+    }
     await progress.locator('[name=page]').fill('100');
     await progress.locator('[name=rating]').selectOption('5');
     await progress.locator('[name=review]').fill('Мій тестовий відгук');
@@ -87,48 +90,66 @@ try {
    await submit(progress);
    await progress.waitFor({state:'hidden'});
    if(type==='book'&&width===1280){
-    const editor=form('media-save');
-    const editCover=async(buffer,name='test.png')=>{
-     await button('media-edit').click();
-     await editor.locator('[name=cover]').setInputFiles({name,mimeType:'image/png',buffer});
+    if(!n11Only){
+     const editor=form('media-save');
+     const editCover=async(buffer,name='test.png')=>{
+      await button('media-edit').click();
+      await editor.locator('[name=cover]').setInputFiles({name,mimeType:'image/png',buffer});
+      await submit(editor);
+     };
+     await editCover(png);
+     await editor.waitFor({state:'hidden'});
+     assert.ok((await state()).homeItems.find(row=>row.title===title).media.cover.startsWith('data:image/png;'));
+     await editCover(Buffer.alloc(1048577));
+     await editor.waitFor({state:'visible'});
+     await page.getByText('Оберіть справжнє зображення PNG, JPEG або WebP до 1 МіБ.').waitFor();
+     await editor.locator('[name=cover]').setInputFiles({name:'broken.png',mimeType:'image/png',buffer:Buffer.from('bad')});
      await submit(editor);
-    };
-    await editCover(png);
-    await editor.waitFor({state:'hidden'});
-    assert.ok((await state()).homeItems.find(row=>row.title===title).media.cover.startsWith('data:image/png;'));
-    await editCover(Buffer.alloc(1048577));
-    await editor.waitFor({state:'visible'});
-    await page.getByText('Оберіть справжнє зображення PNG, JPEG або WebP до 1 МіБ.').waitFor();
-    await editor.locator('[name=cover]').setInputFiles({name:'broken.png',mimeType:'image/png',buffer:Buffer.from('bad')});
-    await submit(editor);
-    await editor.waitFor({state:'visible'});
-    assert.ok((await state()).homeItems.find(row=>row.title===title).media.cover.endsWith(png.toString('base64')));
-    await editor.locator('[name=cover]').setInputFiles({name:'replace.png',mimeType:'image/png',buffer:replacement});
-    await submit(editor);
-    await editor.waitFor({state:'hidden'});
-    assert.ok((await state()).homeItems.find(row=>row.title===title).media.cover==='data:image/png;base64,'+replacement.toString('base64'));
-    await button('media-edit').click();
-    await editor.locator('[name=removeCover]').check();
-    await submit(editor);
-    await editor.waitFor({state:'hidden'});
-    assert.equal((await state()).homeItems.find(row=>row.title===title).media.cover,'');
-    for(const quote of ['Перша тестова цитата','Друга тестова цитата']){
-     await page.getByRole('button',{name:'Додати цитату',exact:true}).click();
-     await form('media-quote').locator('[name=text]').fill(quote);
-     await submit(form('media-quote'));
+     await editor.waitFor({state:'visible'});
+     assert.ok((await state()).homeItems.find(row=>row.title===title).media.cover.endsWith(png.toString('base64')));
+     await editor.locator('[name=cover]').setInputFiles({name:'replace.png',mimeType:'image/png',buffer:replacement});
+     await submit(editor);
+     await editor.waitFor({state:'hidden'});
+     assert.ok((await state()).homeItems.find(row=>row.title===title).media.cover==='data:image/png;base64,'+replacement.toString('base64'));
+     await button('media-edit').click();
+     await editor.locator('[name=removeCover]').check();
+     await submit(editor);
+     await editor.waitFor({state:'hidden'});
+     assert.equal((await state()).homeItems.find(row=>row.title===title).media.cover,'');
     }
     const readPersonal=async()=>(await state()).homeItems.find(row=>row.mediaPersonal);
+    const beforeQuotes=await readPersonal();
+    assert.equal(beforeQuotes.mediaPersonal.rating,5);
+    assert.equal(beforeQuotes.mediaPersonal.review,'Мій тестовий відгук');
+    const addQuote=async text=>{
+     await page.getByRole('button',{name:'Додати цитату',exact:true}).click();
+     await form('media-quote').locator('[name=text]').fill(text);
+     await submit(form('media-quote'));
+    };
+    await addQuote('Перша тестова цитата');
+    const firstSave=(await readPersonal()).mediaPersonal.quotes;
+    assert.equal(firstSave.length,1);
+    const [first]=firstSave;
+    assert.equal(first.text,'Перша тестова цитата');
+    assert.ok(typeof first.id==='string'&&first.id.trim());
+    await addQuote('Друга тестова цитата');
     const initial=await readPersonal();
-    const [first,second]=initial.mediaPersonal.quotes;
+    assert.equal(initial.mediaPersonal.quotes.length,2);
+    assert.deepEqual(initial.mediaPersonal.quotes.map(quote=>quote.text),['Перша тестова цитата','Друга тестова цитата']);
+    assert.deepEqual(initial.mediaPersonal.quotes[0],first);
+    const [,second]=initial.mediaPersonal.quotes;
+    assert.ok(typeof second.id==='string'&&second.id.trim());
     assert.notEqual(first.id,second.id);
     await page.getByRole('button',{name:'Редагувати цитату',exact:true}).first().click();
     await form('media-quote').locator('[name=text]').fill('Уточнена цитата');
     await submit(form('media-quote'));
     let expected={...initial,mediaPersonal:{...initial.mediaPersonal,quotes:[{...first,text:'Уточнена цитата'},second]}};
     assert.deepEqual(await readPersonal(),expected);
+    assert.deepEqual((await readPersonal()).mediaPersonal.quotes[1],second);
     await button('media-quote-remove').click();
     expected.mediaPersonal.quotes=[second];
     assert.deepEqual(await readPersonal(),expected);
+    assert.deepEqual((await readPersonal()).mediaPersonal.quotes,[second]);
     for(const [rating,review] of [['4','Оновлений тестовий відгук'],['','Оновлений тестовий відгук']]){
      await button('media-progress').click();
      await progress.locator('[name=rating]').selectOption(rating);
@@ -148,6 +169,7 @@ try {
     expected.mediaPersonal.rating=5;
     assert.deepEqual(await readPersonal(),expected);
    }
+   if(n11Only)break;
    const saved=await state();
    const current=saved.homeItems.find(row=>row.title===title);
    const personal=saved.homeItems.find(row=>row.mediaPersonal?.item===current.id);
@@ -168,6 +190,12 @@ try {
    assert.equal(restored.find(row=>row.id===current.id).archived,false);
    assert.deepEqual(restored.find(row=>row.id===personal.id),personal);
    await back();
+  }
+  if(n11Only){
+   assert.deepEqual(errors,[]);
+   await context.close();
+   console.log('N11 Chromium: initial rating and review, exact quote texts and stable independent IDs, changes and reload');
+   continue;
   }
   const items=(await state()).homeItems;
   assert.equal(items.filter(row=>row.media).length,5);
@@ -226,7 +254,7 @@ try {
   await context.close();
   console.log('Chromium '+width+': five types, progress, lists/replay, archive, filters, reload and existing data');
  }
- if(process.env.MP_MEDIA_OFFLINE_URL){
+ if(!n11Only&&process.env.MP_MEDIA_OFFLINE_URL){
   const context=await browser.newContext();
   const page=await context.newPage();
   await page.goto(new URL('#media',process.env.MP_MEDIA_OFFLINE_URL).href);
