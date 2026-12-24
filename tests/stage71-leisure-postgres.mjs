@@ -36,6 +36,15 @@ function event(source,isPrivate){
 const state=()=>JSON.parse(rows());
 const financial=state().filter(row=>row.kind.startsWith('fin'));
 sync(owner,personal,event('closed',true),family);
+const profiles=()=>[owner,member,outsider].map((actor,index)=>({actor,house,rows:JSON.parse(snapshot(actor)||'null')?.rows||[],
+  canSeeFamily:index<2,canSeePersonal:index===0}));
+if(process.env.MP_LEISURE_EXPORT_ONLY==='1'){
+ assert.ok(process.env.MP_LEISURE_BROWSER);
+ sync(member,event('shared',false));
+ execFileSync(process.execPath,[process.env.MP_LEISURE_BROWSER],{stdio:'inherit',
+  env:{...process.env,MP_LEISURE_SNAPSHOTS:JSON.stringify(profiles())}});
+ process.exit(0);
+}
 assert.match(snapshot(owner),/STAGE71_PRIVATE/);
 assert.match(snapshot(member),/STAGE71_FAMILY/);
 assert.doesNotMatch(snapshot(member),/STAGE71_PRIVATE|STAGE71_EVENT_closed/);
@@ -67,8 +76,6 @@ assert.deepEqual(state().filter(row=>row.kind.startsWith('fin')),financial);
 console.log('PostgreSQL 16: migration replay, A/B/outsider/anon snapshots, relation privacy, linked event retry, stale edit, archive, finance stable');
 
 if(process.env.MP_LEISURE_BROWSER){
- const profiles=[owner,member,outsider].map((actor,index)=>({actor,house,rows:JSON.parse(snapshot(actor)||'null')?.rows||[],
-  canSeeFamily:index<2,canSeePersonal:index===0}));
  const bridge=createServer(async(req,res)=>{
   try{
    let body='';
@@ -84,7 +91,7 @@ if(process.env.MP_LEISURE_BROWSER){
  await new Promise(resolve=>bridge.listen(0,'127.0.0.1',resolve));
  try{
   const {stdout,stderr}=await promisify(execFile)(process.execPath,[process.env.MP_LEISURE_BROWSER],{
-   env:{...process.env,MP_LEISURE_SNAPSHOTS:JSON.stringify(profiles),
+   env:{...process.env,MP_LEISURE_SNAPSHOTS:JSON.stringify(profiles()),
     MP_LEISURE_BRIDGE:'http://127.0.0.1:'+bridge.address().port}});
   process.stdout.write(stdout);
   process.stderr.write(stderr);
