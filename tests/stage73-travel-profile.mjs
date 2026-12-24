@@ -155,5 +155,5 @@ export async function verifyTravelProfiles({profiles,transport,read}){
    await context.close();
   }
  }finally{await browser.close()}
- console.log('Chromium + PostgreSQL: A/B/D sums, permission controls, global search, public export, encrypted backup, and one offline RPC edit');
+ console.log('Chromium + PostgreSQL: A/B/C/D projections, scope-filtered sums, search, public export, encrypted backup, and independent A/B RPC edits');
 }
