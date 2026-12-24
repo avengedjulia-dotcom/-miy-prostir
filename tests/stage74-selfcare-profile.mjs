@@ -46,12 +46,17 @@ export async function verifySelfcareProfiles({house,profiles,transport,read}){
    await page.locator('[data-act=care-archive-view]').click();
    for(const [id,allowed] of [['care-archive-family',index<3],['care-archive-private',index===0]])
     assert.equal(await page.locator('[data-care-row="'+id+'"]').count(),allowed?1:0);
+   await page.locator('[data-act=care-archive-view]').click();
    await go(page,'#storage');
    for(const [label,allowed] of [['SYNTHETIC_CARE_TRASH_FAMILY',index===0],['SYNTHETIC_CARE_TRASH_PRIVATE',index===0]])
     assert.equal(await page.locator('#app').getByText(label,{exact:true}).count(),allowed?1:0);
    await go(page,'#shop');
-   for(const [label,allowed] of [['SYNTHETIC_SHOP_SHARED',index<3],['SYNTHETIC_CARE_SHOP',index===0]])
-    assert.equal(await page.locator('#app').getByText(label,{exact:true}).count(),allowed?1:0);
+   for(const [id,label,allowed] of [['care-shop-shared','SYNTHETIC_SHOP_SHARED',index<3],['care-shop','SYNTHETIC_CARE_SHOP',index===0]]){
+    const purchase=page.locator('[data-act=sbuy][data-id="'+id+'"]');
+    if(allowed)await purchase.waitFor({state:'visible'});
+    assert.equal(await purchase.count(),allowed?1:0,id);
+    assert.equal((await page.locator('#app').innerText()).includes(label),allowed,label);
+   }
    const exported=await page.evaluate(()=>window.carePublic());
    assert.equal(exported.homeItems.some(row=>row.care),false);
    assert.equal(exported.shop.some(row=>row.id==='care-shop'),false);

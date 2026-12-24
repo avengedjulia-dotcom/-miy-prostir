@@ -23,6 +23,8 @@ const update=(original,change={},isPrivate=original.private)=>({...original,expe
 // Match the app's hydrated privacy flags in the inherited synthetic wishlist fixture.
 sql(undefined,"update public.items set data=jsonb_set(data,'{private}','true') where private and kind in ('wish','wishLists') and not data ? 'private'");
 sync(a,item('finSet','main',{cur:'UAH',cushionMonths:6,mode:'family',monthStart:1,onboarded:false,rates:{},ratesDate:'',th:[75,90,100]}));
+sync(a,item('people','care-actor-a',{uid:a,name:'Синтетичний A'}));
+sync(b,item('people','care-actor-b',{uid:b,name:'Синтетичний B'}));
 const initial=read();
 for(const migration of ['supabase-stage62-people-gifts.sql','supabase-stage63-holidays-calendar.sql','supabase-stage64-holiday-budget.sql','supabase-stage71-leisure.sql','supabase-stage72-media.sql','supabase-stage73-travel.sql','supabase-stage74-selfcare.sql','supabase-stage74-selfcare.sql'])
  sql(undefined,readFileSync(migration,'utf8'));
@@ -79,10 +81,10 @@ if(process.env.MP_SELFCARE_PROFILE_BROWSER){
   transport:(actor,name,args)=>name==='mp_finance_snapshot'?JSON.parse(snapshot(actor)||'null'):sync(actor,...args.p_changes)});
 }
 const beforeRevoke=read();
-
+const revokedDraft=update(row(own.id),{title:'Revoked'});
 sql(undefined,'delete from public.members where household_id='+quote(house)+' and user_id='+quote(b));
 assert.doesNotMatch(snapshot(b),/SYNTHETIC_CARE_FAMILY/);
-assert.throws(()=>sync(b,update(beforeRevoke,{title:'Revoked'})),/denied|not a member|unavailable|not writable/i);
+assert.throws(()=>sync(b,revokedDraft),/denied|not a member|unavailable|not writable/i);
 assert.deepEqual(read(),beforeRevoke);
 assert.deepEqual(read().filter(record=>!['homeItems','shop','trashItems'].includes(record.kind)),initial.filter(record=>!['homeItems','shop','trashItems'].includes(record.kind)));
 console.log('PostgreSQL 16 self-care: migration twice, A–E scopes, valid RPC, atomic links, replay, revisions, archive/restore, revoke');

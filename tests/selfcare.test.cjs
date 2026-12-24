@@ -1,12 +1,18 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const care=require('../src/selfcare');
+const {readFileSync}=require('node:fs');
+const {runInNewContext}=require('node:vm');
+const browser={window:{}};
+runInNewContext(readFileSync(require.resolve('../src/productivity.js'),'utf8'),browser);
+const valid=browser.window.MPProductivity.dateValid;
 
 test('self-care dates are optional and status is relative to the supplied local date',()=>{
- const valid=date=>/2027-04-\d\d/.test(date);
  assert.equal(care.validDates('','',valid),true);
  assert.equal(care.validDates('2027-04-12','2027-04-10',valid),false);
  assert.equal(care.validDates('incomplete','',valid),false);
+ assert.equal(care.validDates('2027-02-29','',valid),false);
+ assert.equal(care.validDates('2028-02-29','',valid),true);
  assert.deepEqual(['','2027-04-09','2027-04-10','2027-04-11'].map(date=>care.expiry(date,'2027-04-10')),
   ['Невідомо','Дата минула','Сьогодні','Майбутня дата']);
 });

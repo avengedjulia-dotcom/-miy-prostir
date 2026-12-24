@@ -96,6 +96,13 @@ try{
   await field(form('care-save'),'opened').fill('2027-03-03');
   await submit(form('care-save'));
   assert.match(await card(product.id).innerText(),/Дата минула/);
+  const trash=async row=>{
+   await card(row.id).locator('[data-act=care-trash]').click();
+   await page.locator('#askYes').click();
+   assert.ok(!(await rows()).some(item=>item.id===row.id));
+   assert.deepEqual((await state()).trashItems.find(entry=>entry.item.id===row.id).item,row);
+  };
+  await trash(await add('product',{title:'Контрольний засіб'}));
   const schedule=[];
   for(const period of ['morning','evening']){
    const one=await add('routine',{title:'Тест A '+period,description:'Перший опис',product:product.id,time:'07:25'},period,[0,2]);
@@ -115,6 +122,7 @@ try{
    assert.deepEqual((await get(one.title)).care.days,[0,3]);
    assert.equal((await get(one.title)).care.time,'08:40');
    assert.equal((await get(one.title)).care.description,'Уточнений опис');
+   await trash(await add('routine',{title:'Контрольна процедура '+period},period));
    schedule.push(one);
   }
   const need=await add('need',{title:'Тестова покупка',qty:'2'});
@@ -137,11 +145,7 @@ try{
   await page.locator('[data-form=shop-edit] [name=name]').waitFor({state:'visible'});
   assert.equal(await page.locator('[data-form=shop-edit] [name=name]').inputValue(),need.title);
   await page.keyboard.press('Escape');
-  const temporary=await add('need',{title:'Контроль для кошика',qty:'1'});
-  await card(temporary.id).locator('[data-act=care-trash]').click();
-  await page.locator('#askYes').click();
-  assert.ok(!(await rows()).some(row=>row.id===temporary.id));
-  assert.deepEqual((await state()).trashItems.find(entry=>entry.item.id===temporary.id).item,temporary);
+  await trash(await add('need',{title:'Контроль для кошика',qty:'1'}));
   const current=await get(product.title);
   await card(product.id).locator('[data-act=care-archive]').click();
   for(const item of schedule)assert.match(await card(item.id,'').innerText(),/Засіб недоступний або в архіві/);
