@@ -22,7 +22,7 @@ try{
    homeItems:[{id:'old-leisure',title:'Дозвілля',leisure:{category:'places'}},
     {id:'old-media',title:'Книга',media:{type:'book'}},{id:'old-member',mediaEntry:{list:'old-list',item:'old-media'}},
     {id:'old-list',title:'Список',mediaList:true}],
-   finBudgets:[{id:'travel-budget',title:'Тестовий бюджет',plan:true,scope:'family',cur:'UAH',limit:50000,from:'2027-04-01',to:'2027-04-30'}],
+   finBudgets:[{id:'travel-budget',title:'Тестовий бюджет',plan:true,scope:'family',cur:'UAH',limit:49000,carried:1000,from:'2027-04-01',to:'2027-04-30'}],
    finAccounts:[{id:'account',name:'Тестовий рахунок',cur:'UAH',init:90000,shared:true},
     {id:'fund-account',name:'Рахунок фонду',cur:'EUR',init:3500,shared:true}],
    finReserves:[{id:'fund-account',accId:'fund-account',scope:'family',cur:'EUR',events:[],

@@ -16928,7 +16928,7 @@ function tripLinks(row){
  const operations=S.finTx.filter(tx=>searchable('finTx',tx)&&permittedFinance('finTx',tx,row.private?'all':'family')&&
   (expenseIds.has(tx.id)||tx.type==='refund'&&expenseIds.has(tx.refundOf)));
  const budget=refs.find(({ref,target})=>ref.kind==='finBudgets'&&target)?.target.source;
- const limit=budget?.limit;
+ const limit=Number.isSafeInteger(budget?.limit)?budget.limit+(Number.isSafeInteger(budget.carried)?budget.carried:0):null;
  const totals=travel.finances(row.trip.items,operations,holidayBudgetPosted);
  if(Number.isSafeInteger(limit)&&budget.cur&&!totals.has(budget.cur))totals.set(budget.cur,{plan:0n,actual:0n});
  const edit=tripOwn(row)&&!row.archived;

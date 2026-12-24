@@ -40,7 +40,7 @@ sync(a,item('finSet','main',{cur:'UAH',cushionMonths:6,mode:'family',monthStart:
  item('finAccounts','trip-account',{name:'Synthetic account',shared:true,cur:'UAH',init:90000}),
  item('finAccounts','fund-account',{name:'Synthetic fund account',shared:true,cur:'EUR',init:3500}),
  item('finReserves','fund-account',{accId:'fund-account',scope:'family',cur:'EUR',events:[],
-  buckets:{'trip-fund':{id:'trip-fund',title:'Synthetic fund',kind:'fund',mode:'bank',status:'active'}}}),
+  buckets:{'trip-fund':{id:'trip-fund',title:'Synthetic fund',kind:'fund',mode:'bank',status:'active',target:0,restore:true}}}),
  item('finTx','trip-expense',{date:'2027-04-10',status:'posted',type:'expense',accId:'trip-account',cur:'UAH',amount:12000}),
  item('finGoals','trip-goal',{title:'Synthetic savings',family:true,target:30000}),
  item('finTx','trip-save',{date:'2027-04-10',status:'posted',type:'save',goalId:'trip-goal',cur:'UAH',amount:7000}),
