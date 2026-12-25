@@ -620,6 +620,7 @@ details.more summary{cursor:pointer;font-weight:700;padding:8px 0;color:var(--in
 <script src="src/travel.js"></script>
 <script src="src/selfcare.js"></script>
 <script src="src/family-archive.js"></script>
+<script src="src/memories.js"></script>
 <script src="src/people-gifts.js"></script>
 <script src="src/holidays-calendar.js"></script>
 <script src="src/holiday-budget.js"></script>
@@ -2361,7 +2362,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   const index=bucket.findIndex(x=>x.id===id);
   if(!row.deleted){
    const data={...row.data,id};
-   if(row.kind==='homeItems'&&(data.personCard||data.giftHistory||data.leisure||data.media||data.mediaPersonal||data.mediaList||data.mediaEntry||data.trip||data.care||data.familyArchive))data.private=row.private;
+   if(row.kind==='homeItems'&&(data.personCard||data.giftHistory||data.leisure||data.media||data.mediaPersonal||data.mediaList||data.mediaEntry||data.trip||data.care||data.familyArchive||data.memory))data.private=row.private;
    if(index===-1)bucket.push(data);else bucket[index]=data;
    this.snap[row.id]={revision:row.revision,fingerprint:recordFingerprint(data,row.private),private:row.private,owner:row.owner_id,homeSpace:!!data.homeType,homeChore:!!data.chore,appliance:!!(data.appliance||data.chore?.deviceId),renovation:!!data.renovation,utility:!!data.utility,mealStage:mpIsStage(data),recipeBook:!!(data.book||data.cook||data.recipeFeedback),inventory:!!(data.inventory||data.inventoryId||data.foodStockId),plant:!!(data.plant||data.chore?.plantId),pet:!!(data.pet||data.chore?.petId||data.petEventId)};
   }else{
@@ -2694,7 +2695,7 @@ const homeGroups=[['Прибирання','#DED0FC'],['Рослини','#70D4AB'
 let homeFilter='';
 const homeLinked=x=>S.tasks.filter(t=>t.homeId===x.id&&!t.private);
 const homeBtn=(act,label,id='',v='')=>`<button class="btn sm" data-act="${act}" data-id="${esc(id)}" data-v="${esc(v)}">${label}</button>`;
-V.home=()=>{const ts=S.tasks.filter(t=>t.cat==='home'&&!t.private&&!t.done&&t.due&&t.due<=today());const rows=S.homeItems.filter(x=>!x.familyArchive&&!x.care&&!x.trip&&!x.media&&!x.mediaPersonal&&!x.mediaList&&!x.mediaEntry&&!x.leisure&&!x.personCard&&!x.giftHistory&&!x.homeType&&!x.renovation&&!x.utility&&!x.pet&&!x.plant&&!x.inventory&&!x.cook&&!x.recipeFeedback&&(!homeFilter||x.cat===homeFilter));return `<h2>Наш дім</h2><div class="card" style="padding:18px;background:#D4F84C;color:#202020"><b>СЬОГОДНІ ВДОМА</b><h2>${ts.length} справ потребують уваги</h2>${ts.slice(0,5).map(t=>`<p>${esc(t.title)} · ${esc(t.due)}</p>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0">${homeGroups.map(([c,color])=>`<button class="card" style="padding:16px;text-align:left;background:${color};color:#202020;border:2px solid #202020;cursor:pointer" data-act="homefilter" data-v="${esc(c)}"><b>${esc(c)}</b><p>${S.homeItems.filter(x=>x.cat===c).length} записів</p></button>`).join('')}<button class="card" style="padding:16px" data-act="homeallstock">Запаси →</button></div><div class="actions">${homeBtn('homefilter','Усі записи')}${homeBtn('homeadd','+ Додати запис','',homeFilter)}</div><h3>${esc(homeFilter||'Усі записи')}</h3>${rows.map(x=>`<div class="card" style="padding:14px;margin:10px 0">${safeImg(x.photo)?`<img alt="" src="${safeImg(x.photo)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px">`:''}<h3>${esc(x.title)}</h3><p class="sub">${esc(x.cat)} · ${esc(x.zone||'')}</p><p>${esc(x.note||'')}</p>${x.detail?`<p>${esc(x.detail)}</p>`:''}${homeLinked(x).map(t=>`<div style="margin:8px 0"><b>${esc(t.title)}</b><p class="sub">${esc(t.due||'Без дати')} ${esc(t.time||'')} · ${esc(find(S.people,t.who)?.name||'Не призначено')}</p>${homeBtn('tdone',t.done?'Відновити':'Виконано',t.id)} ${homeBtn('tedit','Редагувати справу',t.id)}</div>`).join('')}<div class="actions">${homeBtn('homecare','+ Дія / догляд',x.id)}${homeBtn('homeedit','Редагувати',x.id)}${homeBtn('homedel','Видалити',x.id)}</div></div>`).join('')||'<p class="sub">Додайте перший запис.</p>'}`};
+V.home=()=>{const ts=S.tasks.filter(t=>t.cat==='home'&&!t.private&&!t.done&&t.due&&t.due<=today());const rows=S.homeItems.filter(x=>!x.memory&&!x.familyArchive&&!x.care&&!x.trip&&!x.media&&!x.mediaPersonal&&!x.mediaList&&!x.mediaEntry&&!x.leisure&&!x.personCard&&!x.giftHistory&&!x.homeType&&!x.renovation&&!x.utility&&!x.pet&&!x.plant&&!x.inventory&&!x.cook&&!x.recipeFeedback&&(!homeFilter||x.cat===homeFilter));return `<h2>Наш дім</h2><div class="card" style="padding:18px;background:#D4F84C;color:#202020"><b>СЬОГОДНІ ВДОМА</b><h2>${ts.length} справ потребують уваги</h2>${ts.slice(0,5).map(t=>`<p>${esc(t.title)} · ${esc(t.due)}</p>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0">${homeGroups.map(([c,color])=>`<button class="card" style="padding:16px;text-align:left;background:${color};color:#202020;border:2px solid #202020;cursor:pointer" data-act="homefilter" data-v="${esc(c)}"><b>${esc(c)}</b><p>${S.homeItems.filter(x=>x.cat===c).length} записів</p></button>`).join('')}<button class="card" style="padding:16px" data-act="homeallstock">Запаси →</button></div><div class="actions">${homeBtn('homefilter','Усі записи')}${homeBtn('homeadd','+ Додати запис','',homeFilter)}</div><h3>${esc(homeFilter||'Усі записи')}</h3>${rows.map(x=>`<div class="card" style="padding:14px;margin:10px 0">${safeImg(x.photo)?`<img alt="" src="${safeImg(x.photo)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px">`:''}<h3>${esc(x.title)}</h3><p class="sub">${esc(x.cat)} · ${esc(x.zone||'')}</p><p>${esc(x.note||'')}</p>${x.detail?`<p>${esc(x.detail)}</p>`:''}${homeLinked(x).map(t=>`<div style="margin:8px 0"><b>${esc(t.title)}</b><p class="sub">${esc(t.due||'Без дати')} ${esc(t.time||'')} · ${esc(find(S.people,t.who)?.name||'Не призначено')}</p>${homeBtn('tdone',t.done?'Відновити':'Виконано',t.id)} ${homeBtn('tedit','Редагувати справу',t.id)}</div>`).join('')}<div class="actions">${homeBtn('homecare','+ Дія / догляд',x.id)}${homeBtn('homeedit','Редагувати',x.id)}${homeBtn('homedel','Видалити',x.id)}</div></div>`).join('')||'<p class="sub">Додайте перший запис.</p>'}`};
 ACT.homefilter=b=>{homeFilter=b.dataset.v||'';render()};ACT.homeallstock=()=>go('supplies');
 function homeEditor(x={},cat=''){openModal(x.id?'Редагувати запис':'Новий запис',`<form data-form="homev2" class="fgrid"><input type="hidden" name="id" value="${esc(x.id||'')}"><label class="f f-wide">Назва<input name="title" required value="${esc(x.title||'')}"></label><label class="f">Категорія<select name="cat">${homeGroups.map(([c])=>`<option${c===(x.cat||cat)?' selected':''}>${esc(c)}</option>`).join('')}</select></label><label class="f">Зона / кімната<input name="zone" value="${esc(x.zone||'')}"></label><label class="f f-wide">Фото<input type="file" name="photo" accept="image/*"></label><label class="f f-wide">Деталі (сорт, вага, модель, гарантія)<textarea name="detail">${esc(x.detail||'')}</textarea></label><label class="f f-wide">Нотатки<textarea name="note">${esc(x.note||'')}</textarea></label><button class="btn pri f-wide">Зберегти</button></form>`)}
 ACT.homeadd=b=>homeEditor({},b?.dataset.v);ACT.homeedit=(b,id)=>{const x=find(S.homeItems,id);if(x)homeEditor(x)};
@@ -4192,7 +4193,7 @@ function publicBackupData(){
  delete copy.prefs.choreSession;
  delete copy.prefs.plantTemplates;
  delete copy.prefs.renovationContractors;
- copy.homeItems=copy.homeItems.filter(row=>!row.familyArchive&&!row.care&&!row.trip&&!row.media&&!row.mediaPersonal&&!row.mediaList&&!row.mediaEntry&&!row.leisure&&!row.personCard&&!row.giftHistory&&!row.renovation&&!row.utility&&!row.pet&&!row.plant&&!row.inventory&&!row.cook&&!row.recipeFeedback);
+ copy.homeItems=copy.homeItems.filter(row=>!row.memory&&!row.familyArchive&&!row.care&&!row.trip&&!row.media&&!row.mediaPersonal&&!row.mediaList&&!row.mediaEntry&&!row.leisure&&!row.personCard&&!row.giftHistory&&!row.renovation&&!row.utility&&!row.pet&&!row.plant&&!row.inventory&&!row.cook&&!row.recipeFeedback);
  delete copy.prefs.recipeFavorites;
  delete copy.prefs.shoppingImportSources;
  delete copy.prefs.shoppingAssignmentDrafts;
@@ -4406,7 +4407,7 @@ function recordsFor(module) {
  if(module==='gifts')return peopleSearchRecords();
  return docs.concat((searchSources[module]||[]).flatMap(([kind,action,category])=>{
   const rows=(kind==='analysisScenario'?analysisScenarios().filter(row=>row.scope===(U.fscope||'all')).map(row=>({id:row.id,title:row.title,private:true})):kind==='budgetSearch'?S.finBudgets.filter(b=>b.plan&&b.status==='active').map(b=>({id:b.id,title:b.title})):kind==='reserveSearch'?allBuckets().filter(({bucket})=>bucket.status!=='archive').map(({book,bucket})=>({id:bucket.id,title:bucket.title,private:book.scope==='personal'})):kind==='events'?activeCalendarEvents():kind==='inbox'?readInbox():kind==='habits'?activeHabits():kind==='goals'?goals().filter(goal=>goal.status!=='archive'):S[kind])||[];
-  return rows.filter(row=>!row.familyArchive&&!row.care&&!row.trip&&!row.media&&!row.mediaPersonal&&!row.mediaList&&!row.mediaEntry&&!row.leisure&&!row.personCard&&!row.giftHistory&&!row.pet&&!row.plant&&!row.inventory&&!row.cook&&!row.recipeFeedback&&!row.chore?.petId&&!row.chore?.plantId&&searchable(kind,row)).map(row=>{
+  return rows.filter(row=>!row.memory&&!row.familyArchive&&!row.care&&!row.trip&&!row.media&&!row.mediaPersonal&&!row.mediaList&&!row.mediaEntry&&!row.leisure&&!row.personCard&&!row.giftHistory&&!row.pet&&!row.plant&&!row.inventory&&!row.cook&&!row.recipeFeedback&&!row.chore?.petId&&!row.chore?.plantId&&searchable(kind,row)).map(row=>{
    const embedded=row.item||row;
    const title=embedded.title||embedded.name||embedded.payee||(kind==='menu'?find(S.recipes,row.recipeId)?.title:'')||row.text||row.note||row.url||TXT[row.type]||'Запис';
    const description=(kind==='finDebts'||kind==='finShared')?'':[embedded.note,embedded.text,embedded.description,embedded.sub,kind==='recipes'?[...(embedded.ingredients||[]).map(i=>i.name),...(embedded.steps||[])].join(' '):''].filter(Boolean).join(' · ');
@@ -7500,6 +7501,7 @@ adapters.recipes.integrations=['shop','supplies'];
 adapters.shop.integrations=['supplies','fin'];
 adapters.wish.integrations=['fin','calendar','gifts'];
 adapters.storage.search=()=>familyArchiveSearch();
+adapters.memories={render:()=>memoriesScreen(),search:()=>memoriesSearch(),integrations:['calendar','trips','storage']};
 adapters.selfcare={render:()=>careScreen(),search:()=>careSearch(),integrations:['shop']};
 adapters.trips={render:()=>tripScreen(),search:()=>tripSearch(),integrations:['tasks','calendar','fin']};
 adapters.media={render:()=>mediaScreen(),search:()=>mediaSearch()};
@@ -17528,6 +17530,131 @@ FORMS['family-archive-save']=async(fd,form)=>{
   return;
  }
  careCommit(()=>archiveSet(next));
+};
+
+const memoriesModel=window.MPMemories;
+const memorySources={event:{kind:'events',label:'Подія',action:'eedit'},trip:{kind:'homeItems',label:'Подорож',action:'trip-open'}};
+const memoryRows=()=>S.homeItems.filter(row=>row.memory&&searchable('homeItems',row));
+const memoryRow=id=>find(memoryRows(),id);
+const memoryFail=()=>homeFail('Перевірте поля або доступ до джерела. Зміни не збережено.');
+function memorySource(row,field,id=row.memory[field]){
+ const kind=memorySources[field].kind,source=id&&find(S[kind],id);
+ if(!source||source.archived||(field==='trip'?!source.trip:source.familyArchiveId||source.personId||source.foodStockId||source.leisureId||!activeCalendarEvents().some(event=>event.id===id)))return null;
+ if(!searchable(kind,source))return null;
+ const personal=Cloud.snap[kind+':'+id]?.private||Cloud.isPriv(kind,source);
+ return !personal||row.private&&ownsRecord(kind,source)?source:null;
+}
+function memoriesSearch(){
+ return memoryRows().filter(row=>!row.archived).map(row=>({kind:'homeItems',id:row.id,title:row.title,
+  label:memoriesModel.categories[row.memory.category],description:row.memory.text,action:'memory-open',row}));
+}
+function memoryCard(row,details){
+ const memory=row.memory,owner=ownsRecord('homeItems',row),photo=safeImg(memory.photo);
+ const links=Object.entries(memorySources).map(([field,{label}])=>{
+  if(!memory[field])return '';
+  const source=memorySource(row,field);
+  return '<p>'+label+': '+esc(source?.title||'Джерело недоступне')+'</p>'+
+   (source?homeButton('memory-source','Відкрити джерело',row.id,field):'');
+ }).join('');
+ return '<article class="card" data-memory="'+esc(row.id)+'"><h3>'+esc(row.title)+'</h3><p>'+esc(memory.date)+' · '+
+  esc(memoriesModel.categories[memory.category])+' · '+(row.private?'Особистий':'Сімейний')+'</p>'+
+  (details&&photo?'<img alt="Фото спогаду" width="320" style="max-width:100%;height:auto" src="'+esc(photo)+'">':'')+
+  (details?'<p class="note">'+esc(memory.text)+'</p>'+links:homeButton('memory-open','Переглянути',row.id))+
+  (details&&owner?'<div class="actions">'+(row.archived?'':homeButton('memory-edit','Редагувати',row.id))+
+   homeButton('memory-archive',row.archived?'Відновити':'Архівувати',row.id)+homeButton('memory-trash','У кошик',row.id)+'</div>':'')+'</article>';
+}
+function memoriesScreen(){
+ const selected=memoryRow(U.memoryId);
+ if(selected)return pageHead('Спогади','Картка спогаду','',homeButton('memory-back','До хронології'))+memoryCard(selected,true);
+ const filters=U.memoryFilters||{};
+ const rows=memoriesModel.timeline(memoryRows().filter(row=>!!row.archived===!!U.memoryArchive),filters);
+ return pageHead('Спогади',U.memoryArchive?'Архів спогадів':'Сімейна хронологія','',
+  homeButton('memory-new','Додати спогад')+homeButton('memory-toggle',U.memoryArchive?'До хронології':'Архів')+
+  '<a class="btn" href="#storage">Архів і кошик</a>')+
+  utilityForm('memory-filter',homeSelect('Категорія','category',Object.entries(memoriesModel.categories),filters.category,'Усі категорії')+
+   homeInput('Від','from',filters.from,'date')+homeInput('До','to',filters.to,'date'),'Застосувати')+
+  '<div class="home-grid">'+(rows.map(row=>memoryCard(row,false)).join('')||'<p>Спогадів за цим відбором немає.</p>')+'</div>';
+}
+V.memories=memoriesScreen;
+FORMS['memory-filter']=fd=>{
+ const category=careText(fd,'category'),from=careText(fd,'from'),to=careText(fd,'to');
+ if((category&&!Object.hasOwn(memoriesModel.categories,category))||!careModel.validDates(from,to,Daily.dateValid))return memoryFail();
+ U.memoryFilters={category,from,to};render();
+};
+function memoryEditor(row){
+ const memory=row?.memory||{};
+ const sources=Object.entries(memorySources).map(([field,{kind,label}])=>{
+  const options=S[kind].filter(source=>memorySource(row||{private:true,memory:{}},field,source.id)).map(source=>[source.id,source.title]);
+  if(memory[field]&&!options.some(([id])=>id===memory[field]))options.push([memory[field],'Поточне джерело недоступне']);
+  return homeSelect(label,field,options,memory[field],'Без зв’язку');
+ }).join('');
+ openModal('Спогад',utilityForm('memory-save',renovationHidden('id',row?.id||'')+
+  homeInput('Назва','title',row?.title,'text','required maxlength="140"')+
+  homeSelect('Категорія','category',Object.entries(memoriesModel.categories),memory.category||'date')+
+  homeInput('Дата','date',memory.date,'date','required')+mediaScope(row)+
+  careArea('Текст','text',memory.text)+sources+
+  '<label class="f"><span>Фото до 1 МіБ</span><input type="file" name="photo" accept="image/png,image/jpeg,image/webp"></label>'+
+  (memory.photo?'<label class="cb"><input type="checkbox" name="removePhoto"> Прибрати фото</label>':'')));
+}
+ACT['memory-open']=(_,id)=>{if(memoryRow(id)){closeModal();U.memoryId=id;go('memories')}};
+ACT['memory-back']=()=>{U.memoryId='';render()};
+ACT['memory-toggle']=()=>{U.memoryArchive=!U.memoryArchive;render()};
+ACT['memory-new']=()=>memoryEditor();
+ACT['memory-edit']=(_,id)=>{const row=memoryRow(id);if(row&&!row.archived&&ownsRecord('homeItems',row))memoryEditor(row)};
+ACT['memory-source']=(button,id)=>{
+ const row=memoryRow(id),field=button.dataset.v;
+ if(row&&Object.hasOwn(memorySources,field)&&memorySource(row,field))ACT[memorySources[field].action](null,row.memory[field]);
+};
+ACT['memory-archive']=(_,id)=>{
+ const row=memoryRow(id);
+ if(row&&ownsRecord('homeItems',row))careCommit(()=>{row.archived=!row.archived;U.memoryArchive=row.archived});
+};
+ACT['memory-trash']=async(_,id)=>{
+ const row=memoryRow(id);
+ if(!row||!ownsRecord('homeItems',row)||!await ask('Перемістити спогад до кошика?','У кошик')||
+  memoryRow(id)!==row||!ownsRecord('homeItems',row))return;
+ careCommit(()=>{
+  S.trashItems.push({id:uid(),kind:'homeItems',item:structuredClone(row),at:Date.now()});
+  S.homeItems=S.homeItems.filter(item=>item.id!==id);U.memoryId='';
+ });
+};
+const beforeMemoryRestore=ACT.restoreStored;
+ACT.restoreStored=(button,id)=>{
+ const bucket=button.dataset.v,entry=['trashItems','archiveItems'].includes(bucket)&&find(S[bucket],id);
+ if(!entry?.item.memory)return beforeMemoryRestore(button,id);
+ if(find(S.homeItems,entry.item.id)||Object.keys(memorySources).some(field=>entry.item.memory[field]&&!memorySource(entry.item,field)))return memoryFail();
+ careCommit(()=>{S.homeItems.push(entry.item);S[bucket]=S[bucket].filter(item=>item.id!==id)});
+};
+FORMS['memory-save']=async(fd,form)=>{
+ const id=careText(fd,'id'),row=memoryRow(id),title=careText(fd,'title');
+ if(fd.get('profile')!==profileIdentity()||form.dataset.busy||
+    id&&(!row||row.archived||!ownsRecord('homeItems',row)))return;
+ const memory=Object.fromEntries(['category','date','text','event','trip'].map(field=>[field,careText(fd,field)]));
+ if(!title||title.length>140||memory.text.length>1200||!Daily.dateValid(memory.date)||!Object.hasOwn(memoriesModel.categories,memory.category))return memoryFail();
+ const next={...row,id:id||uid(),title,private:fd.get('scope')!=='family',memory};
+ const profile=profileIdentity(),original=row&&structuredClone(row),file=fd.get('photo');
+ const changedScope=row&&row.private!==next.private;
+ const key='homeItems:'+id,stamp=Cloud.snap[key];
+ if(changedScope&&Cloud.hh&&stamp&&!navigator.onLine)return homeFail('Для зміни видимості підключіться до мережі.');
+ form.dataset.busy='1';
+ try{
+  memory.photo=fd.has('removePhoto')?'':row?.memory.photo||'';
+  if(file?.size)try{memory.photo=await mediaReadCover(file)}catch(_){return homeFail('Оберіть справжнє фото PNG, JPEG або WebP до 1 МіБ.')}
+  if(!form.isConnected||profile!==profileIdentity()||id&&(memoryRow(id)!==row||!ownsRecord('homeItems',row)||
+    JSON.stringify(row)!==JSON.stringify(original)||Cloud.snap[key]?.revision!==stamp?.revision))return memoryFail();
+  for(const field of Object.keys(memorySources)){
+   if(memory[field]&&(changedScope||memory[field]!==row?.memory[field])&&!memorySource(next,field))return memoryFail();
+  }
+  if(changedScope&&Cloud.hh&&stamp){
+   const house=Cloud.hh.id;
+   const {data,error}=await Cloud.sb.rpc('mp_sync_items',{p_household:house,p_changes:[
+    {id:key,kind:'homeItems',data:next,private:next.private,deleted:false,expected:stamp.revision}]});
+   if(profile!==profileIdentity()||house!==Cloud.hh?.id)return;
+   if(error||data?.length!==1||data[0].id!==key)return memoryFail();
+   Cloud.applyRow({...data[0],kind:'homeItems',data:next,owner_id:Cloud.user.id});
+   Cloud.storeLocal();closeModal();render();
+  }else mediaSaveRows(()=>{if(row)Object.assign(row,next);else S.homeItems.push(next);U.memoryId=next.id});
+ }catch(_){memoryFail()}finally{delete form.dataset.busy}
 };
 
 offl();route();Cloud.init();
