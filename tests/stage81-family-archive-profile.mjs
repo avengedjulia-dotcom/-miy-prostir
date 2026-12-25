@@ -43,6 +43,7 @@ export async function verifyArchiveProfiles({house,actors,snapshot,sync,read}){
      const before=read();
      await page.locator('[data-act=family-archive-edit][data-id="'+id+'"]').click();
      const form=page.locator('[data-form=family-archive-save]');
+     assert.equal(await form.locator('[name=link] option:checked').innerText(),'Справи · Спільне джерело');
      await form.locator('[name=scope]').selectOption(scope);
      await form.locator('button.pri').click();
      await form.waitFor({state:'hidden'});
@@ -74,6 +75,9 @@ export async function verifyArchiveProfiles({house,actors,snapshot,sync,read}){
    assert.equal(await page.getByText('Синтетичний контроль кошика',{exact:true}).count(),index===0?1:0);
    await page.goto(new URL('#calendar',base).href);
    assert.equal((await localState()).events.some(row=>row.id===eventId),index<3);
+   const calendar=await page.locator('#app').innerText();
+   assert.equal(calendar.includes('Нагадування сімейного архіву'),index<3);
+   assert.doesNotMatch(calendar,/Синтетична гарантія|Синтетичний приватний контроль|Лише безпечна нотатка/);
    assert.equal((await localState()).events.some(row=>row.id==='family-archive:archive-private-control'),index===0);
    const exported=await page.evaluate(()=>window.archivePublic());
    for(const row of exported.homeItems)assert.ok(!row.familyArchive);

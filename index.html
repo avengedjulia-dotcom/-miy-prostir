@@ -17389,6 +17389,7 @@ function archiveSource(row,link){
  return target;
 }
 const archiveSourceLabel=target=>target.title||target.name;
+const archiveLinkValue=link=>link?JSON.stringify({kind:link.kind,id:link.id}):'';
 function familyArchiveSearch(){
  return archiveRows().filter(row=>!row.archived).map(row=>({kind:'homeItems',id:row.id,title:row.title,
   label:familyArchive.categories[row.familyArchive.category],description:row.familyArchive.note,action:'family-archive-open',row}));
@@ -17412,10 +17413,10 @@ V.storage=()=>{
 };
 function archiveEditor(row){
  const info=row?.familyArchive||{};
- const current=info.link?JSON.stringify(info.link):'';
+ const current=archiveLinkValue(info.link);
  const options=Object.keys(archiveSourceKinds).flatMap(kind=>S[kind].flatMap(target=>{
   const link={kind,id:target.id};
-  return archiveSource(row||{private:true},link)?[[JSON.stringify(link),archiveSourceKinds[kind]+' · '+archiveSourceLabel(target)]]:[];
+  return archiveSource(row||{private:true},link)?[[archiveLinkValue(link),archiveSourceKinds[kind]+' · '+archiveSourceLabel(target)]]:[];
  }));
  if(current&&!options.some(([value])=>value===current))options.push([current,'Поточне джерело недоступне']);
  openModal('Картка сімейного архіву',utilityForm('family-archive-save',
@@ -17499,7 +17500,7 @@ FORMS['family-archive-save']=async(fd,form)=>{
  if(raw){
   try{info.link=JSON.parse(raw)}catch(_){return archiveFail()}
   const prior=row?.familyArchive.link;
-  if(!archiveSource(next,info.link)&&(JSON.stringify(prior)!==raw||row?.private!==next.private))return archiveFail();
+  if(!archiveSource(next,info.link)&&(archiveLinkValue(prior)!==archiveLinkValue(info.link)||row?.private!==next.private))return archiveFail();
  }
  if(!title||title.length>140||info.note.length>1200||!Object.hasOwn(familyArchive.categories,info.category)||
     !familyArchive.validDates(info,Daily.dateValid))return archiveFail();
