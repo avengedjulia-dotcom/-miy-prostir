@@ -1694,10 +1694,10 @@ try {
  console.log('PostgreSQL projection: migration/replay, A and B visibility, third-party denial, private-account reference rejection, edit, atomic conflict, cancellation, deletion, protected refunds, splits, fees, reserve funding, idempotency, concurrency revisions, classified obligations, private settlements, recurring payments and savings, exchange uniqueness, and RLS');
  await db.exec('reset role');
  const previousItems=(await db.query('select to_jsonb(i) row from public.items i order by household_id,id')).rows;
- for(const migration of ['supabase-stage71-leisure.sql','supabase-stage72-media.sql','supabase-stage73-travel.sql','supabase-stage74-selfcare.sql']){
+ for(const migration of ['supabase-stage71-leisure.sql','supabase-stage72-media.sql','supabase-stage73-travel.sql','supabase-stage74-selfcare.sql','supabase-stage81-family-archive.sql','supabase-stage82-memories.sql']){
   await load(migration);
   await load(migration);
   assert.deepEqual((await db.query('select to_jsonb(i) row from public.items i order by household_id,id')).rows,previousItems,migration);
  }
- console.log('PGlite: stage 7.1–7.4 migrations applied twice; existing rows unchanged');
+ console.log('PGlite: stage 7.1–8.2 migrations applied twice; existing rows unchanged');
 } finally { await db.close() }

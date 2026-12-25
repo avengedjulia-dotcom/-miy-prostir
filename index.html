@@ -619,6 +619,9 @@ details.more summary{cursor:pointer;font-weight:700;padding:8px 0;color:var(--in
 <script src="src/media.js"></script>
 <script src="src/travel.js"></script>
 <script src="src/selfcare.js"></script>
+<script src="src/family-archive.js"></script>
+<script src="src/memories.js"></script>
+<script src="src/family-wrapped.js"></script>
 <script src="src/people-gifts.js"></script>
 <script src="src/holidays-calendar.js"></script>
 <script src="src/holiday-budget.js"></script>
@@ -891,7 +894,7 @@ function buildIcs(){const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Miy Pros
  const ev=(id,title,date,time,desc,rr,endDate,endTime)=>{L.push('BEGIN:VEVENT','UID:'+String(id).replace(/[^\w-]/g,'')+'@miy-prostir','DTSTAMP:'+st,'SUMMARY:'+ie(title));
   if(time){const[h,m]=time.split(':').map(Number),e=pd(date);e.setHours(h+1,m);L.push('DTSTART:'+dd(date)+'T'+time.replace(':','')+'00','DTEND:'+(endTime?dd(endDate||date)+'T'+endTime.replace(':','')+'00':dd(ymd(e))+'T'+pad(e.getHours())+pad(e.getMinutes())+'00'))}
   else L.push('DTSTART;VALUE=DATE:'+dd(date),'DTEND;VALUE=DATE:'+dd(addDays(endDate||date,1)));if(rr)L.push('RRULE:'+rr);if(desc)L.push('DESCRIPTION:'+ie(desc));L.push('END:VEVENT')};
- activeCalendarEvents().forEach(e=>{if(e.date&&!e.foodStockId&&!Cloud.isPriv('events',e))ev(e.id,e.title,e.date,e.time,e.note,eventRRule(e),e.endDate,e.endTime)});
+ activeCalendarEvents().forEach(e=>{if(e.date&&!e.foodStockId&&!e.familyArchiveId&&!Cloud.isPriv('events',e))ev(e.id,e.title,e.date,e.time,e.note,eventRRule(e),e.endDate,e.endTime)});
  S.tasks.filter(t=>!t.done&&t.status!=='cancelled'&&t.due&&!Cloud.isPriv('tasks',t)).forEach(t=>ev('t-'+t.id,t.title,t.due,t.time,t.note,taskRRule(t)));L.push('END:VCALENDAR');return L.join('\r\n')}
 async function saveFile(name,text,mime){if(window.claude&&typeof claude.use==='function'){let dn=null;try{dn=await claude.use('downloads')}catch(e){}
   if(dn){try{await dn.save({filename:name,data:text});toast('Файл збережено');return true}catch(e){if(e&&e.code==='declined'){toast('Збереження скасовано','err');return false}if(e&&e.code==='rejected_extension')return false;toast('Не вдалося зберегти файл тут — скопіюйте текст','err');return false}}}
@@ -2265,6 +2268,8 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
    }
    this.set(navigator.onLine===false?'offline':'err',error);refreshWishlist();return;
   }
+   const remembered=lsGet(this.selectionKey(user.id),null);
+  if(remembered&&!data?.some(row=>row.household_id===remembered))wrappedSetAccess(this.profileKey(user.id,remembered),false);
   if(!data?.length){this.set('nohh');render();refreshWishlist();if(this.pendingJoin)this.openAccount();return}
   const selected=lsGet(this.selectionKey(user.id),null);
   const m=data.find(x=>x.household_id===selected)||data[0];
@@ -2290,6 +2295,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   riRelease();U.recipeImport=null;U.mealPlans=null;U.cookbook=null;U.kitchen=null;U.inventory=null;U.plants=null;U.pets=null;U.documents=null;U.utilities=null;U.utilityImport=null;U.renovation=null;U.appliances=null;U.chores=null;U.home41=null;U.snapshot=null;U.closePerson='';U.stageResults=[];U.holidayBudget='';U.holidayBudgetList=false;U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
   $('#q').value='';$('#sres').hidden=true;$('#sres').replaceChildren();
   this.profile=key;
+  U.wrapped=null;
   const stored=key?lsGet(key,null):null;
   this.snap=stored?.snap||{};
   this.ledger=CFG.financeLedger?stored?.ledger||null:null;
@@ -2360,7 +2366,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   const index=bucket.findIndex(x=>x.id===id);
   if(!row.deleted){
    const data={...row.data,id};
-   if(row.kind==='homeItems'&&(data.personCard||data.giftHistory||data.leisure||data.media||data.mediaPersonal||data.mediaList||data.mediaEntry||data.trip||data.care))data.private=row.private;
+   if(row.kind==='homeItems'&&(data.personCard||data.giftHistory||data.leisure||data.media||data.mediaPersonal||data.mediaList||data.mediaEntry||data.trip||data.care||data.familyArchive||data.memory))data.private=row.private;
    if(index===-1)bucket.push(data);else bucket[index]=data;
    this.snap[row.id]={revision:row.revision,fingerprint:recordFingerprint(data,row.private),private:row.private,owner:row.owner_id,homeSpace:!!data.homeType,homeChore:!!data.chore,appliance:!!(data.appliance||data.chore?.deviceId),renovation:!!data.renovation,utility:!!data.utility,mealStage:mpIsStage(data),recipeBook:!!(data.book||data.cook||data.recipeFeedback),inventory:!!(data.inventory||data.inventoryId||data.foodStockId),plant:!!(data.plant||data.chore?.plantId),pet:!!(data.pet||data.chore?.petId||data.petEventId)};
   }else{
@@ -2466,8 +2472,13 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
    [change.data.accId,change.data.accTo].some(id=>accOf(id)?.shared===true);
  },
  async readFinanceSnapshot(household){
+  const profile=this.profile;
   const {data,error}=await this.sb.rpc('mp_finance_snapshot',{p_household:household});
   if(error)throw error;
+  if(profile===this.profile&&household===this.hh?.id){
+   if(data===null)wrappedSetAccess(profile,false);
+   else if(Array.isArray(data?.rows)&&Array.isArray(data.movements))wrappedSetAccess(profile,true);
+  }
   if(!Array.isArray(data?.rows)||!Array.isArray(data.movements))throw new Error('Не вдалося отримати родинні залишки');
   return data;
  },
@@ -2482,7 +2493,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
    this.merge(rows);
    this.ensurePerson();
    this.storeLocal();
-   this.softRender();
+   if(U.view==='stats')render();else this.softRender();
    if(this.conflicts.length){
     this.set('err','Записи змінено на іншому пристрої. Збережіть копію та вирішіть конфлікт у меню акаунта.');
     return false;
@@ -2516,6 +2527,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   }catch(e){
    if(!current())return false;
    this.set(navigator.onLine===false?'offline':'err',e);
+   if(U.view==='stats'&&wrappedDenied(this.profile))render();
    clearTimeout(this.timer);
    this.timer=setTimeout(()=>this.sync(),e.code==='40001'?1000:15000);
    return false;
@@ -2693,7 +2705,7 @@ const homeGroups=[['Прибирання','#DED0FC'],['Рослини','#70D4AB'
 let homeFilter='';
 const homeLinked=x=>S.tasks.filter(t=>t.homeId===x.id&&!t.private);
 const homeBtn=(act,label,id='',v='')=>`<button class="btn sm" data-act="${act}" data-id="${esc(id)}" data-v="${esc(v)}">${label}</button>`;
-V.home=()=>{const ts=S.tasks.filter(t=>t.cat==='home'&&!t.private&&!t.done&&t.due&&t.due<=today());const rows=S.homeItems.filter(x=>!x.care&&!x.trip&&!x.media&&!x.mediaPersonal&&!x.mediaList&&!x.mediaEntry&&!x.leisure&&!x.personCard&&!x.giftHistory&&!x.homeType&&!x.renovation&&!x.utility&&!x.pet&&!x.plant&&!x.inventory&&!x.cook&&!x.recipeFeedback&&(!homeFilter||x.cat===homeFilter));return `<h2>Наш дім</h2><div class="card" style="padding:18px;background:#D4F84C;color:#202020"><b>СЬОГОДНІ ВДОМА</b><h2>${ts.length} справ потребують уваги</h2>${ts.slice(0,5).map(t=>`<p>${esc(t.title)} · ${esc(t.due)}</p>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0">${homeGroups.map(([c,color])=>`<button class="card" style="padding:16px;text-align:left;background:${color};color:#202020;border:2px solid #202020;cursor:pointer" data-act="homefilter" data-v="${esc(c)}"><b>${esc(c)}</b><p>${S.homeItems.filter(x=>x.cat===c).length} записів</p></button>`).join('')}<button class="card" style="padding:16px" data-act="homeallstock">Запаси →</button></div><div class="actions">${homeBtn('homefilter','Усі записи')}${homeBtn('homeadd','+ Додати запис','',homeFilter)}</div><h3>${esc(homeFilter||'Усі записи')}</h3>${rows.map(x=>`<div class="card" style="padding:14px;margin:10px 0">${safeImg(x.photo)?`<img alt="" src="${safeImg(x.photo)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px">`:''}<h3>${esc(x.title)}</h3><p class="sub">${esc(x.cat)} · ${esc(x.zone||'')}</p><p>${esc(x.note||'')}</p>${x.detail?`<p>${esc(x.detail)}</p>`:''}${homeLinked(x).map(t=>`<div style="margin:8px 0"><b>${esc(t.title)}</b><p class="sub">${esc(t.due||'Без дати')} ${esc(t.time||'')} · ${esc(find(S.people,t.who)?.name||'Не призначено')}</p>${homeBtn('tdone',t.done?'Відновити':'Виконано',t.id)} ${homeBtn('tedit','Редагувати справу',t.id)}</div>`).join('')}<div class="actions">${homeBtn('homecare','+ Дія / догляд',x.id)}${homeBtn('homeedit','Редагувати',x.id)}${homeBtn('homedel','Видалити',x.id)}</div></div>`).join('')||'<p class="sub">Додайте перший запис.</p>'}`};
+V.home=()=>{const ts=S.tasks.filter(t=>t.cat==='home'&&!t.private&&!t.done&&t.due&&t.due<=today());const rows=S.homeItems.filter(x=>!x.memory&&!x.familyArchive&&!x.care&&!x.trip&&!x.media&&!x.mediaPersonal&&!x.mediaList&&!x.mediaEntry&&!x.leisure&&!x.personCard&&!x.giftHistory&&!x.homeType&&!x.renovation&&!x.utility&&!x.pet&&!x.plant&&!x.inventory&&!x.cook&&!x.recipeFeedback&&(!homeFilter||x.cat===homeFilter));return `<h2>Наш дім</h2><div class="card" style="padding:18px;background:#D4F84C;color:#202020"><b>СЬОГОДНІ ВДОМА</b><h2>${ts.length} справ потребують уваги</h2>${ts.slice(0,5).map(t=>`<p>${esc(t.title)} · ${esc(t.due)}</p>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0">${homeGroups.map(([c,color])=>`<button class="card" style="padding:16px;text-align:left;background:${color};color:#202020;border:2px solid #202020;cursor:pointer" data-act="homefilter" data-v="${esc(c)}"><b>${esc(c)}</b><p>${S.homeItems.filter(x=>x.cat===c).length} записів</p></button>`).join('')}<button class="card" style="padding:16px" data-act="homeallstock">Запаси →</button></div><div class="actions">${homeBtn('homefilter','Усі записи')}${homeBtn('homeadd','+ Додати запис','',homeFilter)}</div><h3>${esc(homeFilter||'Усі записи')}</h3>${rows.map(x=>`<div class="card" style="padding:14px;margin:10px 0">${safeImg(x.photo)?`<img alt="" src="${safeImg(x.photo)}" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px">`:''}<h3>${esc(x.title)}</h3><p class="sub">${esc(x.cat)} · ${esc(x.zone||'')}</p><p>${esc(x.note||'')}</p>${x.detail?`<p>${esc(x.detail)}</p>`:''}${homeLinked(x).map(t=>`<div style="margin:8px 0"><b>${esc(t.title)}</b><p class="sub">${esc(t.due||'Без дати')} ${esc(t.time||'')} · ${esc(find(S.people,t.who)?.name||'Не призначено')}</p>${homeBtn('tdone',t.done?'Відновити':'Виконано',t.id)} ${homeBtn('tedit','Редагувати справу',t.id)}</div>`).join('')}<div class="actions">${homeBtn('homecare','+ Дія / догляд',x.id)}${homeBtn('homeedit','Редагувати',x.id)}${homeBtn('homedel','Видалити',x.id)}</div></div>`).join('')||'<p class="sub">Додайте перший запис.</p>'}`};
 ACT.homefilter=b=>{homeFilter=b.dataset.v||'';render()};ACT.homeallstock=()=>go('supplies');
 function homeEditor(x={},cat=''){openModal(x.id?'Редагувати запис':'Новий запис',`<form data-form="homev2" class="fgrid"><input type="hidden" name="id" value="${esc(x.id||'')}"><label class="f f-wide">Назва<input name="title" required value="${esc(x.title||'')}"></label><label class="f">Категорія<select name="cat">${homeGroups.map(([c])=>`<option${c===(x.cat||cat)?' selected':''}>${esc(c)}</option>`).join('')}</select></label><label class="f">Зона / кімната<input name="zone" value="${esc(x.zone||'')}"></label><label class="f f-wide">Фото<input type="file" name="photo" accept="image/*"></label><label class="f f-wide">Деталі (сорт, вага, модель, гарантія)<textarea name="detail">${esc(x.detail||'')}</textarea></label><label class="f f-wide">Нотатки<textarea name="note">${esc(x.note||'')}</textarea></label><button class="btn pri f-wide">Зберегти</button></form>`)}
 ACT.homeadd=b=>homeEditor({},b?.dataset.v);ACT.homeedit=(b,id)=>{const x=find(S.homeItems,id);if(x)homeEditor(x)};
@@ -4185,12 +4197,13 @@ function publicBackupData(){
  for(const kind of KINDS)copy[kind]=copy[kind].filter(row=>!row.secret&&!Cloud.isPriv(kind,row)&&!Cloud.snap[kind+':'+row.id]?.private);
  copy.finBudgets=copy.finBudgets.filter(row=>!row.holidayBudget);
  for(const wish of copy.wish)delete wish.giftPersonId;
+ copy.events=copy.events.filter(event=>!event.familyArchiveId);
  for(const event of copy.events){delete event.personId;delete event.leisureId}
  delete copy.prefs.productivity;
  delete copy.prefs.choreSession;
  delete copy.prefs.plantTemplates;
  delete copy.prefs.renovationContractors;
- copy.homeItems=copy.homeItems.filter(row=>!row.care&&!row.trip&&!row.media&&!row.mediaPersonal&&!row.mediaList&&!row.mediaEntry&&!row.leisure&&!row.personCard&&!row.giftHistory&&!row.renovation&&!row.utility&&!row.pet&&!row.plant&&!row.inventory&&!row.cook&&!row.recipeFeedback);
+ copy.homeItems=copy.homeItems.filter(row=>!row.memory&&!row.familyArchive&&!row.care&&!row.trip&&!row.media&&!row.mediaPersonal&&!row.mediaList&&!row.mediaEntry&&!row.leisure&&!row.personCard&&!row.giftHistory&&!row.renovation&&!row.utility&&!row.pet&&!row.plant&&!row.inventory&&!row.cook&&!row.recipeFeedback);
  delete copy.prefs.recipeFavorites;
  delete copy.prefs.shoppingImportSources;
  delete copy.prefs.shoppingAssignmentDrafts;
@@ -4404,7 +4417,7 @@ function recordsFor(module) {
  if(module==='gifts')return peopleSearchRecords();
  return docs.concat((searchSources[module]||[]).flatMap(([kind,action,category])=>{
   const rows=(kind==='analysisScenario'?analysisScenarios().filter(row=>row.scope===(U.fscope||'all')).map(row=>({id:row.id,title:row.title,private:true})):kind==='budgetSearch'?S.finBudgets.filter(b=>b.plan&&b.status==='active').map(b=>({id:b.id,title:b.title})):kind==='reserveSearch'?allBuckets().filter(({bucket})=>bucket.status!=='archive').map(({book,bucket})=>({id:bucket.id,title:bucket.title,private:book.scope==='personal'})):kind==='events'?activeCalendarEvents():kind==='inbox'?readInbox():kind==='habits'?activeHabits():kind==='goals'?goals().filter(goal=>goal.status!=='archive'):S[kind])||[];
-  return rows.filter(row=>!row.care&&!row.trip&&!row.media&&!row.mediaPersonal&&!row.mediaList&&!row.mediaEntry&&!row.leisure&&!row.personCard&&!row.giftHistory&&!row.pet&&!row.plant&&!row.inventory&&!row.cook&&!row.recipeFeedback&&!row.chore?.petId&&!row.chore?.plantId&&searchable(kind,row)).map(row=>{
+  return rows.filter(row=>!row.memory&&!row.familyArchive&&!row.care&&!row.trip&&!row.media&&!row.mediaPersonal&&!row.mediaList&&!row.mediaEntry&&!row.leisure&&!row.personCard&&!row.giftHistory&&!row.pet&&!row.plant&&!row.inventory&&!row.cook&&!row.recipeFeedback&&!row.chore?.petId&&!row.chore?.plantId&&searchable(kind,row)).map(row=>{
    const embedded=row.item||row;
    const title=embedded.title||embedded.name||embedded.payee||(kind==='menu'?find(S.recipes,row.recipeId)?.title:'')||row.text||row.note||row.url||TXT[row.type]||'Запис';
    const description=(kind==='finDebts'||kind==='finShared')?'':[embedded.note,embedded.text,embedded.description,embedded.sub,kind==='recipes'?[...(embedded.ingredients||[]).map(i=>i.name),...(embedded.steps||[])].join(' '):''].filter(Boolean).join(' · ');
@@ -7497,6 +7510,8 @@ adapters.recipes.search=()=>rcGlobalSearch();
 adapters.recipes.integrations=['shop','supplies'];
 adapters.shop.integrations=['supplies','fin'];
 adapters.wish.integrations=['fin','calendar','gifts'];
+adapters.storage.search=()=>familyArchiveSearch();
+adapters.memories={render:()=>memoriesScreen(),search:()=>memoriesSearch(),integrations:['calendar','trips','storage']};
 adapters.selfcare={render:()=>careScreen(),search:()=>careSearch(),integrations:['shop']};
 adapters.trips={render:()=>tripScreen(),search:()=>tripSearch(),integrations:['tasks','calendar','fin']};
 adapters.media={render:()=>mediaScreen(),search:()=>mediaSearch()};
@@ -17370,6 +17385,417 @@ FORMS['care-shop']=fd=>{
 ACT['care-shop-open']=(_,id)=>{
  const row=careRow(id),shop=row&&careShop(row);
  if(shop)ACT.sedit(null,shop.id);
+};
+
+const familyArchive=window.MPFamilyArchive;
+const storedArchiveView=V.storage;
+const archiveSourceKinds={tasks:'Справи',shop:'Покупки',homeItems:'Техніка'};
+const archiveRows=()=>S.homeItems.filter(row=>row.familyArchive&&searchable('homeItems',row));
+const archiveRow=id=>find(archiveRows(),id);
+const archiveFail=()=>homeFail('Перевірте поля та доступ до пов’язаного запису. Зміни не збережено.');
+function archiveSource(row,link){
+ if(!link||!Object.hasOwn(archiveSourceKinds,link.kind))return null;
+ const target=find(S[link.kind],link.id);
+ if(!target||target.archived||target.secret||link.kind==='shop'&&ssRestricted(target)||link.kind==='homeItems'&&!target.appliance||
+    !searchable(link.kind,target)||Cloud.isPriv(link.kind,target)&&(!row.private||!ownsRecord(link.kind,target)))return null;
+ return target;
+}
+const archiveSourceLabel=target=>target.title||target.name;
+const archiveLinkValue=link=>link?JSON.stringify({kind:link.kind,id:link.id}):'';
+function familyArchiveSearch(){
+ return archiveRows().filter(row=>!row.archived).map(row=>({kind:'homeItems',id:row.id,title:row.title,
+  label:familyArchive.categories[row.familyArchive.category],description:row.familyArchive.note,action:'family-archive-open',row}));
+}
+V.storage=()=>{
+ if(documentCurrent())documentLock();
+ const rows=archiveRows().filter(row=>!!row.archived===!!U.familyArchiveArchived);
+ return pageHead('Сімейний архів',U.familyArchiveArchived?'Архів карток':'Картки','',
+  homeButton('family-archive-new','Додати картку')+homeButton('family-archive-toggle',U.familyArchiveArchived?'Активні картки':'Архів карток'))+
+  '<div class="home-grid">'+(rows.map(row=>{
+   const details=row.familyArchive,source=archiveSource(row,details.link),owner=ownsRecord('homeItems',row);
+   return '<article class="card" data-family-archive="'+esc(row.id)+'"><h3>'+esc(row.title)+'</h3><p>'+
+    esc(familyArchive.categories[details.category])+' · '+(row.private?'Особиста':'Сімейна')+'</p><p>Дата: '+esc(details.date||'Невідома')+
+    ' · Дійсна до: '+esc(details.expires||'Невідомо')+'</p><p>Нагадування: '+esc(details.reminder||'Не встановлено')+
+    '</p><p class="note">'+esc(details.note||'')+'</p>'+(details.link?'<p>Джерело: '+esc(source?archiveSourceLabel(source):'Недоступне')+'</p>':'')+
+    (source?homeButton('family-archive-source','Відкрити джерело',row.id):'')+
+    (owner?'<div class="actions">'+(row.archived?'':homeButton('family-archive-edit','Редагувати',row.id))+
+     homeButton('family-archive-state',row.archived?'Відновити':'Архівувати',row.id)+
+     homeButton('family-archive-trash','У кошик',row.id)+'</div>':'')+'</article>';
+  }).join('')||'<p>Карток поки немає.</p>')+'</div>'+storedArchiveView();
+};
+function archiveEditor(row){
+ const info=row?.familyArchive||{};
+ const current=archiveLinkValue(info.link);
+ const options=Object.keys(archiveSourceKinds).flatMap(kind=>S[kind].flatMap(target=>{
+  const link={kind,id:target.id};
+  return archiveSource(row||{private:true},link)?[[archiveLinkValue(link),archiveSourceKinds[kind]+' · '+archiveSourceLabel(target)]]:[];
+ }));
+ if(current&&!options.some(([value])=>value===current))options.push([current,'Поточне джерело недоступне']);
+ openModal('Картка сімейного архіву',utilityForm('family-archive-save',
+  renovationHidden('id',row?.id||'')+homeInput('Назва','title',row?.title,'text','required maxlength="140"')+
+  homeSelect('Категорія','category',Object.entries(familyArchive.categories),info.category||'document')+
+  homeSelect('Видимість','scope',[['personal','Особиста'],['family','Сімейна']],row?.private===false?'family':'personal')+
+  homeInput('Дата','date',info.date,'date')+homeInput('Дійсна до','expires',info.expires,'date')+
+  homeInput('Дата нагадування','reminder',info.reminder,'date')+
+  homeSelect('Джерело','link',options,current,'Без джерела')+
+  careArea('Нотатка','note',info.note)+
+  '<p class="f-wide sub">Вказуйте лише нечутливі дані. Файли та конфіденційні дані зберігайте у сейфі.</p>'));
+}
+function archiveSet(row,deleted=false){
+ const source=find(S.homeItems,row.id),id=familyArchive.eventId(row.id),event=deleted?null:familyArchive.event(row);
+ if(deleted)S.homeItems=S.homeItems.filter(item=>item.id!==row.id);
+ else if(source)Object.assign(source,row);
+ else S.homeItems.push(row);
+ const previous=find(S.events,id);
+ if(event&&previous){
+  if(event.date===previous.date&&previous.done!==undefined)event.done=previous.done;
+  S.events[S.events.indexOf(previous)]=event;
+ }else if(event)S.events.push(event);
+ else if(previous)S.events=S.events.filter(item=>item.id!==id);
+}
+ACT['family-archive-new']=()=>archiveEditor();
+ACT['family-archive-edit']=(_,id)=>{const row=archiveRow(id);if(row&&!row.archived&&ownsRecord('homeItems',row))archiveEditor(row)};
+ACT['family-archive-toggle']=()=>{U.familyArchiveArchived=!U.familyArchiveArchived;render()};
+ACT['family-archive-open']=(_,id)=>{
+ const row=archiveRow(id);if(!row)return;
+ closeModal();U.familyArchiveArchived=!!row.archived;go('storage');render();
+ document.querySelector('[data-family-archive="'+CSS.escape(id)+'"]')?.scrollIntoView({block:'nearest'});
+};
+ACT['family-archive-source']=(_,id)=>{
+ const row=archiveRow(id),link=row?.familyArchive.link;
+ const source=row&&archiveSource(row,link);
+ if(!source)return;
+ const action=source.shoppingReceipt?'ss-receipt-open':{tasks:'tedit',shop:'sedit',homeItems:'device-open'}[link.kind];
+ ACT[action](null,link.id);
+};
+ACT['family-archive-state']=(_,id)=>{
+ const row=archiveRow(id);
+ if(row&&ownsRecord('homeItems',row))careCommit(()=>archiveSet({...row,archived:!row.archived}));
+};
+ACT['family-archive-trash']=async(_,id)=>{
+ const row=archiveRow(id);
+ if(!row||!ownsRecord('homeItems',row)||!await ask('Перемістити картку до кошика?','У кошик')||
+    archiveRow(id)!==row||!ownsRecord('homeItems',row))return;
+ careCommit(()=>{
+  S.trashItems.push({id:uid(),kind:'homeItems',item:structuredClone(row),at:Date.now()});
+  archiveSet(row,true);
+ });
+};
+const beforeArchiveRestore=ACT.restoreStored;
+ACT.restoreStored=(button,id)=>{
+ const bucket=button.dataset.v,entry=['trashItems','archiveItems'].includes(bucket)&&find(S[bucket],id);
+ if(!entry?.item.familyArchive)return beforeArchiveRestore(button,id);
+ if(find(S.homeItems,entry.item.id)||entry.item.familyArchive.link&&!archiveSource(entry.item,entry.item.familyArchive.link))return archiveFail();
+ careCommit(()=>{archiveSet(entry.item);S[bucket]=S[bucket].filter(row=>row.id!==id)});
+};
+const beforeArchiveEventEdit=ACT.eedit,beforeArchiveEventDelete=ACT.edel,beforeArchiveEventDone=ACT.edone;
+ACT.edone=(button,id)=>{
+ const event=find(S.events,id);
+ if(!event?.familyArchiveId||ownsRecord('events',event))return beforeArchiveEventDone(button,id);
+};
+ACT.eedit=(button,id)=>{
+ const event=find(S.events,id);
+ return event?.familyArchiveId?ACT['family-archive-open'](null,event.familyArchiveId):beforeArchiveEventEdit(button,id);
+};
+ACT.edel=(button,id)=>{
+ const event=find(S.events,id);
+ if(!event?.familyArchiveId)return beforeArchiveEventDelete(button,id);
+ const row=archiveRow(event.familyArchiveId);
+ if(row&&ownsRecord('homeItems',row))archiveEditor(row);
+};
+FORMS['family-archive-save']=async(fd,form)=>{
+ const id=careText(fd,'id'),row=archiveRow(id),title=careText(fd,'title');
+ if(fd.get('profile')!==profileIdentity()||form.dataset.busy||
+    id&&(!row||row.archived||!ownsRecord('homeItems',row)))return;
+ const info=Object.fromEntries(['category','date','expires','reminder','note'].map(key=>[key,careText(fd,key)]));
+ const next={...row,id:id||uid(),title,private:fd.get('scope')!=='family',familyArchive:info};
+ const raw=careText(fd,'link');
+ if(raw){
+  try{info.link=JSON.parse(raw)}catch(_){return archiveFail()}
+  const prior=row?.familyArchive.link;
+  if(!archiveSource(next,info.link)&&(archiveLinkValue(prior)!==archiveLinkValue(info.link)||row?.private!==next.private))return archiveFail();
+ }
+ if(!title||title.length>140||info.note.length>1200||!Object.hasOwn(familyArchive.categories,info.category)||
+    !familyArchive.validDates(info,Daily.dateValid))return archiveFail();
+ const key='homeItems:'+id;
+ if(row&&row.private!==next.private&&Cloud.hh&&Cloud.snap[key]){
+  if(!navigator.onLine)return homeFail('Для зміни видимості підключіться до мережі.');
+  const house=Cloud.hh.id,profile=profileIdentity(),event=familyArchive.event(next),eventId=familyArchive.eventId(id);
+  const changes=[{id:key,kind:'homeItems',data:next,private:next.private,deleted:false,expected:Cloud.snap[key].revision}];
+  const eventKey='events:'+eventId,eventStamp=Cloud.snap[eventKey],previous=find(S.events,eventId);
+  if(event&&previous?.date===event.date&&previous.done!==undefined)event.done=previous.done;
+  if(event||eventStamp&&!eventStamp.deleted)changes.push({id:eventKey,kind:'events',data:event||{},
+   private:next.private,deleted:!event,expected:eventStamp?.revision??null});
+  form.dataset.busy='1';
+  try{
+   const {data,error}=await Cloud.sb.rpc('mp_sync_items',{p_household:house,p_changes:changes});
+   if(profile!==profileIdentity()||house!==Cloud.hh?.id)return;
+   if(error||data?.length!==changes.length||changes.some(change=>!data.some(result=>result.id===change.id)))return archiveFail();
+   for(const result of data){
+    const change=changes.find(item=>item.id===result.id);
+    Cloud.applyRow({...result,kind:change.kind,data:change.data,owner_id:Cloud.user.id});
+   }
+   Cloud.storeLocal();closeModal();render();
+  }catch(_){archiveFail()}finally{delete form.dataset.busy}
+  return;
+ }
+ careCommit(()=>archiveSet(next));
+};
+
+const memoriesModel=window.MPMemories;
+const memorySources={event:{kind:'events',label:'Подія',action:'eedit'},trip:{kind:'homeItems',label:'Подорож',action:'trip-open'}};
+const memoryRows=()=>S.homeItems.filter(row=>row.memory&&searchable('homeItems',row));
+const memoryRow=id=>find(memoryRows(),id);
+const memoryFail=()=>homeFail('Перевірте поля або доступ до джерела. Зміни не збережено.');
+function memorySource(row,field,id=row.memory[field]){
+ const kind=memorySources[field].kind,source=id&&find(S[kind],id);
+ if(!source||source.archived||(field==='trip'?!source.trip:source.familyArchiveId||source.personId||source.foodStockId||source.leisureId||!activeCalendarEvents().some(event=>event.id===id)))return null;
+ if(!searchable(kind,source))return null;
+ const personal=Cloud.snap[kind+':'+id]?.private||Cloud.isPriv(kind,source);
+ return !personal||row.private&&ownsRecord(kind,source)?source:null;
+}
+function memoriesSearch(){
+ return memoryRows().filter(row=>!row.archived).map(row=>({kind:'homeItems',id:row.id,title:row.title,
+  label:memoriesModel.categories[row.memory.category],description:row.memory.text,action:'memory-open',row}));
+}
+function memoryCard(row,details){
+ const memory=row.memory,owner=ownsRecord('homeItems',row),photo=safeImg(memory.photo);
+ const links=Object.entries(memorySources).map(([field,{label}])=>{
+  if(!memory[field])return '';
+  const source=memorySource(row,field);
+  return '<p>'+label+': '+esc(source?.title||'Джерело недоступне')+'</p>'+
+   (source?homeButton('memory-source','Відкрити джерело',row.id,field):'');
+ }).join('');
+ return '<article class="card" data-memory="'+esc(row.id)+'"><h3>'+esc(row.title)+'</h3><p>'+esc(memory.date)+' · '+
+  esc(memoriesModel.categories[memory.category])+' · '+(row.private?'Особистий':'Сімейний')+'</p>'+
+  (details&&photo?'<img alt="Фото спогаду" width="320" style="max-width:100%;height:auto" src="'+esc(photo)+'">':'')+
+  (details?'<p class="note">'+esc(memory.text)+'</p>'+links:homeButton('memory-open','Переглянути',row.id))+
+  (details&&owner?'<div class="actions">'+(row.archived?'':homeButton('memory-edit','Редагувати',row.id))+
+   homeButton('memory-archive',row.archived?'Відновити':'Архівувати',row.id)+homeButton('memory-trash','У кошик',row.id)+'</div>':'')+'</article>';
+}
+function memoriesScreen(){
+ const selected=memoryRow(U.memoryId);
+ if(selected)return pageHead('Спогади','Картка спогаду','',homeButton('memory-back','До хронології'))+memoryCard(selected,true);
+ const filters=U.memoryFilters||{};
+ const rows=memoriesModel.timeline(memoryRows().filter(row=>!!row.archived===!!U.memoryArchive),filters);
+ return pageHead('Спогади',U.memoryArchive?'Архів спогадів':'Сімейна хронологія','',
+  homeButton('memory-new','Додати спогад')+homeButton('memory-toggle',U.memoryArchive?'До хронології':'Архів')+
+  '<a class="btn" href="#storage">Архів і кошик</a>')+
+  utilityForm('memory-filter',homeSelect('Категорія','category',Object.entries(memoriesModel.categories),filters.category,'Усі категорії')+
+   homeInput('Від','from',filters.from,'date')+homeInput('До','to',filters.to,'date'),'Застосувати')+
+  '<div class="home-grid">'+(rows.map(row=>memoryCard(row,false)).join('')||'<p>Спогадів за цим відбором немає.</p>')+'</div>';
+}
+V.memories=memoriesScreen;
+FORMS['memory-filter']=fd=>{
+ const category=careText(fd,'category'),from=careText(fd,'from'),to=careText(fd,'to');
+ if((category&&!Object.hasOwn(memoriesModel.categories,category))||!careModel.validDates(from,to,Daily.dateValid))return memoryFail();
+ U.memoryFilters={category,from,to};render();
+};
+function memoryEditor(row){
+ const memory=row?.memory||{};
+ const sources=Object.entries(memorySources).map(([field,{kind,label}])=>{
+  const options=S[kind].filter(source=>memorySource(row||{private:true,memory:{}},field,source.id)).map(source=>[source.id,source.title]);
+  if(memory[field]&&!options.some(([id])=>id===memory[field]))options.push([memory[field],'Поточне джерело недоступне']);
+  return homeSelect(label,field,options,memory[field],'Без зв’язку');
+ }).join('');
+ openModal('Спогад',utilityForm('memory-save',renovationHidden('id',row?.id||'')+
+  homeInput('Назва','title',row?.title,'text','required maxlength="140"')+
+  homeSelect('Категорія','category',Object.entries(memoriesModel.categories),memory.category||'date')+
+  homeInput('Дата','date',memory.date,'date','required')+mediaScope(row)+
+  careArea('Текст','text',memory.text)+sources+
+  '<label class="f"><span>Фото до 1 МіБ</span><input type="file" name="photo" accept="image/png,image/jpeg,image/webp"></label>'+
+  (memory.photo?'<label class="cb"><input type="checkbox" name="removePhoto"> Прибрати фото</label>':'')));
+}
+ACT['memory-open']=(_,id)=>{if(memoryRow(id)){closeModal();U.memoryId=id;go('memories')}};
+ACT['memory-back']=()=>{U.memoryId='';render()};
+ACT['memory-toggle']=()=>{U.memoryArchive=!U.memoryArchive;render()};
+ACT['memory-new']=()=>memoryEditor();
+ACT['memory-edit']=(_,id)=>{const row=memoryRow(id);if(row&&!row.archived&&ownsRecord('homeItems',row))memoryEditor(row)};
+ACT['memory-source']=(button,id)=>{
+ const row=memoryRow(id),field=button.dataset.v;
+ if(row&&Object.hasOwn(memorySources,field)&&memorySource(row,field))ACT[memorySources[field].action](null,row.memory[field]);
+};
+ACT['memory-archive']=(_,id)=>{
+ const row=memoryRow(id);
+ if(row&&ownsRecord('homeItems',row))careCommit(()=>{row.archived=!row.archived;U.memoryArchive=row.archived});
+};
+ACT['memory-trash']=async(_,id)=>{
+ const row=memoryRow(id);
+ if(!row||!ownsRecord('homeItems',row)||!await ask('Перемістити спогад до кошика?','У кошик')||
+  memoryRow(id)!==row||!ownsRecord('homeItems',row))return;
+ careCommit(()=>{
+  S.trashItems.push({id:uid(),kind:'homeItems',item:structuredClone(row),at:Date.now()});
+  S.homeItems=S.homeItems.filter(item=>item.id!==id);U.memoryId='';
+ });
+};
+const beforeMemoryRestore=ACT.restoreStored;
+ACT.restoreStored=(button,id)=>{
+ const bucket=button.dataset.v,entry=['trashItems','archiveItems'].includes(bucket)&&find(S[bucket],id);
+ if(!entry?.item.memory)return beforeMemoryRestore(button,id);
+ if(find(S.homeItems,entry.item.id)||Object.keys(memorySources).some(field=>entry.item.memory[field]&&!memorySource(entry.item,field)))return memoryFail();
+ careCommit(()=>{S.homeItems.push(entry.item);S[bucket]=S[bucket].filter(item=>item.id!==id)});
+};
+FORMS['memory-save']=async(fd,form)=>{
+ const id=careText(fd,'id'),row=memoryRow(id),title=careText(fd,'title');
+ if(fd.get('profile')!==profileIdentity()||form.dataset.busy||
+    id&&(!row||row.archived||!ownsRecord('homeItems',row)))return;
+ const memory=Object.fromEntries(['category','date','text','event','trip'].map(field=>[field,careText(fd,field)]));
+ if(!title||title.length>140||memory.text.length>1200||!Daily.dateValid(memory.date)||!Object.hasOwn(memoriesModel.categories,memory.category))return memoryFail();
+ const next={...row,id:id||uid(),title,private:fd.get('scope')!=='family',memory};
+ const profile=profileIdentity(),original=row&&structuredClone(row),file=fd.get('photo');
+ const changedScope=row&&row.private!==next.private;
+ const key='homeItems:'+id,stamp=Cloud.snap[key];
+ if(changedScope&&Cloud.hh&&stamp&&!navigator.onLine)return homeFail('Для зміни видимості підключіться до мережі.');
+ form.dataset.busy='1';
+ try{
+  memory.photo=fd.has('removePhoto')?'':row?.memory.photo||'';
+  if(file?.size)try{memory.photo=await mediaReadCover(file)}catch(_){return homeFail('Оберіть справжнє фото PNG, JPEG або WebP до 1 МіБ.')}
+  if(!form.isConnected||profile!==profileIdentity()||id&&(memoryRow(id)!==row||!ownsRecord('homeItems',row)||
+    JSON.stringify(row)!==JSON.stringify(original)||Cloud.snap[key]?.revision!==stamp?.revision))return memoryFail();
+  for(const field of Object.keys(memorySources)){
+   if(memory[field]&&(changedScope||memory[field]!==row?.memory[field])&&!memorySource(next,field))return memoryFail();
+  }
+  if(changedScope&&Cloud.hh&&stamp){
+   const house=Cloud.hh.id;
+   const {data,error}=await Cloud.sb.rpc('mp_sync_items',{p_household:house,p_changes:[
+    {id:key,kind:'homeItems',data:next,private:next.private,deleted:false,expected:stamp.revision}]});
+   if(profile!==profileIdentity()||house!==Cloud.hh?.id)return;
+   if(error||data?.length!==1||data[0].id!==key)return memoryFail();
+   Cloud.applyRow({...data[0],kind:'homeItems',data:next,owner_id:Cloud.user.id});
+   Cloud.storeLocal();closeModal();render();
+  }else mediaSaveRows(()=>{if(row)Object.assign(row,next);else S.homeItems.push(next);U.memoryId=next.id});
+ }catch(_){memoryFail()}finally{delete form.dataset.busy}
+};
+
+const wrapped=window.MPFamilyWrapped;
+const wrappedUnits={week:'Тиждень',month:'Місяць',year:'Рік'};
+const wrappedLabels={tasks:'Виконані справи',books:'Прочитані книжки',trips:'Подорожі',events:'Події у календарі',memories:'Спогади'};
+const wrappedAccessKey=profile=>profile+':wrapped-denied';
+const wrappedRevocations=new Set();
+const wrappedDenied=profile=>!!profile&&(wrappedRevocations.has(profile)||lsGet(wrappedAccessKey(profile),false)===true);
+function wrappedSetAccess(profile,allowed){
+ if(!profile)return;
+ if(allowed)wrappedRevocations.delete(profile);else wrappedRevocations.add(profile);
+ try{
+  if(allowed)localStorage.removeItem(wrappedAccessKey(profile));
+  else lsSet(wrappedAccessKey(profile),true);
+ }catch(_){}
+}
+function wrappedRowScope(kind,row){
+ if(!row?.id||row.secret||!searchable(kind,row)||wrappedDenied(Cloud.profile))return '';
+ const stamp=Cloud.snap[kind+':'+row.id],personal=!!Cloud.isPriv(kind,row);
+ const owner=stamp?.owner||row.owner_id||row.ownerId;
+ if(Cloud.hh&&(!stamp||stamp.deleted||stamp.private!==personal||
+    recordFingerprint(row,personal)!==stamp.fingerprint))return '';
+ if(personal&&owner&&owner!==Cloud.user?.id)return '';
+ if(personal&&Cloud.hh&&!owner)return '';
+ return personal?'personal':'family';
+}
+function wrappedCompletion(value){
+ if(wrapped.valid(value))return value;
+ if(!(typeof value==='number'&&value>0)&&!(typeof value==='string'&&wrapped.valid(value.slice(0,10))&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)))return '';
+ const instant=new Date(value);
+ return Number.isFinite(+instant)?ymd(instant):'';
+}
+function wrappedReport(range,scope,asOf){
+ const records=[],transactions=[],completionLog=new Map(),seenTasks=new Set();
+ const inScope=(kind,row)=>wrappedRowScope(kind,row)===scope;
+ const add=(section,id,date,title)=>records.push({section,id,date,title});
+ for(const log of S.log){
+  if(log.k!=='done'||!log.tid||!inScope('log',log)||!wrapped.valid(log.d))continue;
+  if(!completionLog.has(log.tid))completionLog.set(log.tid,[]);
+  completionLog.get(log.tid).push(log);
+ }
+ const addTask=(task,archived=false)=>{
+  if(!task?.id||seenTasks.has(task.id))return;
+  seenTasks.add(task.id);
+  if(task.status==='cancelled')return;
+  const history=archived?[]:completionLog.get(task.id)||[];
+  if(task.rep&&!task.series&&history.length){
+   for(const log of history)add('tasks',task.id+':log:'+log.id,log.d,task.title);
+  }else if(task.done)add('tasks',task.id,wrappedCompletion(task.doneAt)||history.map(log=>log.d).sort().at(-1),task.title);
+  if(!task.chore)return;
+  for(const [index,mark] of Object.entries(task.choreMarks||{}))
+   if(mark.status==='done')add('tasks',task.id+':chore:'+index,
+    wrappedCompletion(mark.completedOn)||wrappedCompletion(mark.completedAt),task.title);
+ };
+ // A private archive wrapper never contributes to the family group.
+ for(const task of S.tasks)if(inScope('tasks',task))addTask(task);
+ if(scope==='personal')for(const entry of S.archiveItems)
+  if(entry.kind==='tasks'&&inScope('archiveItems',entry))addTask(entry.item,true);
+ const books=new Map(S.homeItems.filter(row=>row.media?.type==='book'&&wrappedRowScope('homeItems',row)).map(row=>[row.id,row]));
+ for(const row of S.homeItems){
+  if(!inScope('homeItems',row))continue;
+  if(row.mediaPersonal?.status==='done'&&books.has(row.mediaPersonal.item))
+   add('books',row.mediaPersonal.item,row.mediaPersonal.completed,books.get(row.mediaPersonal.item).title);
+  if(row.trip){
+   const {from,to,items}=row.trip,dated=wrapped.valid(from)&&wrapped.valid(to)&&from<=to;
+   if(!dated||to<asOf)add('trips',row.id,dated?to:'',row.title);
+   for(const item of items||[])if(item.kind==='memory')add('memories',row.id+':'+item.id,item.date,item.title);
+  }
+  if(row.memory)add('memories',row.id,row.memory.date,row.title);
+ }
+ const periodDays=wrapped.days(range);
+ for(const event of activeCalendarEvents()){
+  if(event.managedBirthday||event.foodStockId||event.familyArchiveId||event.status==='cancelled'||!inScope('events',event))continue;
+  if(!wrapped.valid(event.date)){add('events',event.id,'',event.title);continue}
+  if(event.frequency||event.yearly){
+   for(const day of periodDays)if(occurrenceCover(event,day)===day)add('events',event.id+':'+day,day,event.title);
+  }else add('events',event.id,event.date,event.title);
+ }
+ const accounts=new Map(S.finAccounts.map(row=>[row.id,wrappedRowScope('finAccounts',row)]));
+ const allowedAccount=id=>scope==='family'?accounts.get(id)==='family':!!accounts.get(id);
+ for(const row of S.finTx){
+  if(!inScope('finTx',row))continue;
+  const line=wrapped.ledgerLine(row,financeLedger.posted,allowedAccount,cur=>Object.hasOwn(CURS,cur));
+  if(line)transactions.push(line);
+ }
+ return wrapped.summarize(records,transactions,range);
+}
+function wrappedCards(report,scope){
+ const cards=wrapped.sections.map(section=>{
+  const group=report.sections[section];
+  const context=section==='books'&&scope==='family'?'<p class="sub">Прогрес читання є особистим. Спільних записів про завершення немає.</p>':
+   section==='trips'?'<p class="sub">Подорожі з минулою датою завершення. Факт поїздки окремо не підтверджено.</p>':
+   section==='events'?'<p class="sub">Початки подій за календарем. Повторення враховано за датою початку.</p>':'';
+  return '<section class="card" data-wrapped-section="'+section+'"><h3>'+wrappedLabels[section]+'</h3>'+
+   '<p><strong data-wrapped-count>'+group.rows.length+'</strong></p>'+context+
+   (group.rows.length?'<ul class="list">'+group.rows.map(row=>'<li data-wrapped-id="'+esc(row.id)+
+    '">'+esc(row.date)+' · '+esc(row.title||'Без назви')+'</li>').join('')+'</ul>':'<p>За цей період записів немає.</p>')+
+   (group.unknown?'<p class="sub">Без підтвердженої дати: '+group.unknown+'</p>':'')+'</section>';
+ });
+ const displayed=report.finance.map(row=>'<li data-wrapped-currency="'+esc(row.currency)+'"><strong>'+esc(row.currency)+'</strong>'+
+  '<p>Доходи: <span data-wrapped-income>'+esc(exchangeMoney(row.income,row.currency))+'</span>'+
+  ' · Витрати: <span data-wrapped-expense>'+esc(exchangeMoney(row.expense,row.currency))+'</span>'+
+  ' · Підсумок: <span data-wrapped-net>'+esc(exchangeMoney(row.net,row.currency))+'</span></p></li>');
+ cards.push('<section class="card" data-wrapped-section="finance"><h3>Фінанси</h3>'+
+  (displayed.length?'<ul class="list">'+displayed.join('')+'</ul>':'<p>За цей період проведених доходів і витрат немає.</p>')+
+  (report.unknownFinance?'<p class="sub">Без підтвердженої дати: '+report.unknownFinance+'</p>':'')+'</section>');
+ return cards.join('');
+}
+function wrappedScreen(){
+ const state=U.wrapped||{unit:'week',when:'current',date:'',scope:'personal'},asOf=today();
+ const range=wrapped.period(state.unit,state.when==='date'?state.date:asOf,state.when==='previous');
+ const toolbar=utilityForm('wrapped-filter',
+  homeSelect('Період','unit',Object.entries(wrappedUnits),state.unit)+
+  homeSelect('Відбір','when',[['current','Поточний'],['previous','Попередній'],['date','За датою']],state.when)+
+  homeInput('Календарна дата','date',state.date,'date')+
+  homeSelect('Простір','scope',[['personal','Особистий'],['family','Сімейний']],state.scope),'Показати');
+ return pageHead('Підсумки','Family Wrapped','', '')+toolbar+
+  (wrappedDenied(Cloud.profile)?'<p class="card" data-wrapped-unavailable>Доступ до родинного профілю відкликано.</p>':
+   !range?'<p>Оберіть календарну дату.</p>':
+   '<p data-wrapped-range>'+esc(range.from)+' — '+esc(range.to)+'</p>'+
+   (state.scope==='personal'?'<h2>Мої особисті записи</h2><div class="home-grid" data-wrapped-group="personal">'+
+    wrappedCards(wrappedReport(range,'personal',asOf),'personal')+'</div><h2>Доступні спільні записи</h2>':'<h2>Сімейні записи</h2>')+
+   '<div class="home-grid" data-wrapped-group="family">'+wrappedCards(wrappedReport(range,'family',asOf),'family')+'</div>');
+}
+V.stats=wrappedScreen;
+adapters.stats.render=wrappedScreen;
+FORMS['wrapped-filter']=fd=>{
+ const next=Object.fromEntries(['unit','when','date','scope'].map(key=>[key,careText(fd,key)]));
+ if(!Object.hasOwn(wrappedUnits,next.unit)||!['current','previous','date'].includes(next.when)||
+  !['personal','family'].includes(next.scope)||next.when==='date'&&!wrapped.valid(next.date))return homeFail('Перевірте календарну дату.');
+ U.wrapped=next;render();
 };
 
 offl();route();Cloud.init();
