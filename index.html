@@ -621,6 +621,7 @@ details.more summary{cursor:pointer;font-weight:700;padding:8px 0;color:var(--in
 <script src="src/selfcare.js"></script>
 <script src="src/family-archive.js"></script>
 <script src="src/memories.js"></script>
+<script src="src/family-wrapped.js"></script>
 <script src="src/people-gifts.js"></script>
 <script src="src/holidays-calendar.js"></script>
 <script src="src/holiday-budget.js"></script>
@@ -2267,6 +2268,8 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
    }
    this.set(navigator.onLine===false?'offline':'err',error);refreshWishlist();return;
   }
+   const remembered=lsGet(this.selectionKey(user.id),null);
+  if(remembered&&!data?.some(row=>row.household_id===remembered))wrappedSetAccess(this.profileKey(user.id,remembered),false);
   if(!data?.length){this.set('nohh');render();refreshWishlist();if(this.pendingJoin)this.openAccount();return}
   const selected=lsGet(this.selectionKey(user.id),null);
   const m=data.find(x=>x.household_id===selected)||data[0];
@@ -2292,6 +2295,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   riRelease();U.recipeImport=null;U.mealPlans=null;U.cookbook=null;U.kitchen=null;U.inventory=null;U.plants=null;U.pets=null;U.documents=null;U.utilities=null;U.utilityImport=null;U.renovation=null;U.appliances=null;U.chores=null;U.home41=null;U.snapshot=null;U.closePerson='';U.stageResults=[];U.holidayBudget='';U.holidayBudgetList=false;U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
   $('#q').value='';$('#sres').hidden=true;$('#sres').replaceChildren();
   this.profile=key;
+  U.wrapped=null;
   const stored=key?lsGet(key,null):null;
   this.snap=stored?.snap||{};
   this.ledger=CFG.financeLedger?stored?.ledger||null:null;
@@ -2468,8 +2472,13 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
    [change.data.accId,change.data.accTo].some(id=>accOf(id)?.shared===true);
  },
  async readFinanceSnapshot(household){
+  const profile=this.profile;
   const {data,error}=await this.sb.rpc('mp_finance_snapshot',{p_household:household});
   if(error)throw error;
+  if(profile===this.profile&&household===this.hh?.id){
+   if(data===null)wrappedSetAccess(profile,false);
+   else if(Array.isArray(data?.rows)&&Array.isArray(data.movements))wrappedSetAccess(profile,true);
+  }
   if(!Array.isArray(data?.rows)||!Array.isArray(data.movements))throw new Error('Не вдалося отримати родинні залишки');
   return data;
  },
@@ -2484,7 +2493,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
    this.merge(rows);
    this.ensurePerson();
    this.storeLocal();
-   this.softRender();
+   if(U.view==='stats')render();else this.softRender();
    if(this.conflicts.length){
     this.set('err','Записи змінено на іншому пристрої. Збережіть копію та вирішіть конфлікт у меню акаунта.');
     return false;
@@ -2518,6 +2527,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   }catch(e){
    if(!current())return false;
    this.set(navigator.onLine===false?'offline':'err',e);
+   if(U.view==='stats'&&wrappedDenied(this.profile))render();
    clearTimeout(this.timer);
    this.timer=setTimeout(()=>this.sync(),e.code==='40001'?1000:15000);
    return false;
@@ -17655,6 +17665,137 @@ FORMS['memory-save']=async(fd,form)=>{
    Cloud.storeLocal();closeModal();render();
   }else mediaSaveRows(()=>{if(row)Object.assign(row,next);else S.homeItems.push(next);U.memoryId=next.id});
  }catch(_){memoryFail()}finally{delete form.dataset.busy}
+};
+
+const wrapped=window.MPFamilyWrapped;
+const wrappedUnits={week:'Тиждень',month:'Місяць',year:'Рік'};
+const wrappedLabels={tasks:'Виконані справи',books:'Прочитані книжки',trips:'Подорожі',events:'Події у календарі',memories:'Спогади'};
+const wrappedAccessKey=profile=>profile+':wrapped-denied';
+const wrappedRevocations=new Set();
+const wrappedDenied=profile=>!!profile&&(wrappedRevocations.has(profile)||lsGet(wrappedAccessKey(profile),false)===true);
+function wrappedSetAccess(profile,allowed){
+ if(!profile)return;
+ if(allowed)wrappedRevocations.delete(profile);else wrappedRevocations.add(profile);
+ try{
+  if(allowed)localStorage.removeItem(wrappedAccessKey(profile));
+  else lsSet(wrappedAccessKey(profile),true);
+ }catch(_){}
+}
+function wrappedRowScope(kind,row){
+ if(!row?.id||row.secret||!searchable(kind,row)||wrappedDenied(Cloud.profile))return '';
+ const stamp=Cloud.snap[kind+':'+row.id],personal=!!Cloud.isPriv(kind,row);
+ const owner=stamp?.owner||row.owner_id||row.ownerId;
+ if(Cloud.hh&&(!stamp||stamp.deleted||stamp.private!==personal||
+    recordFingerprint(row,personal)!==stamp.fingerprint))return '';
+ if(personal&&owner&&owner!==Cloud.user?.id)return '';
+ if(personal&&Cloud.hh&&!owner)return '';
+ return personal?'personal':'family';
+}
+function wrappedCompletion(value){
+ if(wrapped.valid(value))return value;
+ if(!(typeof value==='number'&&value>0)&&!(typeof value==='string'&&wrapped.valid(value.slice(0,10))&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)))return '';
+ const instant=new Date(value);
+ return Number.isFinite(+instant)?ymd(instant):'';
+}
+function wrappedReport(range,scope,asOf){
+ const records=[],transactions=[],completionLog=new Map(),seenTasks=new Set();
+ const inScope=(kind,row)=>wrappedRowScope(kind,row)===scope;
+ const add=(section,id,date,title)=>records.push({section,id,date,title});
+ for(const log of S.log){
+  if(log.k!=='done'||!log.tid||!inScope('log',log)||!wrapped.valid(log.d))continue;
+  if(!completionLog.has(log.tid))completionLog.set(log.tid,[]);
+  completionLog.get(log.tid).push(log);
+ }
+ const addTask=(task,archived=false)=>{
+  if(!task?.id||seenTasks.has(task.id))return;
+  seenTasks.add(task.id);
+  if(task.status==='cancelled')return;
+  const history=archived?[]:completionLog.get(task.id)||[];
+  if(task.rep&&!task.series&&history.length){
+   for(const log of history)add('tasks',task.id+':log:'+log.id,log.d,task.title);
+  }else if(task.done)add('tasks',task.id,wrappedCompletion(task.doneAt)||history.map(log=>log.d).sort().at(-1),task.title);
+  if(!task.chore)return;
+  for(const [index,mark] of Object.entries(task.choreMarks||{}))
+   if(mark.status==='done')add('tasks',task.id+':chore:'+index,
+    wrappedCompletion(mark.completedOn)||wrappedCompletion(mark.completedAt),task.title);
+ };
+ // A private archive wrapper never contributes to the family group.
+ for(const task of S.tasks)if(inScope('tasks',task))addTask(task);
+ if(scope==='personal')for(const entry of S.archiveItems)
+  if(entry.kind==='tasks'&&inScope('archiveItems',entry))addTask(entry.item,true);
+ const books=new Map(S.homeItems.filter(row=>row.media?.type==='book'&&wrappedRowScope('homeItems',row)).map(row=>[row.id,row]));
+ for(const row of S.homeItems){
+  if(!inScope('homeItems',row))continue;
+  if(row.mediaPersonal?.status==='done'&&books.has(row.mediaPersonal.item))
+   add('books',row.mediaPersonal.item,row.mediaPersonal.completed,books.get(row.mediaPersonal.item).title);
+  if(row.trip){
+   const {from,to,items}=row.trip,dated=wrapped.valid(from)&&wrapped.valid(to)&&from<=to;
+   if(!dated||to<asOf)add('trips',row.id,dated?to:'',row.title);
+   for(const item of items||[])if(item.kind==='memory')add('memories',row.id+':'+item.id,item.date,item.title);
+  }
+  if(row.memory)add('memories',row.id,row.memory.date,row.title);
+ }
+ const periodDays=wrapped.days(range);
+ for(const event of activeCalendarEvents()){
+  if(event.managedBirthday||event.foodStockId||event.familyArchiveId||event.status==='cancelled'||!inScope('events',event))continue;
+  if(!wrapped.valid(event.date)){add('events',event.id,'',event.title);continue}
+  if(event.frequency||event.yearly){
+   for(const day of periodDays)if(occurrenceCover(event,day)===day)add('events',event.id+':'+day,day,event.title);
+  }else add('events',event.id,event.date,event.title);
+ }
+ const accounts=new Map(S.finAccounts.map(row=>[row.id,wrappedRowScope('finAccounts',row)]));
+ const allowedAccount=id=>scope==='family'?accounts.get(id)==='family':!!accounts.get(id);
+ for(const row of S.finTx){
+  if(!inScope('finTx',row))continue;
+  const line=wrapped.ledgerLine(row,financeLedger.posted,allowedAccount,cur=>Object.hasOwn(CURS,cur));
+  if(line)transactions.push(line);
+ }
+ return wrapped.summarize(records,transactions,range);
+}
+function wrappedCards(report,scope){
+ const cards=wrapped.sections.map(section=>{
+  const group=report.sections[section];
+  const context=section==='books'&&scope==='family'?'<p class="sub">Прогрес читання є особистим. Спільних записів про завершення немає.</p>':
+   section==='trips'?'<p class="sub">Подорожі з минулою датою завершення. Факт поїздки окремо не підтверджено.</p>':
+   section==='events'?'<p class="sub">Початки подій за календарем. Повторення враховано за датою початку.</p>':'';
+  return '<section class="card" data-wrapped-section="'+section+'"><h3>'+wrappedLabels[section]+'</h3>'+
+   '<p><strong data-wrapped-count>'+group.rows.length+'</strong></p>'+context+
+   (group.rows.length?'<ul class="list">'+group.rows.map(row=>'<li data-wrapped-id="'+esc(row.id)+
+    '">'+esc(row.date)+' · '+esc(row.title||'Без назви')+'</li>').join('')+'</ul>':'<p>За цей період записів немає.</p>')+
+   (group.unknown?'<p class="sub">Без підтвердженої дати: '+group.unknown+'</p>':'')+'</section>';
+ });
+ const displayed=report.finance.map(row=>'<li data-wrapped-currency="'+esc(row.currency)+'"><strong>'+esc(row.currency)+'</strong>'+
+  '<p>Доходи: <span data-wrapped-income>'+esc(exchangeMoney(row.income,row.currency))+'</span>'+
+  ' · Витрати: <span data-wrapped-expense>'+esc(exchangeMoney(row.expense,row.currency))+'</span>'+
+  ' · Підсумок: <span data-wrapped-net>'+esc(exchangeMoney(row.net,row.currency))+'</span></p></li>');
+ cards.push('<section class="card" data-wrapped-section="finance"><h3>Фінанси</h3>'+
+  (displayed.length?'<ul class="list">'+displayed.join('')+'</ul>':'<p>За цей період проведених доходів і витрат немає.</p>')+
+  (report.unknownFinance?'<p class="sub">Без підтвердженої дати: '+report.unknownFinance+'</p>':'')+'</section>');
+ return cards.join('');
+}
+function wrappedScreen(){
+ const state=U.wrapped||{unit:'week',when:'current',date:'',scope:'personal'},asOf=today();
+ const range=wrapped.period(state.unit,state.when==='date'?state.date:asOf,state.when==='previous');
+ const toolbar=utilityForm('wrapped-filter',
+  homeSelect('Період','unit',Object.entries(wrappedUnits),state.unit)+
+  homeSelect('Відбір','when',[['current','Поточний'],['previous','Попередній'],['date','За датою']],state.when)+
+  homeInput('Календарна дата','date',state.date,'date')+
+  homeSelect('Простір','scope',[['personal','Особистий'],['family','Сімейний']],state.scope),'Показати');
+ return pageHead('Підсумки','Family Wrapped','', '')+toolbar+
+  (wrappedDenied(Cloud.profile)?'<p class="card" data-wrapped-unavailable>Доступ до родинного профілю відкликано.</p>':
+   !range?'<p>Оберіть календарну дату.</p>':
+   '<p data-wrapped-range>'+esc(range.from)+' — '+esc(range.to)+'</p>'+
+   (state.scope==='personal'?'<h2>Мої особисті записи</h2><div class="home-grid" data-wrapped-group="personal">'+
+    wrappedCards(wrappedReport(range,'personal',asOf),'personal')+'</div><h2>Доступні спільні записи</h2>':'<h2>Сімейні записи</h2>')+
+   '<div class="home-grid" data-wrapped-group="family">'+wrappedCards(wrappedReport(range,'family',asOf),'family')+'</div>');
+}
+V.stats=wrappedScreen;
+adapters.stats.render=wrappedScreen;
+FORMS['wrapped-filter']=fd=>{
+ const next=Object.fromEntries(['unit','when','date','scope'].map(key=>[key,careText(fd,key)]));
+ if(!Object.hasOwn(wrappedUnits,next.unit)||!['current','previous','date'].includes(next.when)||
+  !['personal','family'].includes(next.scope)||next.when==='date'&&!wrapped.valid(next.date))return homeFail('Перевірте календарну дату.');
+ U.wrapped=next;render();
 };
 
 offl();route();Cloud.init();
