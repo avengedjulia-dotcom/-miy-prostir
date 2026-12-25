@@ -56,7 +56,8 @@ assert.throws(()=>sync(b,update(row(privateA.id),{title:'Unavailable'})),/Item a
 assert.throws(()=>sync(a,update(row(common.id),{private:true},true)),/Memory source unavailable/);
 assert.deepEqual(read(),initial);
 if(process.env.MP_MEMORIES_PROFILE_BROWSER){
- const archived=record('memory-archived','Синтетичний архівний спогад',false,{text:'Архівний текст'});
+ const followup=process.env.MP_MEMORIES_FOLLOWUP==='1';
+ const archived=record('memory-archived','Синтетичний архівний спогад',false,{text:'Архівний текст',...(followup?{photo}: {})});
  archived.data.archived=true;
  sync(a,archived,item('trashItems','memory-trash',{kind:'homeItems',at:1800000000000,item:{...privateA.data,id:'memory-trash-entry'}},true));
  const removed=item('events','memory-removed',{title:'Джерело, яке видалили',date:'2028-03-21',type:'meet'});
@@ -65,6 +66,20 @@ if(process.env.MP_MEMORIES_PROFILE_BROWSER){
  const removedRow=row(removed.id);
  sync(a,{...removedRow,expected:removedRow.revision,data:{},deleted:true});
  assert.deepEqual(row(dangling.id).data,dangling.data);
+ if(followup){
+  const vanished=item('homeItems','memory-vanished-trip',{...trip.data,title:'Видалена синтетична подорож'});
+  const tripLink=record('memory-dangling-trip','Синтетичний спогад без подорожі',true,{trip:vanished.data.id});
+  sync(a,vanished,tripLink);
+  const stored=row(vanished.id);
+  sync(a,{...stored,expected:stored.revision,data:{},deleted:true});
+  assert.deepEqual(row(tripLink.id).data,tripLink.data);
+  const hidden=item('homeItems','memory-private-trip',{...trip.data,title:'Закрита подорож профілю B',private:true},true);
+  sync(b,hidden);
+  assert.ok(visible(b,hidden.id)&&!visible(a,hidden.id));
+  const beforePrivateLink=read();
+  assert.throws(()=>sync(a,change(row(privateA.id),{trip:hidden.data.id})),/Memory source unavailable/);
+  assert.deepEqual(read(),beforePrivateLink);
+ }
  const {verifyMemoryProfiles}=await import(process.env.MP_MEMORIES_PROFILE_BROWSER);
  await verifyMemoryProfiles({house,actors:[a,b,c,d],snapshot:actor=>JSON.parse(snapshot(actor)||'null'),sync,read});
 }
