@@ -24,6 +24,9 @@ const visible=(actor,id)=>rows(actor).some(record=>record.id===id);
 const before=read();
 for(let attempt=0;attempt<2;attempt++)sql(undefined,readFileSync('supabase-stage81-family-archive.sql','utf8'));
 assert.deepEqual(read(),before);
+for(const [actor,label] of [[a,'A'],[b,'B'],[c,'C']])
+ sync(actor,item('people','archive-person-'+label,{uid:actor,name:label}));
+sync(a,item('finSet','main',{cur:'UAH',cushionMonths:6,mode:'family',monthStart:1,onboarded:false,rates:{},ratesDate:'',th:[75,90,100]}));
 const task=item('tasks','archive-task',{title:'Спільне джерело',private:false});
 const privateTask=item('tasks','archive-private-task',{title:'Приватне джерело',private:true},true);
 const card=item('homeItems','archive-card',{title:'Синтетична гарантія',private:true,familyArchive:{
@@ -45,7 +48,9 @@ assert.throws(()=>snapshot(null),/permission denied/);
 const changeCard=(record,delta,privateRow=record.private)=>update(record,{
  private:privateRow,familyArchive:{...record.data.familyArchive,...delta}},privateRow);
 assert.throws(()=>sync(a,changeCard(row(card.id),{},false),update(row(event.id),{private:false},false)),/source unavailable/i);
+const beforeInvalid=read();
 assert.throws(()=>sync(a,changeCard(row(card.id),{date:'2027-02-29'})),/date\/time field value out of range|Invalid family archive date/);
+assert.deepEqual(read(),beforeInvalid);
 assert.throws(()=>sync(a,update(row(card.id),{file:'not allowed'})),/Invalid family archive card/);
 assert.throws(()=>sync(a,changeCard(row(card.id),{reminder:'2028-03-18'})),/reminder mismatch/);
 assert.throws(()=>sync(a,update(row(event.id),{title:'Source name must stay in archive'})),/reminder unavailable/);
@@ -57,7 +62,11 @@ for(const member of [a,b,c])for(const id of [card.id,event.id])assert.ok(visible
 for(const id of [card.id,event.id])assert.ok(!visible(d,id));
 const published=read();
 assert.throws(()=>sync(a,update(row(task.id),{private:true},true)),/source unavailable/);
-assert.throws(()=>sync(a,publicCard,{...event,expected:1,data:{...event.data,date:'2028-03-18'}}),/no longer writable|reminder mismatch/);
+const stale={...event,expected:1,data:{...event.data,date:'2028-03-18'}};
+for(let attempt=0;attempt<2;attempt++){
+ assert.throws(()=>sync(a,publicCard,stale),/no longer writable|reminder mismatch/);
+ assert.deepEqual(read(),published);
+}
 assert.deepEqual(read(),published);
 const syncPair=(date,privateRow)=>{
  const base=row(card.id),reminder=row(event.id);
@@ -77,6 +86,18 @@ if(process.env.MP_ARCHIVE_PROFILE_BROWSER){
   private:false,archived:true,familyArchive:{category:'manual'}}),
   item('trashItems','archive-trash-control',{kind:'homeItems',at:1800000000000,item:{title:'Синтетичний контроль кошика',
    id:'archive-trash-card',private:true,familyArchive:{category:'receipt'}}},true));
+ const bCard=item('homeItems','archive-b-control',{title:'Синтетична картка B',private:true,
+  familyArchive:{category:'manual',note:'Нотатка B'}},true);
+ const restricted=item('templates','archive-restricted-list',{name:'Синтетичний обмежений список',shoppingList:{access:{[b]:'viewer'}}});
+ const purchase=item('shop','archive-restricted-purchase',{name:'Синтетична обмежена покупка',list:'all',shoppingListId:restricted.data.id});
+ sync(a,restricted);
+ sync(a,purchase,item('events','archive-ordinary-event',{title:'Синтетична звичайна подія',date:'2028-03-20',type:'meet'}));
+ sync(b,bCard);
+ assert.ok(visible(a,purchase.id)&&visible(b,purchase.id)&&!visible(c,purchase.id)&&!visible(d,purchase.id));
+ const beforeRestricted=read();
+ for(const actor of [a,c])assert.throws(()=>sync(actor,item('homeItems','archive-restricted-probe',{title:'Тест дозволу',private:true,familyArchive:{
+  category:'receipt',link:{kind:'shop',id:purchase.data.id}}},true)),/Protected shopping records cannot cross list scope|source unavailable/);
+ assert.deepEqual(read(),beforeRestricted);
  const {verifyArchiveProfiles}=await import(process.env.MP_ARCHIVE_PROFILE_BROWSER);
  await verifyArchiveProfiles({house,actors:[a,b,c,d],snapshot:actor=>JSON.parse(snapshot(actor)||'null'),sync,read});
 }
@@ -89,8 +110,11 @@ sync(a,changeCard(row(card.id),{reminder:'2028-03-21'}),{...event,expected:row(e
 assert.equal(row(event.id).deleted,false);
 const offline=update(row(card.id),{title:'Очікує синхронізації'});
 const beforeRevoke=read();
+const keys=()=>JSON.parse(sql(a,"select coalesce(jsonb_agg(id order by id),'[]') from public.items where household_id="+quote(house)));
+assert.ok(keys().includes(card.id));
 sql(undefined,'delete from public.members where household_id='+quote(house)+' and user_id='+quote(a));
 assert.equal(JSON.parse(snapshot(a)||'null'),null);
+assert.deepEqual(keys(),[]);
 assert.throws(()=>sync(a,offline),/denied|not a member|not writable/i);
 assert.deepEqual(read(),beforeRevoke);
 console.log('Stage 8.1 PostgreSQL 16: A–E, revisioned scope and dates, rollback, replay, recurring ID, revocation');

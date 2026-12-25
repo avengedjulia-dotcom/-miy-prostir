@@ -17384,7 +17384,7 @@ const archiveFail=()=>homeFail('Перевірте поля та доступ д
 function archiveSource(row,link){
  if(!link||!Object.hasOwn(archiveSourceKinds,link.kind))return null;
  const target=find(S[link.kind],link.id);
- if(!target||target.archived||target.secret||link.kind==='homeItems'&&!target.appliance||
+ if(!target||target.archived||target.secret||link.kind==='shop'&&ssRestricted(target)||link.kind==='homeItems'&&!target.appliance||
     !searchable(link.kind,target)||Cloud.isPriv(link.kind,target)&&(!row.private||!ownsRecord(link.kind,target)))return null;
  return target;
 }
@@ -17451,8 +17451,9 @@ ACT['family-archive-open']=(_,id)=>{
 };
 ACT['family-archive-source']=(_,id)=>{
  const row=archiveRow(id),link=row?.familyArchive.link;
- if(!row||!archiveSource(row,link))return;
- const action={tasks:'tedit',shop:'sedit',homeItems:'device-open'}[link.kind];
+ const source=row&&archiveSource(row,link);
+ if(!source)return;
+ const action=source.shoppingReceipt?'ss-receipt-open':{tasks:'tedit',shop:'sedit',homeItems:'device-open'}[link.kind];
  ACT[action](null,link.id);
 };
 ACT['family-archive-state']=(_,id)=>{
