@@ -622,6 +622,7 @@ details.more summary{cursor:pointer;font-weight:700;padding:8px 0;color:var(--in
 <script src="src/family-archive.js"></script>
 <script src="src/memories.js"></script>
 <script src="src/family-wrapped.js"></script>
+<script src="src/automations.js"></script>
 <script src="src/people-gifts.js"></script>
 <script src="src/holidays-calendar.js"></script>
 <script src="src/holiday-budget.js"></script>
@@ -1158,7 +1159,7 @@ const ACT={
   const d=p&&p.data&&typeof p.data==='object'?p.data:p;if(!d||typeof d!=='object'||!Object.keys(blank()).some(k=>Array.isArray(d[k]))){toast('У файлі немає даних «Мого простору»','err');return}
   if(await ask('Замінити всі поточні записи даними з копії?','Відновити')){S=normalize(d);save();closeModal();render();toast('Дані відновлено')}},
  demo:()=>{addDemo();save();closeModal();render();toast('Додано приклади — їх можна видалити')},
- wipe:async()=>{if(await ask('Видалити всі записи з цього браузера? Без резервної копії їх не повернути.','Видалити все')){S=blank();save();closeModal();render();toast('Усі дані видалено')}},
+ wipe:async()=>{const key=automationKey();if(await ask('Видалити всі записи з цього браузера? Без резервної копії їх не повернути.','Видалити все')&&key===automationKey()){localStorage.removeItem(key);U.automation=null;S=blank();save();closeModal();render();toast('Усі дані видалено')}},
  sper:b=>{U.sp=+b.dataset.v||30;render()},
  sclose:()=>{$('#q').value='';renderSearch();$('#q').focus()}
 };
@@ -2295,7 +2296,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   riRelease();U.recipeImport=null;U.mealPlans=null;U.cookbook=null;U.kitchen=null;U.inventory=null;U.plants=null;U.pets=null;U.documents=null;U.utilities=null;U.utilityImport=null;U.renovation=null;U.appliances=null;U.chores=null;U.home41=null;U.snapshot=null;U.closePerson='';U.stageResults=[];U.holidayBudget='';U.holidayBudgetList=false;U.financeImport=null;U.financeImportSource='';U.financeExport=null;U.analysis=null;U.finForecast=null;U.paycheckDate='';U.scenarioCompare=[];U.calendarImport=null;U.taskFilter=null;U.taskWorkspace='list';U.focusTask='';U.habitDetail='';U.habitDate='';U.habitMode='week';U.goalFilter='active';U.goalView='board';U.noteMode='all';U.noteFilter={};U.reminderItems=[];U.fscope='all';U.fops={};U.finPeriod='month';U.inboxFilter='new';U.moduleQuery='';U.stageSearchFilter='';U.stageSearchAll=false;
   $('#q').value='';$('#sres').hidden=true;$('#sres').replaceChildren();
   this.profile=key;
-  U.wrapped=null;
+  U.wrapped=null;U.automation=null;
   const stored=key?lsGet(key,null):null;
   this.snap=stored?.snap||{};
   this.ledger=CFG.financeLedger?stored?.ledger||null:null;
@@ -2493,7 +2494,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
    this.merge(rows);
    this.ensurePerson();
    this.storeLocal();
-   if(U.view==='stats')render();else this.softRender();
+   if(['stats','automation'].includes(U.view))render();else this.softRender();
    if(this.conflicts.length){
     this.set('err','Записи змінено на іншому пристрої. Збережіть копію та вирішіть конфлікт у меню акаунта.');
     return false;
@@ -2527,7 +2528,7 @@ const Cloud={sb:null,user:null,hh:null,members:[],state:'local',snap:{},ledger:n
   }catch(e){
    if(!current())return false;
    this.set(navigator.onLine===false?'offline':'err',e);
-   if(U.view==='stats'&&wrappedDenied(this.profile))render();
+   if(['stats','automation'].includes(U.view)&&wrappedDenied(this.profile))render();
    clearTimeout(this.timer);
    this.timer=setTimeout(()=>this.sync(),e.code==='40001'?1000:15000);
    return false;
@@ -7518,6 +7519,7 @@ adapters.media={render:()=>mediaScreen(),search:()=>mediaSearch()};
 adapters.leisure={render:()=>leisureScreen(),search:()=>leisureSearch(),integrations:['calendar']};
 adapters.gifts={render:()=>V.gifts(),search:()=>recordsFor('gifts'),integrations:['wish']};
 adapters.home.integrations=['tasks','calendar'];
+adapters.automation={render:automationScreen,integrations:['tasks','calendar']};
 const modules=Stage.registry(adapters);
 const liveModules=()=>modules.filter(module=>module.status==='available'&&module.canOpen({user:Cloud.user,household:Cloud.hh}));
 const lookupModule=id=>liveModules().find(module=>module.id===id);
@@ -17797,6 +17799,129 @@ FORMS['wrapped-filter']=fd=>{
   !['personal','family'].includes(next.scope)||next.when==='date'&&!wrapped.valid(next.date))return homeFail('Перевірте календарну дату.');
  U.wrapped=next;render();
 };
+
+const automation = window.MPAutomations;
+const automationKey = () => (Cloud.profile || KEY + ':guest') + ':automation-v1';
+const automationAllowed = () => !wrappedDenied(Cloud.profile);
+const automationFamily = () => !!(Cloud.profile && Cloud.hh && Cloud.user && automationAllowed());
+const automationRead = () => lsGet(automationKey(), null) || automation.empty();
+const automationErrors = {
+ stale:'Правило вже змінилося. Перевірте поточну версію.',
+ invalid:'Перевірте назву, простір, умову й дію правила.',
+ limit:'Можна зберегти до 12 правил.',
+ preview:'Спочатку перегляньте симуляцію цієї версії.'
+};
+
+function automationSources(day) {
+ if(!automationAllowed())return [];
+ const source = (kind,row,trigger,date) => {
+  const scope = Cloud.profile ? wrappedRowScope(kind,row) :
+   (!Cloud.user && !row.secret && searchable(kind,row) ? 'personal' : '');
+  return { id:row.id, scope, trigger, date, offset:diffDays(date,day), title:row.title };
+ };
+ const rows = S.tasks.filter(task=>!task.done&&!task.archived&&task.status!=='cancelled'&&wrapped.valid(task.due))
+  .map(task=>source('tasks',task,'taskDue',task.due));
+ for(let offset=0;offset<=7;offset++){
+  const date=addDays(day,offset);
+  for(const event of eventsOn(date)){
+   if(event.managedBirthday||event.foodStockId||event.familyArchiveId||event.status==='cancelled'||
+      occurrenceCover(event,date)!==date)continue;
+   rows.push(source('events',event,'calendarDay',date));
+  }
+ }
+ return rows.filter(row=>row.scope);
+}
+
+function automationResults(rows){
+ return rows.length ? '<ul class="list">'+rows.map(row=>'<li data-automation-source="'+esc(row.id)+'">'+
+  esc(row.title)+' · '+esc(row.date)+'</li>').join('')+'</ul>' : '<p>Відповідних записів немає.</p>';
+}
+
+function automationScreen(){
+ const head=pageHead('Автоматизації','Правила для справ і календаря','','');
+ if(!automationAllowed())return head+'<p class="card">Доступ до родинного профілю відкликано.</p>';
+ const data=automationRead(), day=today(), sources=automationSources(day);
+ const session=U.automation?.key===automationKey()?U.automation:{};
+ const rule=data.rules.find(row=>row.id===session.edit);
+ const fields=rule||automation.templates[session.template]||{};
+ const button=(label,action,id='',version=data.revision)=>'<button type="button" class="btn sm" data-act="automation-'+
+  action+'" data-id="'+esc(id)+'" data-v="'+version+'">'+label+'</button>';
+ const options=Object.entries;
+ const editor=utilityForm('automation-save',renovationHidden('store',automationKey())+
+  renovationHidden('revision',data.revision)+renovationHidden('id',rule?.id||'')+
+  homeInput('Назва правила','name',fields.name||'','text')+
+  homeSelect('Простір','scope',automationFamily()?[['personal','Особистий'],['family','Сімейний']]:[['personal','Особистий']],fields.scope||'personal')+
+  homeSelect('Тригер','trigger',options(automation.triggers),fields.trigger||'')+
+  homeSelect('Дія','action',options(automation.actions),fields.action||'')+
+  homeSelect('Днів наперед','days',Array.from({length:8},(_,n)=>[n,String(n)]),fields.days??0),
+  rule?'Зберегти нову версію':'Створити вимкнене правило');
+ const preview=data.rules.find(row=>row.id===session.preview&&row.version===session.version);
+ const rules=data.rules.map(row=>'<section class="card" data-automation-rule="'+esc(row.id)+'"><h3>'+esc(row.name)+
+  '</h3><p>Версія '+row.version+' · '+(row.enabled?'Увімкнено':'Вимкнено')+' · '+
+  (row.scope==='family'?'Сімейні записи':'Особисті записи')+'</p><div class="actions">'+
+  button('Редагувати','edit',row.id)+button('Симуляція','preview',row.id)+
+  (row.enabled?button('Вимкнути','disable',row.id):preview===row?button('Увімкнути','enable',row.id):'')+
+  button('Видалити','delete',row.id)+'</div></section>').join('');
+ const queue=automation.queue(data,sources,day,automationFamily()).map(({rule,key,rows})=>
+  '<section class="card" data-automation-run="'+esc(key)+'"><h3>'+automation.actions[rule.action]+'</h3>'+
+  automationResults(rows)+'<div class="actions"><a class="btn sm" href="#'+
+  (rule.trigger==='taskDue'?'tasks':'calendar')+'">Перейти до джерела</a>'+
+  (rule.action==='list'?'':button('Переглянуто','review',key))+'</div></section>').join('');
+ return head+'<p>Правила зберігаються в цьому профілі на пристрої. Пропозиції та нагадування доступні тут. Справи й події можна опрацювати вручну у відповідному розділі.</p>'+
+  '<h2>Шаблони</h2><div class="actions">'+automation.templates.map((template,index)=>button(template.name,'template',index)).join('')+
+  '</div><h2>'+ (rule?'Редагування правила':'Нове правило')+'</h2>'+editor+
+  '<h2>Мої правила</h2><div class="home-grid">'+(rules||'<p>Правил ще немає.</p>')+'</div>'+
+  (preview?'<section class="card" data-automation-preview><h2>Симуляція</h2>'+
+   automationResults(automation.matches(preview,sources))+'</section>':'')+
+  '<h2>Пропозиції, нагадування та розумні списки</h2><div class="home-grid">'+(queue||'<p>Нових пропозицій немає.</p>')+
+  '</div><h2>Журнал</h2><ul class="list">'+data.journal.slice().reverse().map(row=>
+   '<li>'+esc(row.date)+' · Переглянуто</li>').join('')+'</ul>';
+}
+
+async function automationWrite(store,revision,request){
+ if(!navigator.locks)return homeFail('На цьому пристрої правила недоступні. Скористайтеся справами й календарем вручну.');
+ try{
+  await navigator.locks.request(store,()=>{
+   if(store!==automationKey()||!automationAllowed())return homeFail('Профіль змінився або доступ відкликано.');
+   const day=today(), state=automationRead();
+   if(request.type==='review'&&!automation.queue(state,automationSources(day),day,automationFamily())
+      .some(run=>run.key===request.key)&&!state.journal.some(row=>row.key===request.key)&&
+      !state.rules.some(rule=>rule.id===request.id&&rule.reviewedOn===day)){
+    return homeFail(automationErrors.stale);
+   }
+   const result=automation.command(state,revision,request,{ familyAllowed:automationFamily(),day,id:uid() });
+   if(result.error){render();return homeFail(automationErrors[result.error]);}
+   if(result.state!==state)localStorage.setItem(store,JSON.stringify(result.state));
+   U.automation=null;render();
+  });
+ }catch(_){homeFail('Не вдалося зберегти правило. Перевірте сховище пристрою.');}
+}
+
+V.automation=automationScreen;
+window.addEventListener('storage',event=>{
+ if(U.view==='automation'&&event.key===wrappedAccessKey(Cloud.profile)&&wrappedDenied(Cloud.profile))render();
+});
+FORMS['automation-save']=fd=>automationWrite(fd.get('store'),Number(fd.get('revision')),{
+ type:'save',id:fd.get('id'),fields:{
+  name:fd.get('name'),scope:fd.get('scope'),trigger:fd.get('trigger'),action:fd.get('action'),
+  days:/^[0-7]$/.test(fd.get('days'))?Number(fd.get('days')):NaN
+ }
+});
+for(const type of ['template','edit','preview','enable','disable','delete','review']){
+ ACT['automation-'+type]=button=>{
+  if(!automationAllowed())return;
+  const key=automationKey(), id=button.dataset.id, state=automationRead(), revision=Number(button.dataset.v);
+  if(revision!==state.revision){render();return homeFail(automationErrors.stale);}
+  const rule=state.rules.find(row=>row.id===id);
+  if(type==='template'||type==='edit'||type==='preview'){
+   U.automation=type==='template'?{key,template:id}:type==='edit'?{key,edit:id}:{key,preview:id,version:rule?.version};
+   return render();
+  }
+  if(type==='delete'&&!confirm('Видалити це правило?'))return;
+  const previewVersion=U.automation?.key===key&&U.automation.preview===id?U.automation.version:undefined;
+  return automationWrite(key,revision,{type,id:type==='review'?id.split(':')[0]:id,key:id,previewVersion});
+ };
+}
 
 offl();route();Cloud.init();
 }
