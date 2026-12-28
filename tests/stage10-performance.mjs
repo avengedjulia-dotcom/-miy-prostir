@@ -3,11 +3,10 @@ import { chromium } from 'playwright-core';
 
 const base = new URL(process.env.MP_TEST_URL || 'http://127.0.0.1:19010/');
 assert.equal(base.hostname,'127.0.0.1');
-const browser = await chromium.launch({ executablePath:'/usr/bin/chromium',args:['--no-sandbox','--disable-dev-shm-usage'] });
+const browser = await chromium.launch({ executablePath:'/usr/bin/chromium',args:['--no-sandbox','--disable-dev-shm-usage','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
 try {
-  for (const width of [1280,390,320]) {
+  for (const width of [1280,390,320]) for(let sample=1;sample<=3;sample++) {
     const context = await browser.newContext({viewport:{width,height:844},serviceWorkers:'block'});
-    await context.route('**/*',route=>route.request().url().startsWith(base.href)?route.continue():route.abort());
     const page = await context.newPage();
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
@@ -30,6 +29,10 @@ try {
     await page.goto(base.href+'#today',{waitUntil:'domcontentloaded'});
     await page.locator('#app').locator('h1,h2').first().waitFor();
     const loadMs=Math.round(performance.now()-start);
+    const repeatStart=performance.now();
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.locator('#app').locator('h1,h2').first().waitFor();
+    const repeatMs=Math.round(performance.now()-repeatStart);
     const search=await page.evaluate(()=>{
       const q=document.querySelector('#q');
       return ['Унікальний Завдання','Унікальний Подія','Невідомий маркер'].map(query=>{
@@ -54,7 +57,7 @@ try {
     });
     assert.deepEqual(values,{count:1000,balance:900000,issues:0,overflow:false});
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({width,records:2500,loadMs,search,financeMs,...values}));
+    console.log(JSON.stringify({width,sample,records:2500,loadMs,repeatMs,search,financeMs,...values}));
     await context.close();
   }
 } finally { await browser.close(); }

@@ -9,7 +9,8 @@ import { chromium } from 'playwright-core';
 const directory = await mkdtemp(join(tmpdir(),'mp-stage10-'));
 const builds = ['stage-9-artifacts/miy-prostir-stage9-https.zip','stage-10-artifacts/miy-prostir-stage10-https.zip'];
 for (const [index,build] of builds.entries()) execFileSync('unzip',['-q',build,'-d',join(directory,String(index))]);
-let version = 0;
+const backupOnly=process.env.MP_STAGE10_BACKUP_ONLY==='1';
+let version = backupOnly?1:0;
 const type = { html:'text/html',js:'application/javascript',css:'text/css',png:'image/png',webmanifest:'application/manifest+json' };
 const server = createServer(async (req,res) => {
   const path = new URL(req.url,'http://localhost').pathname;
@@ -29,6 +30,8 @@ const text = 'Release rehearsal synthetic attachment';
 const fixture = {
   tasks:[{id:'task',title:'Сценарій випуску',due:'2028-02-29',subs:[]}],
   events:[{id:'event',title:'Подія випуску',type:'meet',date:'2028-02-29'}],
+  archiveItems:[{id:'archived-record',kind:'tasks',item:{id:'archived-task',title:'Архівна справа',done:true},at:1835438400000}],
+  trashItems:[{id:'trash-record',kind:'notes',item:{id:'trashed-note',title:'Нотатка в кошику',text:'Синтетична'},at:1835438400000}],
   homeItems:[
     {id:'space',title:'Тестовий дім',homeType:'space'},
     {id:'archive',title:'Архів випуску',familyArchive:{category:'document'}},
@@ -43,14 +46,32 @@ const contextFor = async () => {
   return context;
 };
 const readStore = page => page.evaluate(keys => keys.map(key=>localStorage.getItem(key)),[key,ruleKey]);
+const collections = state => Object.fromEntries(Object.entries(state).filter(([,value])=>Array.isArray(value)));
+const fullSnapshot = async page => ({
+  storage:await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage).sort())),
+  vault:await vaultRecord(page)
+});
+const damagedFixture = (archive, select) => {
+  const envelope = JSON.parse(archive);
+  const payload = select(envelope);
+  const bytes = Buffer.from(payload.data,'base64');
+  assert.ok(bytes.length > 0);
+  bytes[0] ^= 1;
+  payload.data = bytes.toString('base64');
+  return Buffer.from(JSON.stringify(envelope));
+};
 const field = (page,form,name) => page.locator('[data-form="'+form+'"] [name="'+name+'"]');
 const action = (page,id) => page.locator('[data-act="'+id+'"]').first();
 const submit = (page,form) => page.locator('[data-form="'+form+'"] button.pri').click();
 const openVault = async page => {
   await page.goto(url+'#home');
   await page.locator('[data-act="home41-tab"][data-v="documents"]').first().click();
-  await field(page,'document-unlock','password').fill(password);
-  await submit(page,'document-unlock');
+  const unlock=field(page,'document-unlock','password');
+  await unlock.or(action(page,'document-new')).first().waitFor();
+  if(await unlock.isVisible()){
+    await unlock.fill(password);
+    await submit(page,'document-unlock');
+  }
   await action(page,'document-new').waitFor();
 };
 const vaultRecord = page => page.evaluate(async()=>JSON.stringify(await MPDocumentVault.read('guest')));
@@ -92,6 +113,11 @@ try {
   await action(page,'document-new').click();
   await field(page,'document-save','title').fill('Документ випуску');
   await field(page,'document-save','space').selectOption('space');
+  await page.locator('[data-form="document-save"] [name="link"]').evaluateAll(inputs=>{
+    const link=inputs.find(input=>JSON.parse(input.value)[1]==='expense');
+    if(!link)throw Error('Missing expense link');
+    link.click();
+  });
   await field(page,'document-save','files').setInputFiles({name:'release.txt',mimeType:'text/plain',buffer:Buffer.from(text)});
   await submit(page,'document-save');
   await action(page,'document-backup').waitFor();
@@ -105,44 +131,46 @@ try {
   await page.getByRole('button',{name:'Увімкнути'}).click();
   await page.locator('[data-automation-run] [data-automation-source=task]').waitFor();
   const saved=await readStore(page);
-  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
-  await transfer(0,1)(page);
-  assert.deepEqual(await readStore(page),saved);
-  assert.equal(await vaultRecord(page),encrypted);
-  const offlineAfterRollback=process.env.MP_STAGE10_SW_AFTER_ROLLBACK==='1';
-  const rollback = async () => {
-    await transfer(1,0)(page);
-    assert.deepEqual(await readStore(page),saved);
-    assert.equal(await vaultRecord(page),encrypted);
+  if(!backupOnly){
+    await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
     await transfer(0,1)(page);
-  };
-  if(offlineAfterRollback)await rollback();
-  if(process.env.MP_STAGE10_RECOVERY_ONLY!=='1'){
-    await page.goto(url+'?stage=10#automation');
-    const cache = await page.evaluate(async()=>{
-      const entry = await caches.match(location.origin+'/');
-      const html = await entry?.text();
-      return { active:navigator.serviceWorker.controller?.state, entry:!!html, automations:!!html?.includes('MPAutomations') };
-    });
-    if(!cache.entry) console.log(await page.evaluate(async()=>Promise.all((await caches.keys()).map(async key=>
-      [key,(await (await caches.open(key)).keys()).slice(0,3).map(request=>request.url)]))));
-    assert.deepEqual(cache,{active:'activated',entry:true,automations:true});
-    await context.setOffline(true);
-    await page.reload({waitUntil:'domcontentloaded'});
-    assert.equal(await page.evaluate(()=>navigator.onLine),false);
-    console.log(await page.evaluate(async()=>({
-      url:location.href,automation:!!window.MPAutomations,keys:await caches.keys(),
-      text:document.querySelector('#app')?.textContent?.slice(0,120),
-      controlled:!!navigator.serviceWorker.controller
-    })));
-    await page.locator('[data-automation-run] [data-automation-source=task]').waitFor();
     assert.deepEqual(await readStore(page),saved);
     assert.equal(await vaultRecord(page),encrypted);
-    await context.setOffline(false);
+    const offlineAfterRollback=process.env.MP_STAGE10_SW_AFTER_ROLLBACK==='1';
+    const rollback = async () => {
+      await transfer(1,0)(page);
+      assert.deepEqual(await readStore(page),saved);
+      assert.equal(await vaultRecord(page),encrypted);
+      await transfer(0,1)(page);
+    };
+    if(offlineAfterRollback)await rollback();
+    if(process.env.MP_STAGE10_RECOVERY_ONLY!=='1'){
+      await page.goto(url+'?stage=10#automation');
+      const cache = await page.evaluate(async()=>{
+        const entry = await caches.match(location.origin+'/');
+        const html = await entry?.text();
+        return { active:navigator.serviceWorker.controller?.state, entry:!!html, automations:!!html?.includes('MPAutomations') };
+      });
+      if(!cache.entry) console.log(await page.evaluate(async()=>Promise.all((await caches.keys()).map(async key=>
+        [key,(await (await caches.open(key)).keys()).slice(0,3).map(request=>request.url)]))));
+      assert.deepEqual(cache,{active:'activated',entry:true,automations:true});
+      await context.setOffline(true);
+      await page.reload({waitUntil:'domcontentloaded'});
+      assert.equal(await page.evaluate(()=>navigator.onLine),false);
+      console.log(await page.evaluate(async()=>({
+        url:location.href,automation:!!window.MPAutomations,keys:await caches.keys(),
+        text:document.querySelector('#app')?.textContent?.slice(0,120),
+        controlled:!!navigator.serviceWorker.controller
+      })));
+      await page.locator('[data-automation-run] [data-automation-source=task]').waitFor();
+      assert.deepEqual(await readStore(page),saved);
+      assert.equal(await vaultRecord(page),encrypted);
+      await context.setOffline(false);
+    }
+    if(!offlineAfterRollback)await rollback();
+    await page.goto(url+'#automation');
+    await page.locator('[data-automation-run] [data-automation-source=task]').waitFor();
   }
-  if(!offlineAfterRollback)await rollback();
-  await page.goto(url+'#automation');
-  await page.locator('[data-automation-run] [data-automation-source=task]').waitFor();
   await openVault(page);
   const vault = await download(page,()=>action(page,'document-backup').click());
   const openBackup = async page => {
@@ -154,27 +182,45 @@ try {
   await field(page,'daily-backup','password').fill(password);
   const backup = await download(page,()=>page.locator('[data-form=daily-backup] button').click());
   assert.ok(!backup.includes(Buffer.from(text)));
+  const normalized = await page.evaluate(async ({archive,password})=>
+    (await MPProductivity.decodeBackup(archive,password)).state,{archive:backup.toString(),password});
+  assert.deepEqual(collections(normalized),collections(await page.evaluate(()=>__mpFin.S)));
+  assert.equal(normalized.archiveItems[0].item.id,'archived-task');
+  assert.equal(normalized.trashItems[0].item.id,'trashed-note');
+  assert.equal(normalized.homeItems.find(row=>row.id==='memory').memory.event,'event');
+  assert.ok(!JSON.stringify(normalized).includes('automation-v1'));
+  const corruptedProfile=damagedFixture(backup,pack=>pack);
+  const corruptedVault=damagedFixture(vault,pack=>Object.values(pack.files)[0]);
   const clean = await contextFor();
   const restored = await clean.newPage();
+  await restored.clock.setFixedTime(new Date('2028-02-29T12:00:00Z'));
   await restored.goto(url+'#home');
   await openBackup(restored);
   const ordinaryRestore = restored.locator('[data-form=daily-restore]');
-  const beforeClean = await readStore(restored);
-  await ordinaryRestore.locator('[name=file]').setInputFiles({name:'wrong-kind.json',mimeType:'application/json',buffer:vault});
-  await ordinaryRestore.locator('[name=password]').fill(password);
-  await ordinaryRestore.locator('button').first().click();
-  await restored.getByText('Не вдалося відкрити копію. Перевірте пароль і файл.',{exact:true}).waitFor();
-  assert.deepEqual(await readStore(restored),beforeClean);
-  await ordinaryRestore.locator('[name=file]').setInputFiles({name:'profile.json',mimeType:'application/json',buffer:backup});
-  await ordinaryRestore.locator('[name=password]').fill(password);
-  await ordinaryRestore.locator('button').first().click();
+  const restoreOrdinary = async (bytes,passphrase) => {
+    await ordinaryRestore.locator('[name=file]').setInputFiles({name:'profile.json',mimeType:'application/json',buffer:bytes});
+    await ordinaryRestore.locator('[name=password]').fill(passphrase);
+    await ordinaryRestore.locator('button').first().click();
+  };
+  const ordinaryFailure=restored.locator('#toast.show').getByText('Не вдалося відкрити копію. Перевірте пароль і файл.',{exact:true});
+  const rejectOrdinary=async (bytes,passphrase)=>{
+    await ordinaryFailure.waitFor({state:'hidden'});
+    const before=await fullSnapshot(restored);
+    await restoreOrdinary(bytes,passphrase);
+    await ordinaryFailure.waitFor();
+    assert.equal(await restored.locator('#askYes').isVisible(),false);
+    assert.deepEqual(await fullSnapshot(restored),before);
+  };
+  await rejectOrdinary(vault,password);
+  await restoreOrdinary(backup,password);
   await restored.locator('#askYes').click();
   await restored.locator('#modal').waitFor({state:'hidden'});
   const [restoredRaw,restoredRules] = await readStore(restored);
   assert.equal(restoredRules,null);
-  for (const collection of Object.keys(fixture)) assert.deepEqual(JSON.parse(restoredRaw)[collection],JSON.parse(saved[0])[collection]);
+  assert.deepEqual(collections(JSON.parse(restoredRaw)),collections(normalized));
+  assert.equal(await restored.evaluate(()=>__mpFin.accBal(__mpFin.S.finAccounts.find(row=>row.id==='account'))),5800);
   await openVault(restored);
-  const cleanVault = await vaultRecord(restored);
+  const cleanVault = await fullSnapshot(restored);
   assert.equal(await restored.evaluate(async ({password,archive})=>{
     const foreign=await MPDocumentVault.unlock('stage10-other-profile',password);
     try { await MPDocumentVault.restore(foreign,archive,password,()=>true); return false; }
@@ -188,12 +234,32 @@ try {
   };
   await restoreVault(vault,'wrong-synthetic-secret');
   await restored.getByText('Пароль неправильний',{exact:false}).waitFor();
-  assert.equal(await vaultRecord(restored),cleanVault);
+  assert.deepEqual(await fullSnapshot(restored),cleanVault);
   await restoreVault(vault,password);
   await restored.getByText('Сейф відновлено',{exact:true}).waitFor();
   assert.deepEqual(await vaultData(restored),plaintext);
+  const [document]=plaintext.docs;
+  assert.deepEqual(document.links,[{kind:'finTx',id:'expense',part:''}]);
+  await restored.locator('[data-act="document-open"][data-id="'+document.id+'"]').first().click();
+  await action(restored,'document-preview').click();
+  const preview=restored.locator('#document-preview pre');
+  await preview.waitFor();
+  assert.equal(await preview.textContent(),text);
+  const opened = await download(restored,()=>action(restored,'document-download').click());
+  assert.deepEqual(opened,Buffer.from(text));
+  await restored.keyboard.press('Escape');
+  await action(restored,'document-restore').click();
+  const populated = await fullSnapshot(restored);
+  await restoreVault(corruptedVault,password);
+  await restored.getByText('Пароль неправильний',{exact:false}).waitFor();
+  assert.deepEqual(await fullSnapshot(restored),populated);
+  await restored.keyboard.press('Escape');
+  await openBackup(restored);
+  await rejectOrdinary(corruptedProfile,password);
+  await rejectOrdinary(backup,'wrong-synthetic-secret');
   assert.deepEqual(errors,[]);
-  console.log('Stage 10: real SW 9 → 10 → 9 → 10, '+(process.env.MP_STAGE10_RECOVERY_ONLY==='1'?'online':'offline')+' exact storage/vault/rule, clean normal and vault restore, wrong-format and wrong-password rejection');
+  if(!backupOnly)console.log('Stage 10: real SW 9 → 10 → 9 → 10 with exact storage/vault/rule');
+  console.log('U06: exact normalized collections, balance 5800, linked document and download bytes, malformed/corrupted archives and wrong passwords preserve both stores');
 } finally {
   await browser.close();
   await new Promise(resolve=>server.close(resolve));
