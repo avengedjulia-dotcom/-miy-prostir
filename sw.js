@@ -1,7 +1,7 @@
 // Мій простір — офлайн-ресурси застосунку
 const SCOPE = self.registration.scope;
 const CACHE_PREFIX = 'mp-shell:' + SCOPE + ':';
-const CACHE = CACHE_PREFIX + '9-automations-review';
+const CACHE = CACHE_PREFIX + '10-release-candidate';
 const SHELL = new Set([
   './', './index.html', './config.js', './vendor/supabase.js',
   './src/stage-one.js', './src/leisure.js', './src/media.js', './src/travel.js', './src/selfcare.js', './src/family-archive.js', './src/memories.js', './src/family-wrapped.js', './src/automations.js', './src/people-gifts.js', './src/holidays-calendar.js', './src/holiday-budget.js', './src/stage-one.css', './src/productivity.js', './src/finance-ledger.js', './src/finance-planning.js', './src/finance-reserves.js', './src/finance-obligations.js', './src/finance-recurring.js', './src/finance-analytics.js', './src/finance-exchange.js', './src/finance-integrity.js', './src/home-space.js', './src/home-chores.js', './src/home-appliances.js', './src/home-renovation.js', './src/home-utilities.js', './src/home-documents.js', './src/home-pets.js', './src/home-plants.js', './src/home-inventory.js', './src/home-food.js', './src/recipe-book.js', './src/meal-plans.js', './src/cooking-suggestions.js', './src/smart-shopping.js', './src/kitchen-analysis.js', './src/recipe-import.js', './src/recipe-ocr.js', './src/home-space.css', './src/productivity.css', './manifest.webmanifest', './icon-192.png', './icon-512.png',
@@ -60,13 +60,16 @@ self.addEventListener('fetch', event => {
       throw error;
     }
     if (response.ok || response.type === 'opaque') {
-      // Запит із кодом запрошення не повинен потрапляти в кеш.
-      if (!isEntry || request.url === url.href) {
-        try {
+      try {
+        if (!isEntry || request.url === url.href) {
           await cache.put(key, response.clone());
-        } catch (error) {
-          console.warn('Could not cache application resource', error);
+        } else if (!cached) {
+          // Після заміни SW відновлюємо лише адресу оболонки без параметрів.
+          const shell = await fetch(url.href, {cache: 'reload'});
+          if (shell.ok) await (await caches.open(CACHE)).put(key, shell);
         }
+      } catch (error) {
+        console.warn('Could not cache application resource', error);
       }
       return response;
     }
