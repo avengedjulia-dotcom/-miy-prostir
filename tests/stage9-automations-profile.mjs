@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 
 // Invoked through the 8.3 disposable PostgreSQL fixture, which supplies real authorized RPC snapshots.
-export async function verifyWrappedProfiles({ house, actors, snapshot, sync, read, revoke }) {
+export async function verifyWrappedProfiles({ house, actors, snapshot, sync, read, revoke, verifyReconnect = false }) {
   const date = '2028-02-29';
   const item = (kind, id, data, personal = false) => ({
     id: kind+':'+id, kind, data: { ...data, id, private: personal }, private: personal, deleted: false, expected: null
@@ -135,6 +135,19 @@ export async function verifyWrappedProfiles({ house, actors, snapshot, sync, rea
     assert.deepEqual(await page.evaluate(()=>window.testRules()),[]);
     assert.deepEqual(await balances(),[['wrapped-shared',20855]]);
     await context.setOffline(false);
+    if (verifyReconnect) {
+      await mount(actors[0], false);
+      assert.equal(await page.evaluate(() => window.testSync()), true);
+      assert.equal(reads, onlineReads + 1);
+      assert.deepEqual(await sources(), [
+        ['auto-own-0','personal','taskDue',date],
+        ['auto-shared-task','family','taskDue',date],
+        ['wrapped-a-event','personal','calendarDay',date],
+        ['wrapped-event','family','calendarDay',date]
+      ]);
+      await mount(actors[1], false);
+      console.log('Stage 10 PostgreSQL / Chromium: cached A reconnects to fresh RPC, B reconnects after revocation');
+    }
     revoke();
     assert.equal(await page.evaluate(() => window.testSync()), false);
     await page.getByText('Доступ до родинного профілю відкликано.').waitFor();
