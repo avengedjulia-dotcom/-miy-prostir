@@ -17885,7 +17885,8 @@ async function automationWrite(store,revision,request){
    if(store!==automationKey()||!automationAllowed())return homeFail('Профіль змінився або доступ відкликано.');
    const day=today(), state=automationRead();
    if(request.type==='review'&&!automation.queue(state,automationSources(day),day,automationFamily())
-      .some(run=>run.key===request.key)&&!state.journal.some(row=>row.key===request.key)){
+      .some(run=>run.key===request.key)&&!state.journal.some(row=>row.key===request.key)&&
+      !state.rules.some(rule=>rule.id===request.id&&rule.reviewedOn===day)){
     return homeFail(automationErrors.stale);
    }
    const result=automation.command(state,revision,request,{ familyAllowed:automationFamily(),day,id:uid() });

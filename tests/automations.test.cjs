@@ -5,7 +5,7 @@ const engine = require('../src/automations.js');
 const day = '2028-02-29';
 const fields = { ...engine.templates[1], scope: 'personal' };
 const apply = (state, request, options = {}) => engine.command(state, options.revision ?? state.revision,
-  request, { id: 'sample', day, familyAllowed: options.familyAllowed });
+  request, { id: options.id || 'sample', day, familyAllowed: options.familyAllowed });
 const save = (input = fields, allowed = false) => apply(engine.empty(), { type: 'save', fields: input },
   { familyAllowed: allowed }).state;
 const enable = (state, allowed = false) => apply(state,
@@ -48,4 +48,38 @@ test('bounded simulation and queue, source scopes, receipt replay and privacy', 
   assert.deepEqual(reviewed.journal, [{ key: 'sample:1:2028-02-29', date: day, outcome: 'reviewed' }]);
   assert.strictEqual(apply(reviewed, request, { familyAllowed: true }).state, reviewed);
   assert.equal(engine.queue(reviewed, sources, day, true).length, 0);
+});
+
+test('current-day receipt survives journal eviction and stays tied to rule version', () => {
+  let state = enable(save());
+  const row = { id: 'event', date: day, offset: 0, trigger: fields.trigger, scope: fields.scope };
+  const first = engine.queue(state, [row], day, false)[0].key;
+  state = apply(state, { type: 'review', id: 'sample', key: first }).state;
+  for (let n = 0; n < 60; n++) {
+    state = apply(state, { type: 'save', fields }, { id: 'extra-'+n }).state;
+    const version = state.rules.find(rule => rule.id === 'extra-'+n).version;
+    state = apply(state, { type: 'enable', id: 'extra-'+n, previewVersion: version }).state;
+    state = apply(state, { type: 'review', id: 'extra-'+n, key: 'extra-'+n+':'+version+':'+day }).state;
+    state = apply(state, { type: 'delete', id: 'extra-'+n }).state;
+  }
+  assert.equal(state.journal.length, 60);
+  assert.ok(!state.journal.some(entry => entry.key === first));
+  assert.deepEqual(engine.queue(state, [row], day, false), []);
+  assert.strictEqual(apply(state, { type: 'review', id: 'sample', key: first }).state, state);
+  assert.equal(engine.queue(state, [row], '2028-03-01', false)[0].key, 'sample:1:2028-03-01');
+  state = enable(apply(state, { type: 'save', id: 'sample', fields }).state);
+  assert.equal(engine.queue(state, [row], day, false)[0].key, 'sample:2:'+day);
+});
+
+test('the thirteenth saved rule and prohibited dispatch commands leave state untouched', () => {
+  let state = engine.empty();
+  for(let n = 0; n < 12; n++) state = apply(state, { type: 'save', fields }, { id: 'rule-'+n }).state;
+  assert.equal(new Set(state.rules.map(rule => rule.id)).size, 12);
+  const before = JSON.stringify(state);
+  assert.deepEqual(apply(state, { type: 'save', fields }), { error: 'limit' });
+  for (const action of ['payment', 'purchase', 'message']) {
+    assert.deepEqual(apply(state, { type: 'save', id: 'rule-0', fields: { ...fields, action } }), { error: 'invalid' });
+    assert.deepEqual(apply(state, { type: action }), { error: 'invalid' });
+  }
+  assert.equal(JSON.stringify(state), before);
 });

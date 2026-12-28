@@ -49,7 +49,8 @@
       case 'review': {
         if (!previous?.enabled || !usable(previous) || previous.action === 'list' ||
             request.key !== key(previous, day)) return { error: 'stale' };
-        if (journal.some(row => row.key === request.key)) return { state };
+        if (reviewed(state, previous, day)) return { state };
+        rules = rules.map(rule => rule === previous ? { ...rule, reviewedOn: day } : rule);
         journal = [...journal, { key: request.key, date: day, outcome: 'reviewed' }].slice(-limits.journal);
         break;
       }
@@ -60,6 +61,9 @@
   }
 
   const key = (rule, day) => [rule.id, rule.version, day].join(':');
+
+  const reviewed = (state, rule, day) => rule.reviewedOn === day ||
+    state.journal.some(entry => entry.key === key(rule, day));
 
   function matches(rule, sources) {
     const unique = new Map();
@@ -75,7 +79,7 @@
     return state.rules.filter(rule => rule.enabled && (rule.scope === 'personal' || familyAllowed)).flatMap(rule => {
       const run = key(rule, day);
       const rows = matches(rule, sources);
-      return rows.length && (rule.action === 'list' || !state.journal.some(entry => entry.key === run))
+      return rows.length && (rule.action === 'list' || !reviewed(state, rule, day))
         ? [{ rule, key: run, rows }] : [];
     });
   }
