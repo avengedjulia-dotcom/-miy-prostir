@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {chromium} from 'playwright-core';
 
 const offline=process.env.MP_WRAPPED_OFFLINE==='1';
+const followup=process.env.MP_WRAPPED_FOLLOWUP==='1';
 const base=new URL(process.env.MP_TEST_URL||'http://127.0.0.1:18978/');
 assert.ok(['127.0.0.1','localhost'].includes(base.hostname));
 const oldHtml=execFileSync('git',['show','59cb4c1:index.html'],{encoding:'utf8',maxBuffer:4*1024*1024});
@@ -57,13 +58,56 @@ const fixture={
   {id:'old',type:'expense',amount:800,cur:'UAH',accId:'shared-uah',date:'2028-01-01'}
  ]
 };
+if(followup){
+ const day='2028-02-29',at=Date.parse(day+'T12:00:00Z');
+ fixture.tasks.push(
+  {id:'task-care',title:'План догляду',done:false,chore:{segments:[{at:0,start:day,title:'План догляду',mode:'once',every:1,unit:'day',times:[],days:[]}]},
+   choreMarks:{0:{status:'done',completedOn:day},1:{status:'done',completedAt:'2028-02-28T10:00:00Z'},
+    2:{status:'partial',completedOn:day},3:{status:'done',date:day,scheduled:day}}},
+  {id:'task-wrong-log',title:'Без спільного доказу',done:true,due:day},
+  {id:'task-cancel',title:'Скасовано',status:'cancelled',done:true,doneAt:at}
+ );
+ fixture.archiveItems=[{id:'wrapped-archived-task',kind:'tasks',at:Date.parse('2028-03-01T12:00:00Z'),
+  item:{id:'task-archive',title:'Архівна виконана справа',done:true,doneAt:at}}];
+ fixture.log.push({id:'legacy-second',k:'done',tid:'task-recurring',d:'2028-02-28'},
+  {id:'wrong-private-log',k:'done',tid:'task-wrong-log',d:day,private:true});
+ fixture.events.push(
+  {id:'food-reminder:stock:lot',title:'Не рахувати партію',type:'remind',date:day,foodStockId:'stock',foodLotId:'lot'},
+  {id:'leisure:idea:'+day,title:'Запланована зустріч дозвілля',type:'meet',allDay:true,date:day,
+   leisureId:'idea',remindAt:'2028-02-28T10:00'},
+  {id:'event-unknown',title:'Подія без дати',type:'meet'},
+  {id:'event-outside',title:'Зустріч поза періодом',type:'meet',date:'2028-01-06'}
+ );
+ fixture.homeItems.push(
+  {id:'birthday',title:'Картка людини',private:false,personCard:{category:'family',birthday:{month:2,day:29,year:null},birthdayCalendar:{enabled:true,lead:1}}},
+  {id:'idea',title:'Ідея дозвілля',leisure:{}},
+  {id:'trip-current',title:'Маршрут закінчується сьогодні',trip:{from:day,to:'2028-03-01',items:[],refs:[]}},
+  {id:'trip-invalid',title:'Зворотні дати',trip:{from:'2028-03-02',to:day,items:[],refs:[]}},
+  {id:'trip-unknown',title:'Маршрут без дати',trip:{from:day,items:[],refs:[]}},
+  {id:'trip-outside',title:'Старий маршрут',trip:{from:'2028-01-02',to:'2028-01-06',items:[],refs:[]}},
+  {id:'trip-personal',title:'Особистий маршрут',private:true,trip:{from:'2028-02-28',to:day,items:[],refs:[]}},
+  {id:'book-other-owner',title:'Прихована книга',private:true,owner_id:'another-profile',media:{type:'book'}},
+  {id:'media-personal:guest:book-other-owner',private:true,mediaPersonal:{item:'book-other-owner',status:'done',completed:day}}
+ );
+ fixture.finAccounts.push({id:'shared-kwd',name:'Контроль трьох знаків',cur:'KWD',init:0,type:'cash',shared:true});
+ fixture.finTx.find(row=>row.id==='transfer').fee=3;
+ fixture.finTx.push(
+  {id:'fee',type:'fee',amount:2,cur:'UAH',date:day,accId:'shared-uah',status:'posted'},
+  {id:'cancelled',type:'expense',amount:900,cur:'UAH',date:day,accId:'shared-uah',status:'cancelled'},
+  {id:'transfer-no-fee',type:'transfer',amount:90,amountTo:2,cur:'UAH',date:day,accId:'shared-uah',accTo:'shared-eur'},
+  {id:'transfer-private',type:'transfer',amount:15,amountTo:15,fee:7,cur:'UAH',date:day,accId:'personal',accTo:'shared-uah'},
+  {id:'undated-income',type:'income',amount:500,cur:'UAH',accId:'shared-uah',status:'posted'},
+  {id:'kwd',type:'income',amount:1234,cur:'KWD',date:day,accId:'shared-kwd',status:'posted'},
+  {id:'kwd-fee',type:'fee',amount:5,cur:'KWD',date:day,accId:'shared-kwd',status:'posted'}
+ );
+}
 const browser=await chromium.launch({executablePath:'/usr/bin/chromium',
  args:['--no-sandbox','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost']});
 try{
- for(const width of offline?[390]:[1280,390,320]){
+ for(const width of offline?[390]:followup?[1280]:[1280,390,320]){
   const context=await browser.newContext({viewport:{width,height:900},timezoneId:width===320?'America/Los_Angeles':'Europe/Kyiv',
    serviceWorkers:offline?'allow':'block'});
-  let upgrade=!offline&&width===1280;
+  let upgrade=!offline&&!followup&&width===1280;
   if(!offline)await context.route('**/*',route=>{
    const url=new URL(route.request().url());
    if(url.origin!==base.origin)return route.abort();
@@ -104,6 +148,54 @@ try{
   const amount=async(scope,cur)=>section(scope,'finance').locator('[data-wrapped-currency="'+cur+'"] [data-wrapped-income],'+
    '[data-wrapped-currency="'+cur+'"] [data-wrapped-expense],'+
    '[data-wrapped-currency="'+cur+'"] [data-wrapped-net]').allTextContents();
+  if(followup){
+   const exact=async(scope,type,expected,unknown=0)=>{
+    assert.deepEqual(await ids(scope,type),expected);
+    const panel=section(scope,type);
+    assert.equal(await panel.locator('[data-wrapped-count]').textContent(),String(expected.length));
+    const text=await panel.textContent();
+    const found=text.match(/Без підтвердженої дати: (\d+)/);
+    assert.equal(Number(found?.[1]||0),unknown);
+    if(!expected.length)assert.match(text,/За цей період записів немає/);
+   };
+   const commonEvents=['event-public','event-recurring:2028-02-29','leisure:idea:2028-02-29'];
+   const exactWeek=async()=>{
+    assert.equal(await range.textContent(),'2028-02-28 — 2028-03-05');
+    await exact('family','tasks',['task-care:chore:0','task-log','task-recurring:log:legacy-completion','task-care:chore:1',
+     'task-recurring:log:legacy-second','task-start'],3);
+    await exact('personal','tasks',['task-midnight','task-archive']);
+    await exact('family','books',[]);await exact('personal','books',['book'],1);
+    await exact('family','trips',['trip'],2);await exact('personal','trips',['trip-personal']);
+    await exact('family','events',commonEvents,1);await exact('personal','events',['event-private']);
+    assert.match(await section('family','trips').innerText(),/Факт поїздки окремо не підтверджено/);
+    assert.deepEqual(await amount('family','UAH'),['10.00','2.85','7.15']);
+    assert.deepEqual(await amount('family','EUR'),['0.45','0.00','0.45']);
+    assert.deepEqual(await amount('family','KWD'),['1.234','0.005','1.229']);
+    assert.match(await section('family','finance').textContent(),/Без підтвердженої дати: 1/);
+    assert.deepEqual(await amount('personal','UAH'),['0.00','0.72','-0.72']);
+    assert.doesNotMatch(await page.locator('#app').textContent(),/Приватний рахунок|Прихована книга|Не рахувати партію|День народження/);
+   };
+   await exactWeek();
+   await select('month','date','family','2028-03-01');
+   await exact('family','events',['event-recurring:2028-03-28','event-recurring:2028-03-21',
+    'event-recurring:2028-03-14','event-recurring:2028-03-07'],1);
+   assert.equal((await ids('family','events')).includes('event-public'),false);
+   await select('year','date','family','2026-01-01');
+   for(const [name,unknown] of [['tasks',3],['books',0],['trips',2],['events',1],['memories',0]])
+    await exact('family',name,[],unknown);
+   assert.equal(await section('family','finance').locator('[data-wrapped-currency]').count(),0);
+   assert.match(await section('family','finance').textContent(),/проведених доходів і витрат немає/);
+   assert.match(await section('family','finance').textContent(),/Без підтвердженої дати: 1/);
+   await page.reload();
+   if(offline)assert.equal(await page.evaluate(()=>navigator.onLine),false);
+   await exactWeek();
+   assert.deepEqual(await sources(),before);
+   assert.deepEqual(await balances(),initialBalances);
+   assert.deepEqual(errors,[]);
+   await context.close();
+   console.log('Stage 8.3 follow-up '+width+' px '+(offline?'offline SW ZIP':'online')+': source-specific dates, exact controls, zero groups and currency precision');
+   continue;
+  }
   assert.equal(await range.textContent(),'2028-02-28 — 2028-03-05');
   assert.deepEqual(await ids('family','tasks'),['task-log','task-recurring:log:legacy-completion','task-start']);
   assert.deepEqual(await ids('family','events'),['event-public','event-recurring:2028-02-29']);

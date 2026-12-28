@@ -52,3 +52,43 @@ test('separates unknown dates from selected period, de-duplicates ids and never 
  assert.equal(report.sections.events.rows.length,0);
  assert.deepEqual(report.finance,[]);
 });
+
+test('exact ledger IDs and currency precision for posted operations by account scope',()=>{
+ const {readFileSync}=require('node:fs');
+ const {runInNewContext}=require('node:vm');
+ const browser={window:{}};
+ runInNewContext(readFileSync(require.resolve('../src/finance-ledger.js'),'utf8'),browser);
+ const ledger=browser.window.MPFinanceLedger;
+ const records=[
+  {id:'credit',type:'income',amount:1000},
+  {id:'purchase',type:'expense',amount:300},
+  {id:'refund',type:'refund',amount:20},
+  {id:'fee',type:'fee',amount:2},
+  {id:'shared-transfer',type:'transfer',accTo:'shared-eur',amount:400,fee:3},
+  {id:'to-private',type:'transfer',accTo:'private',amount:60,fee:7},
+  {id:'without-fee',type:'transfer',accTo:'shared-eur',amount:90},
+  {id:'plan',type:'expense',amount:1000,status:'planned'},
+  {id:'cancel',type:'expense',amount:2000,status:'cancelled'},
+  {id:'debt',type:'debtOut',amount:800},
+  {id:'foreign',type:'income',accId:'foreign',amount:900},
+  {id:'out-of-period',type:'income',amount:900,date:'2028-03-01'},
+  {id:'personal-purchase',type:'expense',accId:'private',amount:65},
+  {id:'eur',type:'income',cur:'EUR',accId:'shared-eur',amount:45},
+  {id:'kwd',type:'income',cur:'KWD',accId:'shared-kwd',amount:1234},
+  {id:'kwd-fee',type:'fee',cur:'KWD',accId:'shared-kwd',amount:5}
+ ].map(row=>({accId:'shared',cur:'UAH',date:'2028-02-29',status:'posted',...row}));
+ const knownCurrency=cur=>['UAH','EUR','KWD'].includes(cur);
+ const february=period('month','2028-02-29');
+ const aggregate=(inputs,allow)=>summarize([],inputs.map(row=>ledgerLine(row,ledger.posted,allow,knownCurrency))
+  .filter(Boolean),february).finance;
+ const family=aggregate(records,id=>id.startsWith('shared'));
+ assert.deepEqual(family,[
+  {currency:'EUR',income:45n,expense:0n,net:45n,ids:['eur']},
+  {currency:'KWD',income:1234n,expense:5n,net:1229n,ids:['kwd','kwd-fee']},
+  {currency:'UAH',income:1000n,expense:285n,net:715n,ids:['credit','fee','purchase','refund','shared-transfer']}
+ ]);
+ const personal=aggregate(records.filter(row=>['to-private','personal-purchase','foreign'].includes(row.id)),
+  id=>id==='shared'||id==='private');
+ assert.deepEqual(personal,[{currency:'UAH',income:0n,expense:72n,net:-72n,ids:['personal-purchase','to-private']}]);
+ assert.equal(ledger.input(String(family[1].net),'KWD'),'1.229');
+});

@@ -47,6 +47,22 @@ sync(a,account,personal,ordinary,sharedTask,personalTask,memory,trip,book,readin
  operation('wrapped-neutral','expense',95,{scope:'personal'},true),
  operation('wrapped-planned','expense',1000,{status:'planned'}));
 sync(b,personalB);
+if(process.env.MP_WRAPPED_FOLLOWUP==='1'){
+ for(const [actor,label] of [[a,'A'],[b,'B']]){
+  const privateItem=(kind,id,data)=>item(kind,'wrapped-'+label.toLowerCase()+'-'+id,{...data,private:true},true);
+  const bookId=label==='A'?'wrapped-a-private-book':'wrapped-book';
+  const rows=[
+   privateItem('events','event',{title:'Приватна подія '+label,date:day,type:'meet'}),
+   privateItem('homeItems','memory',{title:'Приватний спогад '+label,memory:{date:day,category:'event'}}),
+   privateItem('homeItems','trip',{title:'Приватний маршрут '+label,trip:{destination:'Київ',from:'2028-02-27',to:day,refs:[],items:[]}}),
+   privateItem('tasks','unknown',{title:'Прихована справа без дати '+label,done:true,due:day})
+  ];
+  if(label==='A')rows.push(privateItem('homeItems','private-book',{title:'Особиста книжка A',media:{type:'book'}}));
+  rows.push(item('homeItems','media-personal:'+actor+':'+bookId,{private:true,
+   mediaPersonal:{item:bookId,status:'done',completed:label==='A'?day:'2028-02-28'}},true));
+  sync(actor,...rows);
+ }
+}
 for(const actor of [a,b,c])assert.ok(visible(actor,sharedTask.id));
 assert.ok(visible(a,personalTask.id)&&!visible(a,personalB.id));
 assert.ok(visible(b,personalB.id)&&!visible(b,personalTask.id)&&!visible(c,personalTask.id));
